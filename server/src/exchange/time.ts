@@ -5,6 +5,9 @@ export type TimeResult =
   | { ok: true; value: Date | null }
   | { ok: false; message: string; raw: string };
 
+/** 12/05/2026 这类写法里，日在前还是月在前。不指定时，分不清的报错 */
+export type DateOrder = 'dmy' | 'mdy';
+
 const inYearRange = (year: number) => year >= 2000 && year < 2100;
 
 /**
@@ -14,7 +17,7 @@ const inYearRange = (year: number) => year >= 2000 && year < 2100;
  * - 25/05/2026 能判断日/月时接受；12/05/2026 有歧义则报错并提示改成 2026-05-12
  * - 2026-02-30 等不存在的日期直接报错
  */
-export function parseImportTime(value: unknown, timezone: string): TimeResult {
+export function parseImportTime(value: unknown, timezone: string, order?: DateOrder): TimeResult {
   if (value === null || value === undefined) return { ok: true, value: null };
 
   if (value instanceof Date) {
@@ -79,7 +82,11 @@ export function parseImportTime(value: unknown, timezone: string): TimeResult {
     const second = dmy[7] !== undefined ? Number(dmy[7]) : 0;
     let month: number;
     let day: number;
-    if (a > 12 && b >= 1 && b <= 12) {
+    if (order) {
+      // 指定了顺序就严格按它读，读不出来说明顺序选错了
+      [day, month] = order === 'dmy' ? [a, b] : [b, a];
+      if (month > 12) return { ok: false, raw, message: `按“${order === 'dmy' ? '日在前' : '月在前'}”读不出来，请检查日期顺序` };
+    } else if (a > 12 && b >= 1 && b <= 12) {
       day = a;
       month = b;
     } else if (b > 12 && a >= 1 && a <= 12) {

@@ -11,6 +11,7 @@ import { COOKIE, userFromRequest } from './auth.ts';
 import { config } from './config.ts';
 import { pool } from './db.ts';
 import { AppError } from './errors.ts';
+import { idempotency } from './idempotency.ts';
 import auth from './routes/auth.ts';
 import catalog from './routes/catalog.ts';
 import events from './routes/events.ts';
@@ -63,6 +64,7 @@ export async function buildApp(opts: { logger?: boolean } = {}): Promise<Fastify
     if (!req.user) throw new AppError(401, 'unauthorized', '请先登录');
     if (req.user.mustChangePassword && !BEFORE_PASSWORD_CHANGE.has(path)) throw new AppError(403, 'password_change_required', '请先修改初始密码');
   });
+  idempotency(app);
   app.addHook('onSend', async (req, reply) => {
     if (req.url.startsWith('/api/') && !reply.hasHeader('cache-control')) reply.header('cache-control', 'no-store');
   });

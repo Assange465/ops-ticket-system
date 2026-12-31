@@ -94,6 +94,8 @@ dialog > .note { margin: 12px 20px 0; } .dialog-body { padding: 16px 20px 20px; 
 .pop-host { position: relative; } .pop { position: absolute; bottom: 100%; left: 0; z-index: 5; width: 200px; background: var(--surface); color: var(--ink); border: 1px solid var(--line-strong); border-radius: var(--radius); padding: 12px; display: grid; gap: 8px; box-shadow: 0 8px 24px #0004; }
 .pop .btn { color: var(--ink); } .notices { width: min(360px, calc(100vw - 24px)); max-height: 60vh; overflow: auto; }
 .notices li { border-top: 1px solid var(--line); } .notices li button { all: unset; cursor: pointer; display: grid; padding: 8px 4px; width: 100%; box-sizing: border-box; } .notices li button:focus-visible { outline: 3px solid var(--brand); } .notices .unread { font-weight: 600; }
+.contents { display: contents; }
+.unsaved { position: fixed; inset: 12px 0 auto; margin: 0 auto; width: fit-content; max-width: calc(100vw - 24px); border: 1px solid var(--warn); border-radius: var(--radius); background: var(--warn-bg); color: var(--warn); padding: 10px 16px; z-index: 20; }
 .toasts { position: fixed; bottom: 80px; left: 50%; translate: -50% 0; display: grid; gap: 8px; z-index: 20; } .toasts div { background: var(--ink); color: var(--bg); padding: 10px 18px; border-radius: 99px; }
 
 /* 工单、现场、工作台 */

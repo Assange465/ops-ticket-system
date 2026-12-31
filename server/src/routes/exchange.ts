@@ -25,6 +25,7 @@ const importOptionsSchema = z.strictObject({
   sheet: z.string().min(1).max(200).optional(),
   mapping: mappingSchema.optional(),
   update: z.boolean().optional(),
+  dateOrder: z.enum(['dmy', 'mdy']).optional(),
 });
 
 const templateBody = z.strictObject({
@@ -87,6 +88,7 @@ export default async function exchange(app: FastifyInstance) {
       sheet: options.sheet,
       mapping: options.mapping as Record<string, ImportColumnKey | null> | undefined,
       update: options.update,
+      dateOrder: options.dateOrder,
     });
   });
 
@@ -97,6 +99,7 @@ export default async function exchange(app: FastifyInstance) {
     const result = await compareImport(buf, {
       sheet: options.sheet,
       mapping: options.mapping as Record<string, ImportColumnKey | null> | undefined,
+      dateOrder: options.dateOrder,
     });
     if (q.format === 'csv') {
       const csv = formatCompareCsv(result);

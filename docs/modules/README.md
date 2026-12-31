@@ -11,8 +11,16 @@
 | D 自定义 SLA（迁移 003） | 已合并 | agy | [D-custom-sla.md](D-custom-sla.md) |
 | E 按厂商配置流程（迁移 004） | `agy/vendor-profiles` | agy | [E-vendor-profiles.md](E-vendor-profiles.md) |
 | F 旧系统数据迁移（迁移 005） | 已合并 | agy | [F-migration.md](F-migration.md) |
+| 小问题修复（迁移 006、007） | `fix/small-issues`、`fix/after-vendor` | Claude | 007 在模块 E 之后合并 |
+| G SOP 库和故障库（迁移 008） | `agy/knowledge` | agy | [G-knowledge.md](G-knowledge.md) |
+| H 排班（迁移 009） | `agy/roster` | agy | [H-roster.md](H-roster.md) |
+| I 入室登记（迁移 010） | `agy/site-access` | agy | [I-site-access.md](I-site-access.md) |
+| J 批量处理、统计导出、工人预约单 | `agy/bulk-export` | agy | [J-bulk-export.md](J-bulk-export.md) |
+| K 多名工程师、工时和跨天（迁移 011） | `agy/visit-crew` | agy | [K-visit-crew.md](K-visit-crew.md) |
 
-先后：E 的前置（D 和库存对接）都已合并，可以开始。迁移编号已经分好，不要改用别的编号。
+先后：E、G、H、I、J 互不影响，可以同时做。K 要等 E 和 H 都合并后再开始。迁移编号已经分好，不要改用别的编号，编号大的先合并也没有关系。
+
+G、H、I、J 都会在 `app.ts`、`App.tsx`、`permissions.ts` 里加几行。只加自己的，不要调整别人的顺序和格式，合并时的冲突由 Claude 处理。
 
 流程：从最新的 `main` 建分支 → 按说明完成 → 推送并创建拉取请求 → Claude 审核 → 修改 → 合并。
 

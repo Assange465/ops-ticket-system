@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useEffect, useRef, useState } from 'react';
+import { useMutationState, useQueryClient } from '@tanstack/react-query';
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router';
 import { api, useApi } from './api.ts';
 import { fmt, ROLE, setTimezone } from './format.ts';
+import { LeaveGuard } from './LeaveGuard.tsx';
 import { SessionContext, useLiveUpdates, useSession, type Session } from './session.tsx';
 import { Button, Loading, Toasts } from './ui.tsx';
 import { Admin } from './pages/Admin.tsx';
@@ -32,7 +33,23 @@ export function App() {
   else if (!me.data) body = <Loading error={me.error} retry={() => me.refetch()} />;
   else if (me.data.user.mustChangePassword) body = <ChangePassword first onDone={() => qc.resetQueries()} />;
   else body = <SessionContext value={me.data}><Shell /></SessionContext>;
-  return <>{body}<Toasts /></>;
+  return <>{body}<Unsaved /><Toasts /></>;
+}
+
+/** 断网或服务器没有响应时，说明还有几项修改没保存，并拦住关闭页面 */
+function Unsaved() {
+  const waiting = useMutationState({ filters: { status: 'pending' }, select: (m) => (m.state.isPaused ? 'offline' : m.state.failureCount > 0 ? 'retry' : null) }).filter(Boolean);
+  const n = waiting.length;
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!n) return;
+    ref.current?.showPopover?.(); // 要显示在弹窗上面
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [n]);
+  if (!n) return null;
+  return <div ref={ref} popover="manual" className="unsaved" role="status">有 {n} 项修改还没有保存。{waiting.includes('offline') ? '网络断开了，恢复后会自动保存，请不要关闭这个页面。' : '服务器没有响应，正在自动重试。'}</div>;
 }
 
 /** 每个角色登录后先看到自己的工作页 */
@@ -76,7 +93,7 @@ function Shell() {
           <Route path="/workbench" element={<Workbench />} />
           <Route path="/field" element={<Field />} />
           <Route path="/tickets" element={<Tickets />} />
-          <Route path="/tickets/new" element={<NewTicket />} />
+          <Route path="/tickets/new" element={<LeaveGuard fields={['sr', 'title', 'description']}><NewTicket /></LeaveGuard>} />
           <Route path="/tickets/:id" element={<Ticket />} />
           <Route path="/schedule" element={<Schedule />} />
           <Route path="/parts" element={<Parts />} />
