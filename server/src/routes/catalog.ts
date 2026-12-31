@@ -1,50 +1,287 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { hashPassword, me, need } from '../auth.ts';
-import { insert, many, one, pool, tx, update } from '../db.ts';
+import { insert, many, one, pool, tx, update, type Db, type Row } from '../db.ts';
 import { badRequest, conflict, notFound } from '../errors.ts';
 import { seesAllTickets } from '../permissions.ts';
 import * as s from '../schemas.ts';
+import { computeDue, type SlaPolicy } from '../sla.ts';
 
 const withId = z.object({ id: s.id });
 const explain = (err: any): never => {
-  if (err.code === '23505') throw conflict('duplicate', '编号或用户名已经存在');
+  if (err.code === '23505') throw conflict('duplicate', '编号、名称或用户名已经存在');
   if (err.code === '23503') throw badRequest('关联的数据不存在，或仍在使用中');
   throw err;
 };
+
+function timeSeconds(v: string): number {
+  const [h = 0, m = 0, sec = 0] = v.split(':').map(Number);
+  return h * 3600 + m * 60 + sec;
+}
+
+function validateAndNormalizePolicy(
+  merged: {
+    kind: string;
+    amount: number;
+    cutoff?: string | null;
+    workdays: number[];
+    serviceFrom?: string | null;
+    serviceTo?: string | null;
+    lateAfter?: string | null;
+  },
+  explicit: Record<string, unknown>,
+) {
+  const kind = merged.kind;
+  const hasNonNull = (key: string) => explicit[key] !== undefined && explicit[key] !== null && explicit[key] !== '';
+
+  if (kind === 'business_hours') {
+    if (!merged.serviceFrom || !merged.serviceTo) {
+      throw badRequest('按服务小时计算时，必须填写每天的服务开始和结束时间');
+    }
+    if (timeSeconds(merged.serviceFrom) >= timeSeconds(merged.serviceTo)) {
+      throw badRequest('服务开始时间必须早于结束时间');
+    }
+    if (!merged.workdays.length) {
+      throw badRequest('按服务小时计算时，至少选择一个工作日');
+    }
+    if (hasNonNull('lateAfter')) {
+      throw badRequest('按服务小时计算时不能设置晚于几点顺延次日');
+    }
+    if (hasNonNull('cutoff')) {
+      throw badRequest('按服务小时计算时不能设置当天截止时刻');
+    }
+    return {
+      cutoff: null,
+      lateAfter: null,
+      serviceFrom: merged.serviceFrom,
+      serviceTo: merged.serviceTo,
+    };
+  }
+
+  if (kind === 'calendar_days' || kind === 'business_days') {
+    if (hasNonNull('serviceFrom') || hasNonNull('serviceTo')) {
+      throw badRequest('只有按服务小时计算时才能设置服务时间段');
+    }
+    return {
+      cutoff: merged.cutoff || null,
+      lateAfter: merged.lateAfter || null,
+      serviceFrom: null,
+      serviceTo: null,
+    };
+  }
+
+  if (hasNonNull('serviceFrom') || hasNonNull('serviceTo')) {
+    throw badRequest('只有按服务小时计算时才能设置服务时间段');
+  }
+  if (hasNonNull('lateAfter')) {
+    throw badRequest('只有按自然日或工作日计算时才能设置晚于几点顺延次日');
+  }
+  return {
+    cutoff: null,
+    lateAfter: null,
+    serviceFrom: null,
+    serviceTo: null,
+  };
+}
+
+function validateCustomerSlaRules(rules: { priority: string | null; slaPolicyId: number }[]) {
+  const seen = new Set<string>();
+  for (const r of rules) {
+    const key = r.priority ?? '__default__';
+    if (seen.has(key)) {
+      throw badRequest(r.priority ? `客户 ${r.priority} 规则不能重复` : '客户默认规则只能有一条');
+    }
+    seen.add(key);
+  }
+}
+
+async function saveCustomerSlaRules(db: Db, customerId: number, rules: { priority: string | null; slaPolicyId: number }[]) {
+  await db.query('delete from customer_sla where customer_id = $1', [customerId]);
+  for (const r of rules) {
+    await db.query(
+      'insert into customer_sla (customer_id, priority, sla_policy_id) values ($1, $2, $3)',
+      [customerId, r.priority, r.slaPolicyId],
+    );
+  }
+}
+
+async function loadEndCustomers(db: Db): Promise<Row[]> {
+  const [customers, rules] = await Promise.all([
+    many(db, 'select * from end_customers order by active desc, name'),
+    many(
+      db,
+      `select cs.id, cs.customer_id, cs.priority, cs.sla_policy_id, sp.code sla_code
+       from customer_sla cs
+       join sla_policies sp on sp.id = cs.sla_policy_id
+       order by cs.priority nulls first, cs.id`,
+    ),
+  ]);
+  const byCustomer = new Map<number, Row[]>();
+  for (const r of rules) {
+    const list = byCustomer.get(r.customerId) ?? [];
+    list.push({ id: r.id, priority: r.priority, slaPolicyId: r.slaPolicyId, slaCode: r.slaCode });
+    byCustomer.set(r.customerId, list);
+  }
+  return customers.map((c) => ({ ...c, slaRules: byCustomer.get(c.id) ?? [] }));
+}
+
+async function assertActiveCustomer(db: Db, customerId: number | null | undefined, allowCustomerId?: number | null) {
+  if (!customerId) return;
+  if (allowCustomerId && customerId === allowCustomerId) return;
+  const row = await one<{ active: boolean }>(db, 'select active from end_customers where id = $1', [customerId]);
+  if (!row || !row.active) throw badRequest('选择的客户不存在或已停用');
+}
 
 export default async function catalog(app: FastifyInstance) {
   // 建单、筛选用的基础资料。只有一线角色的人拿不到完整的客户和项目清单
   app.get('/catalog', async (req) => {
     const user = me(req);
-    if (!seesAllTickets(user)) return { projects: [], sites: [], slaPolicies: [], vendors: [], faultTypes: [] };
-    const [projects, sites, slaPolicies, faults] = await Promise.all([
-      many(pool, `select p.*, sp.code sla_code, u.name tam_name from projects p left join sla_policies sp on sp.id = p.sla_policy_id left join users u on u.id = p.tam_id order by p.active desc, p.name`),
+    if (!seesAllTickets(user)) return { projects: [], sites: [], slaPolicies: [], endCustomers: [], vendors: [], faultTypes: [] };
+    const [projects, sites, slaPolicies, endCustomers, faults] = await Promise.all([
+      many(
+        pool,
+        `select p.*, ec.name end_customer, ec.active end_customer_active, sp.code sla_code, u.name tam_name
+         from projects p
+         left join end_customers ec on ec.id = p.end_customer_id
+         left join sla_policies sp on sp.id = p.sla_policy_id
+         left join users u on u.id = p.tam_id
+         order by p.active desc, p.name`,
+      ),
       many(pool, 'select * from sites order by active desc, name'),
       many(pool, 'select * from sla_policies order by id'),
+      loadEndCustomers(pool),
       many(pool, 'select f name, count(*)::int n from tickets, unnest(fault_types) f group by f order by n desc limit 60'),
     ]);
-    return { projects, sites, slaPolicies, vendors: [...new Set(projects.map((p) => p.vendor))].sort(), faultTypes: faults.map((f) => f.name) };
+    return { projects, sites, slaPolicies, endCustomers, vendors: [...new Set(projects.map((p) => p.vendor))].sort(), faultTypes: faults.map((f) => f.name) };
   });
 
-  const crud = (path: string, table: string, schema: z.ZodObject, defaults: Record<string, unknown> = {}) => {
-    app.post(path, async (req, reply) => {
-      need(req, 'manage');
-      const body = s.parse(schema, { ...defaults, ...(req.body as object) });
+  // ---------- 最终客户 ----------
+  app.get('/end-customers', async (req) => {
+    need(req, 'manage');
+    return { rows: await loadEndCustomers(pool) };
+  });
+
+  app.post('/end-customers', async (req, reply) => {
+    need(req, 'manage');
+    const { slaRules, ...body } = s.parse(s.endCustomer, { active: true, ...(req.body as object) });
+    if (slaRules) validateCustomerSlaRules(slaRules);
+    try {
+      const created = await tx(async (db) => {
+        const row = await insert<{ id: number }>(db, 'end_customers', body as any);
+        if (slaRules) await saveCustomerSlaRules(db, row.id, slaRules);
+        return (await loadEndCustomers(db)).find((c) => c.id === row.id)!;
+      });
       reply.code(201);
-      return insert(pool, table, body as any).catch(explain);
-    });
-    app.patch(`${path}/:id`, async (req) => {
-      need(req, 'manage');
-      const { id } = s.parse(withId, req.params);
-      const row = await update(pool, table, id, s.parse(schema.partial(), req.body) as any).catch(explain);
-      if (!row) throw notFound();
-      return row;
-    });
-  };
-  crud('/projects', 'projects', s.project, { closePlatforms: [], badPartReturn: true, active: true });
-  crud('/sites', 'sites', s.site, { onsiteConfirmRequired: true, active: true });
-  crud('/sla-policies', 'sla_policies', s.slaPolicy, { workdays: [1, 2, 3, 4, 5] });
+      return created;
+    } catch (err: any) {
+      if (err.code === '23505') throw conflict('duplicate', '客户名称已经存在');
+      return explain(err);
+    }
+  });
+
+  app.patch('/end-customers/:id', async (req) => {
+    need(req, 'manage');
+    const { id } = s.parse(withId, req.params);
+    const { slaRules, ...body } = s.parse(s.endCustomer.partial(), req.body);
+    if (slaRules) validateCustomerSlaRules(slaRules);
+    try {
+      return await tx(async (db) => {
+        const existing = await one(db, 'select * from end_customers where id = $1', [id]);
+        if (!existing) throw notFound();
+        if (Object.keys(body).length) await update(db, 'end_customers', id, body as any);
+        if (slaRules !== undefined) await saveCustomerSlaRules(db, id, slaRules);
+        return (await loadEndCustomers(db)).find((c) => c.id === id)!;
+      });
+    } catch (err: any) {
+      if (err.code === '23505') throw conflict('duplicate', '客户名称已经存在');
+      return explain(err);
+    }
+  });
+
+  // ---------- 项目 ----------
+  app.post('/projects', async (req, reply) => {
+    need(req, 'manage');
+    const body = s.parse(s.project, { closePlatforms: [], badPartReturn: true, active: true, ...(req.body as object) });
+    await assertActiveCustomer(pool, body.endCustomerId);
+    reply.code(201);
+    return insert(pool, 'projects', body as any).catch(explain);
+  });
+
+  app.patch('/projects/:id', async (req) => {
+    need(req, 'manage');
+    const { id } = s.parse(withId, req.params);
+    const body = s.parse(s.project.partial(), req.body);
+    const existing = await one<{ endCustomerId: number | null }>(pool, 'select end_customer_id from projects where id = $1', [id]);
+    if (!existing) throw notFound();
+    if (body.endCustomerId !== undefined) {
+      await assertActiveCustomer(pool, body.endCustomerId, existing.endCustomerId);
+    }
+    const row = await update(pool, 'projects', id, body as any).catch(explain);
+    if (!row) throw notFound();
+    return row;
+  });
+
+  // ---------- 机房 ----------
+  app.post('/sites', async (req, reply) => {
+    need(req, 'manage');
+    const body = s.parse(s.site, { onsiteConfirmRequired: true, active: true, ...(req.body as object) });
+    reply.code(201);
+    return insert(pool, 'sites', body as any).catch(explain);
+  });
+  app.patch('/sites/:id', async (req) => {
+    need(req, 'manage');
+    const { id } = s.parse(withId, req.params);
+    const row = await update(pool, 'sites', id, s.parse(s.site.partial(), req.body) as any).catch(explain);
+    if (!row) throw notFound();
+    return row;
+  });
+
+  // ---------- SLA 规则 ----------
+  app.post('/sla-policies/preview', async (req) => {
+    need(req, 'manage');
+    const body = s.parse(s.slaPreview, req.body);
+    const normalized = validateAndNormalizePolicy(body.policy, body.policy);
+    const site = await one<{ country: string; timezone: string }>(pool, 'select country, timezone from sites where id = $1', [body.siteId]);
+    if (!site) throw badRequest('机房不存在');
+    const days = await many<{ day: string }>(pool, 'select day from holidays where country = $1', [site.country]);
+    const policy: SlaPolicy = {
+      kind: body.policy.kind,
+      amount: body.policy.amount,
+      workdays: body.policy.workdays,
+      ...normalized,
+    };
+    const due = computeDue(policy, body.reportedAt, site.timezone, new Set(days.map((d) => d.day)));
+    return { dueAt: due?.toISOString() ?? null, timezone: site.timezone };
+  });
+
+  app.post('/sla-policies', async (req, reply) => {
+    need(req, 'manage');
+    const raw = s.parse(s.slaPolicy, { workdays: [1, 2, 3, 4, 5], ...(req.body as object) });
+    const normalized = validateAndNormalizePolicy(raw, raw);
+    reply.code(201);
+    return insert(pool, 'sla_policies', { ...raw, ...normalized } as any).catch(explain);
+  });
+
+  app.patch('/sla-policies/:id', async (req) => {
+    need(req, 'manage');
+    const { id } = s.parse(withId, req.params);
+    const existing = await one(pool, 'select * from sla_policies where id = $1', [id]);
+    if (!existing) throw notFound();
+    const patch = s.parse(s.slaPolicy.partial(), req.body);
+    const merged = {
+      kind: patch.kind ?? existing.kind,
+      amount: patch.amount ?? existing.amount,
+      cutoff: patch.cutoff !== undefined ? patch.cutoff : existing.cutoff,
+      workdays: patch.workdays ?? existing.workdays,
+      serviceFrom: patch.serviceFrom !== undefined ? patch.serviceFrom : existing.serviceFrom,
+      serviceTo: patch.serviceTo !== undefined ? patch.serviceTo : existing.serviceTo,
+      lateAfter: patch.lateAfter !== undefined ? patch.lateAfter : existing.lateAfter,
+    };
+    const normalized = validateAndNormalizePolicy(merged, patch);
+    const row = await update(pool, 'sla_policies', id, { ...patch, ...normalized } as any).catch(explain);
+    if (!row) throw notFound();
+    return row;
+  });
 
   app.get('/holidays', async (req) => {
     me(req);

@@ -1,10 +1,10 @@
 import { useState, type ReactNode } from 'react';
 import { NavLink, Navigate, Route, Routes } from 'react-router';
-import { useAction, useApi } from '../api.ts';
-import { Form, idOrNull, splitTags, useFields } from '../form.tsx';
-import { ROLE } from '../format.ts';
+import { api, useAction, useApi } from '../api.ts';
+import { Form, idOrNull, splitTags, timeOr, useFields } from '../form.tsx';
+import { fmt, ROLE, toInput } from '../format.ts';
 import { useSession } from '../session.tsx';
-import { Area, Button, Check, Dialog, Empty, Input, Loading, Select } from '../ui.tsx';
+import { Area, Button, Check, Dialog, Empty, ErrorNote, Input, Loading, Select } from '../ui.tsx';
 
 export function Admin() {
   const s = useSession();
@@ -12,8 +12,20 @@ export function Admin() {
   return (
     <>
       <h1>设置</h1>
-      <nav className="tabs" aria-label="设置">{[['users', '账号'], ['projects', '项目'], ['sites', '机房'], ['sla', 'SLA 规则'], ['holidays', '节假日']].map(([k, v]) => <NavLink key={k} to={`/admin/${k}`}>{v}</NavLink>)}</nav>
-      <Routes><Route path="users" element={<Users />} /><Route path="projects" element={<Projects />} /><Route path="sites" element={<Sites />} /><Route path="sla" element={<Policies />} /><Route path="holidays" element={<Holidays />} /><Route path="*" element={<Navigate to="/admin/users" replace />} /></Routes>
+      <nav className="tabs" aria-label="设置">
+        {[['users', '账号'], ['customers', '最终客户'], ['projects', '项目'], ['sites', '机房'], ['sla', 'SLA 规则'], ['holidays', '节假日']].map(([k, v]) => (
+          <NavLink key={k} to={`/admin/${k}`}>{v}</NavLink>
+        ))}
+      </nav>
+      <Routes>
+        <Route path="users" element={<Users />} />
+        <Route path="customers" element={<Customers />} />
+        <Route path="projects" element={<Projects />} />
+        <Route path="sites" element={<Sites />} />
+        <Route path="sla" element={<Policies />} />
+        <Route path="holidays" element={<Holidays />} />
+        <Route path="*" element={<Navigate to="/admin/users" replace />} />
+      </Routes>
     </>
   );
 }
@@ -50,21 +62,100 @@ function UserDialog({ u, onClose }: { u?: any; onClose: () => void }) {
   );
 }
 
+const PRIORITIES = ['P1', 'P2', 'P3', 'P4'] as const;
+function Customers() {
+  const q = useApi('/catalog');
+  const ruleText = (rules: any[] = []) => {
+    if (!rules.length) return '未设置';
+    const order = [null, ...PRIORITIES];
+    return [...rules]
+      .sort((a, b) => order.indexOf(a.priority) - order.indexOf(b.priority))
+      .map((r) => `${r.priority ?? '默认'}：${r.slaCode}`)
+      .join('；');
+  };
+  return (
+    <List
+      q={q}
+      rows={q.data?.endCustomers}
+      add="新增客户"
+      heads={['客户名称', 'SLA 规则', '备注', '状态']}
+      line={(c) => [<b>{c.name}</b>, ruleText(c.slaRules), c.note, <Off x={c} />]}
+      edit={(c, close) => <CustomerDialog c={c} policies={q.data?.slaPolicies ?? []} onClose={close} />}
+    />
+  );
+}
+function CustomerDialog({ c, policies, onClose }: { c?: any; policies: any[]; onClose: () => void }) {
+  const a = useAction('最终客户已保存');
+  const rules: any[] = c?.slaRules ?? [];
+  const ruleOf = (priority: string | null) => {
+    const hit = rules.find((r) => r.priority === priority);
+    return hit ? String(hit.slaPolicyId) : '';
+  };
+  const { v, bind, check } = useFields({
+    name: c?.name ?? '',
+    note: c?.note ?? '',
+    active: c?.active ?? true,
+    defaultPolicyId: ruleOf(null),
+    P1: ruleOf('P1'),
+    P2: ruleOf('P2'),
+    P3: ruleOf('P3'),
+    P4: ruleOf('P4'),
+  });
+  const save = async () => {
+    const slaRules: { priority: string | null; slaPolicyId: number }[] = [];
+    if (v.defaultPolicyId) slaRules.push({ priority: null, slaPolicyId: Number(v.defaultPolicyId) });
+    for (const p of PRIORITIES) {
+      if (v[p]) slaRules.push({ priority: p, slaPolicyId: Number(v[p]) });
+    }
+    const body = { name: v.name, note: v.note, active: !!v.active, slaRules };
+    if (await a.run(c ? 'PATCH' : 'POST', c ? `/end-customers/${c.id}` : '/end-customers', body)) onClose();
+  };
+  return (
+    <Dialog title={c ? `修改客户：${c.name}` : '新增最终客户'} onClose={onClose}>
+      <Form submit="保存" busy={a.busy} error={a.error} onSubmit={save}>
+        {c && <div className="note">修改客户 SLA 规则只影响之后建单或重新计算 SLA 的工单，已有工单保持不变。</div>}
+        <div className="grid">
+          <Input label="客户名称" required maxLength={100} wide {...bind('name')} />
+          <Input label="备注" maxLength={500} wide {...bind('note')} />
+        </div>
+        <fieldset>
+          <legend>客户 SLA 规则</legend>
+          <div className="grid">
+            <Select label="默认规则" {...bind('defaultPolicyId')}>
+              <option value="">不设置</option>
+              {policies.map((p: any) => <option key={p.id} value={p.id}>{p.code}</option>)}
+            </Select>
+            {PRIORITIES.map((p) => (
+              <Select key={p} label={`${p} 规则`} {...bind(p)}>
+                <option value="">沿用默认规则</option>
+                {policies.map((x: any) => <option key={x.id} value={x.id}>{x.code}</option>)}
+              </Select>
+            ))}
+          </div>
+        </fieldset>
+        {c && <Check label="启用。停用后不能再被新项目或改选的项目使用。" {...check('active')} />}
+      </Form>
+    </Dialog>
+  );
+}
+
 function Projects() {
   const q = useApi('/catalog');
-  return <List q={q} rows={q.data?.projects} add="新增项目" heads={['项目', '厂商', '国家地区', 'SLA', 'TAM', '客户关单平台', '状态']} line={(p) => [<><b>{p.name}</b><div><small className="mono">{p.code}</small></div></>, p.vendor, p.country, p.slaCode, p.tamName, p.closePlatforms.join('、'), <Off x={p} />]} edit={(p, close) => <ProjectDialog p={p} cat={q.data} onClose={close} />} />;
+  return <List q={q} rows={q.data?.projects} add="新增项目" heads={['项目', '厂商', '最终客户', '国家地区', 'SLA', 'TAM', '状态']} line={(p) => [<><b>{p.name}</b><div><small className="mono">{p.code}</small></div></>, p.vendor, p.endCustomer ?? '', p.country, p.slaCode ?? '按客户规则', p.tamName, <Off x={p} />]} edit={(p, close) => <ProjectDialog p={p} cat={q.data} onClose={close} />} />;
 }
 function ProjectDialog({ p, cat, onClose }: { p?: any; cat: any; onClose: () => void }) {
   const a = useAction('项目已保存');
   const people = useApi('/users').data?.rows.filter((u: any) => (u.active && u.roles.includes('tam')) || u.id === p?.tamId) ?? [];
-  const { v, bind, check } = useFields({ code: p?.code ?? '', name: p?.name ?? '', vendor: p?.vendor ?? '', endCustomer: p?.endCustomer ?? '', country: p?.country ?? '', slaPolicyId: p?.slaPolicyId ?? '', tamId: p?.tamId ?? '', closePlatforms: p?.closePlatforms.join('，') ?? '', badPartReturn: p?.badPartReturn ?? true, startsOn: p?.startsOn ?? '', endsOn: p?.endsOn ?? '', active: p?.active ?? true });
-  const save = async () => { if (await a.run(p ? 'PATCH' : 'POST', p ? `/projects/${p.id}` : '/projects', { ...v, slaPolicyId: idOrNull(v.slaPolicyId), tamId: idOrNull(v.tamId), closePlatforms: splitTags(v.closePlatforms), startsOn: v.startsOn || null, endsOn: v.endsOn || null })) onClose(); };
+  const customers = (cat.endCustomers ?? []).filter((c: any) => c.active || c.id === p?.endCustomerId);
+  const { v, bind, check } = useFields({ code: p?.code ?? '', name: p?.name ?? '', vendor: p?.vendor ?? '', endCustomerId: p?.endCustomerId ?? '', country: p?.country ?? '', slaPolicyId: p?.slaPolicyId ?? '', tamId: p?.tamId ?? '', closePlatforms: p?.closePlatforms.join('，') ?? '', badPartReturn: p?.badPartReturn ?? true, startsOn: p?.startsOn ?? '', endsOn: p?.endsOn ?? '', active: p?.active ?? true });
+  const save = async () => { if (await a.run(p ? 'PATCH' : 'POST', p ? `/projects/${p.id}` : '/projects', { ...v, endCustomerId: idOrNull(v.endCustomerId), slaPolicyId: idOrNull(v.slaPolicyId), tamId: idOrNull(v.tamId), closePlatforms: splitTags(v.closePlatforms), startsOn: v.startsOn || null, endsOn: v.endsOn || null })) onClose(); };
   return (
     <Dialog title={p ? '修改项目' : '新增项目'} onClose={onClose}><Form submit="保存" busy={a.busy} error={a.error} onSubmit={save}>
       <div className="grid"><Input label="项目名称" required maxLength={100} {...bind('name')} /><Input label="编号" required maxLength={50} {...bind('code')} />
-        <Input label="厂商" required maxLength={50} list="vendors" {...bind('vendor')} /><datalist id="vendors">{cat.vendors.map((x: string) => <option key={x} value={x} />)}</datalist><Input label="最终客户" maxLength={100} {...bind('endCustomer')} />
+        <Input label="厂商" required maxLength={50} list="vendors" {...bind('vendor')} /><datalist id="vendors">{cat.vendors.map((x: string) => <option key={x} value={x} />)}</datalist>
+        <Select label="最终客户" {...bind('endCustomerId')}><option value="">未指定</option>{customers.map((x: any) => <option key={x.id} value={x.id}>{x.name}{!x.active ? '（已停用）' : ''}</option>)}</Select>
         <Input label="国家地区" required maxLength={50} list="countries" {...bind('country')} /><Countries cat={cat} />
-        <Select label="SLA" {...bind('slaPolicyId')}><option value="">无</option>{cat.slaPolicies.map((x: any) => <option key={x.id} value={x.id}>{x.code}</option>)}</Select>
+        <Select label="SLA" {...bind('slaPolicyId')}><option value="">按客户规则</option>{cat.slaPolicies.map((x: any) => <option key={x.id} value={x.id}>{x.code}</option>)}</Select>
         <Select label="默认 TAM" {...bind('tamId')}><option value="">未指定</option>{people.map((x: any) => <option key={x.id} value={x.id}>{x.name}</option>)}</Select>
         <Input label="开始日期" type="date" {...bind('startsOn')} /><Input label="结束日期" type="date" {...bind('endsOn')} />
         <Input label="客户关单平台" wide hint="结单前要逐个确认的平台，多个用逗号分开。不填时只确认“客户”一项。" {...bind('closePlatforms')} /></div>
@@ -92,22 +183,163 @@ function SiteDialog({ x, cat, onClose }: { x?: any; cat: any; onClose: () => voi
   );
 }
 
-const KIND: Record<string, string> = { none: '不计算', hours: '小时', calendar_days: '自然日', business_days: '工作日' };
+const KIND: Record<string, string> = { none: '不计算', hours: '小时', calendar_days: '自然日', business_days: '工作日', business_hours: '服务小时' };
+const STOP: Record<string, string> = { closed: '确认结单时间', resolved: '现场修好时间' };
 function Policies() {
   const q = useApi('/catalog');
-  return <List q={q} rows={q.data?.slaPolicies} add="新增规则" heads={['名称', '计算方式', '工作日', '说明']} line={(p) => [<b>{p.code}</b>, p.kind === 'none' ? KIND.none : `${p.amount} ${KIND[p.kind]}${p.cutoff ? `，${p.cutoff.slice(0, 5)} 截止` : ''}`, p.kind === 'business_days' ? p.workdays.map((d: number) => '一二三四五六日'[d - 1]).join('') : '', p.note]} edit={(p, close) => <PolicyDialog p={p} onClose={close} />} />;
-}
-function PolicyDialog({ p, onClose }: { p?: any; onClose: () => void }) {
-  const a = useAction('SLA 规则已保存');
-  const { v, set, bind } = useFields({ code: p?.code ?? '', kind: p?.kind ?? 'business_days', amount: p?.amount ?? 1, cutoff: p?.cutoff?.slice(0, 5) ?? '', workdays: p?.workdays ?? [1, 2, 3, 4, 5], note: p?.note ?? '' });
+  const desc = (p: any) => {
+    if (p.kind === 'none') return KIND.none;
+    if (p.kind === 'business_hours') return `${p.amount} 服务小时（${p.serviceFrom?.slice(0, 5)}–${p.serviceTo?.slice(0, 5)}）`;
+    const parts = [`${p.amount} ${KIND[p.kind]}`];
+    if (p.cutoff) parts.push(`${p.cutoff.slice(0, 5)} 截止`);
+    if (p.lateAfter) parts.push(`晚于 ${p.lateAfter.slice(0, 5)} 按次日`);
+    return parts.join('，');
+  };
   return (
-    <Dialog title={p ? '修改 SLA 规则' : '新增 SLA 规则'} onClose={onClose}><Form submit="保存" busy={a.busy} error={a.error} onSubmit={async () => { if (await a.run(p ? 'PATCH' : 'POST', p ? `/sla-policies/${p.id}` : '/sla-policies', { ...v, amount: Number(v.amount), cutoff: v.cutoff || null })) onClose(); }}>
-      {p && <div className="note">只影响之后建的工单。已有工单的截止时间不变。</div>}
-      <div className="grid"><Input label="名称" required maxLength={30} {...bind('code')} /><Select label="计算方式" {...bind('kind')}>{Object.entries(KIND).map(([k, x]) => <option key={k} value={k}>{x}</option>)}</Select>
-        {v.kind !== 'none' && <Input label="数量" type="number" min={0} max={1000} required {...bind('amount')} />}{v.kind.endsWith('days') && <Input label="当天几点截止" type="time" hint="不填就和报修时刻相同" {...bind('cutoff')} />}</div>
-      {v.kind === 'business_days' && <fieldset><legend>工作日</legend><div className="row">{[1, 2, 3, 4, 5, 6, 7].map((d) => <Check key={d} label={'周' + '一二三四五六日'[d - 1]} checked={v.workdays.includes(d)} onChange={(e) => set({ workdays: e.target.checked ? [...v.workdays, d] : v.workdays.filter((x: number) => x !== d) })} />)}</div></fieldset>}
-      <Input label="说明" maxLength={200} {...bind('note')} />
-    </Form></Dialog>
+    <List
+      q={q}
+      rows={q.data?.slaPolicies}
+      add="新增规则"
+      heads={['名称', '计算方式', '工作日', '停表与预警', '说明']}
+      line={(p) => [
+        <b>{p.code}</b>,
+        desc(p),
+        ['business_days', 'business_hours'].includes(p.kind) ? p.workdays.map((d: number) => '一二三四五六日'[d - 1]).join('') : '',
+        p.kind === 'none' ? '' : [p.stopAt ? STOP[p.stopAt] : '默认停表', p.riskHours !== null && p.riskHours !== undefined ? `提前 ${p.riskHours}h` : '默认预警'].join('，'),
+        p.note,
+      ]}
+      edit={(p, close) => <PolicyDialog p={p} sites={q.data?.sites ?? []} onClose={close} />}
+    />
+  );
+}
+function PolicyDialog({ p, sites, onClose }: { p?: any; sites: any[]; onClose: () => void }) {
+  const a = useAction('SLA 规则已保存');
+  const { v, set, bind } = useFields({
+    code: p?.code ?? '',
+    kind: p?.kind ?? 'business_days',
+    amount: p?.amount ?? 1,
+    cutoff: p?.cutoff?.slice(0, 5) ?? '',
+    workdays: p?.workdays ?? [1, 2, 3, 4, 5],
+    serviceFrom: p?.serviceFrom?.slice(0, 5) ?? '09:00',
+    serviceTo: p?.serviceTo?.slice(0, 5) ?? '18:00',
+    lateAfter: p?.lateAfter?.slice(0, 5) ?? '',
+    stopAt: p?.stopAt ?? '',
+    riskHours: p?.riskHours ?? '',
+    note: p?.note ?? '',
+  });
+  const [previewAt, setPreviewAt] = useState(() => toInput(new Date()));
+  const [previewSiteId, setPreviewSiteId] = useState(() => String(sites[0]?.id ?? ''));
+  const [previewResult, setPreviewResult] = useState<{ dueAt: string | null; timezone: string } | null>(null);
+  const [previewError, setPreviewError] = useState<Error | null>(null);
+  const [previewBusy, setPreviewBusy] = useState(false);
+
+  const isDays = v.kind === 'calendar_days' || v.kind === 'business_days';
+  const isBiz = v.kind === 'business_days' || v.kind === 'business_hours';
+  const isBh = v.kind === 'business_hours';
+
+  const buildPolicyPayload = () => ({
+    kind: v.kind,
+    amount: v.kind === 'none' ? 0 : Number(v.amount),
+    cutoff: isDays && v.cutoff ? v.cutoff : null,
+    workdays: isBiz ? v.workdays : [1, 2, 3, 4, 5],
+    serviceFrom: isBh ? (v.serviceFrom || null) : null,
+    serviceTo: isBh ? (v.serviceTo || null) : null,
+    lateAfter: isDays && v.lateAfter ? v.lateAfter : null,
+  });
+
+  const runPreview = async () => {
+    setPreviewError(null);
+    setPreviewResult(null);
+    if (!previewAt || !previewSiteId) {
+      setPreviewError(new Error('请先填写试算报修时间并选择机房'));
+      return;
+    }
+    setPreviewBusy(true);
+    try {
+      const res = await api<{ dueAt: string | null; timezone: string }>('POST', '/sla-policies/preview', {
+        policy: buildPolicyPayload(),
+        reportedAt: timeOr(previewAt),
+        siteId: Number(previewSiteId),
+      });
+      setPreviewResult(res);
+    } catch (e) {
+      setPreviewError(e as Error);
+    } finally {
+      setPreviewBusy(false);
+    }
+  };
+
+  const save = async () => {
+    const body = {
+      code: v.code,
+      ...buildPolicyPayload(),
+      stopAt: v.kind !== 'none' && v.stopAt ? v.stopAt : null,
+      riskHours: v.kind !== 'none' && v.riskHours !== '' ? Number(v.riskHours) : null,
+      note: v.note,
+    };
+    if (await a.run(p ? 'PATCH' : 'POST', p ? `/sla-policies/${p.id}` : '/sla-policies', body)) onClose();
+  };
+
+  return (
+    <Dialog title={p ? '修改 SLA 规则' : '新增 SLA 规则'} onClose={onClose}>
+      <Form submit="保存" busy={a.busy} error={a.error} onSubmit={save}>
+        {p && <div className="note">只影响之后建的工单。已有工单的截止时间不变。</div>}
+        <div className="grid">
+          <Input label="名称" required maxLength={30} {...bind('code')} />
+          <Select label="计算方式" {...bind('kind')}>{Object.entries(KIND).map(([k, x]) => <option key={k} value={k}>{x}</option>)}</Select>
+          {v.kind !== 'none' && <Input label="数量" type="number" min={0} max={1000} required {...bind('amount')} />}
+          {isDays && <Input label="当天几点截止" type="time" hint="不填就和报修时刻相同" {...bind('cutoff')} />}
+          {isDays && <Input label="晚于几点按次日" type="time" hint="当地报修时间超过这个点按次日报修计算" {...bind('lateAfter')} />}
+          {isBh && <Input label="服务开始时间" type="time" required {...bind('serviceFrom')} />}
+          {isBh && <Input label="服务结束时间" type="time" required {...bind('serviceTo')} />}
+          {v.kind !== 'none' && (
+            <Select label="停表时间" {...bind('stopAt')} hint="留空时使用系统默认设置">
+              <option value="">跟随系统默认</option>
+              <option value="closed">确认结单时间</option>
+              <option value="resolved">现场修好时间</option>
+            </Select>
+          )}
+          {v.kind !== 'none' && (
+            <Input label="预警提前小时数" type="number" min={0} max={720} hint="留空时使用系统默认设置" {...bind('riskHours')} />
+          )}
+        </div>
+        {isBiz && (
+          <fieldset>
+            <legend>工作日</legend>
+            <div className="row">
+              {[1, 2, 3, 4, 5, 6, 7].map((d) => (
+                <Check
+                  key={d}
+                  label={'周' + '一二三四五六日'[d - 1]}
+                  checked={v.workdays.includes(d)}
+                  onChange={(e) => set({ workdays: e.target.checked ? [...v.workdays, d] : v.workdays.filter((x: number) => x !== d) })}
+                />
+              ))}
+            </div>
+          </fieldset>
+        )}
+        <Input label="说明" maxLength={200} {...bind('note')} />
+        <fieldset>
+          <legend>试算</legend>
+          <div className="grid">
+            <Input label="报修时间" type="datetime-local" value={previewAt} onChange={(e) => setPreviewAt(e.target.value)} />
+            <Select label="机房" value={previewSiteId} onChange={(e) => setPreviewSiteId(e.target.value)}>
+              <option value="">请选择机房</option>
+              {sites.map((x: any) => <option key={x.id} value={x.id}>{x.name}（{x.timezone}）</option>)}
+            </Select>
+          </div>
+          <div className="row">
+            <Button busy={previewBusy} onClick={() => void runPreview()}>试算截止时间</Button>
+            {previewResult && (
+              <span className="tag ok">
+                {previewResult.dueAt ? `截止：${fmt(previewResult.dueAt)}（按 ${previewResult.timezone} 计算）` : '不计算截止时间'}
+              </span>
+            )}
+          </div>
+          <ErrorNote error={previewError} />
+        </fieldset>
+      </Form>
+    </Dialog>
   );
 }
 

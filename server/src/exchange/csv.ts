@@ -1,4 +1,4 @@
-import { readSheet } from 'read-excel-file/node';
+import readXlsxFile from 'read-excel-file/node';
 import { badRequest } from '../errors.ts';
 
 export const MAX_IMPORT_ROWS = 20_000;
@@ -8,6 +8,18 @@ export interface RawTableRow {
   /** 表格中的 1-based 行号（表头通常在第 1 行） */
   rowNumber: number;
   cells: RawCell[];
+}
+
+export interface SheetInfo {
+  name: string;
+  rows: number;
+}
+
+export interface TableReadResult {
+  format: 'xlsx' | 'csv';
+  rows: RawTableRow[];
+  sheets: SheetInfo[];
+  sheet: string | null;
 }
 
 export const escapeFormula = (s: string): string =>
@@ -165,29 +177,47 @@ export function parseCsvText(text: string): RawTableRow[] {
   return rows;
 }
 
-/** 按文件内容判断是 xlsx 还是 csv（不看扩展名），并限制数据行最多 20000 行 */
-export async function readTableBuffer(buf: Buffer): Promise<{ format: 'xlsx' | 'csv'; rows: RawTableRow[] }> {
+function extractNonEmptyRows(sheetData: RawCell[][]): RawTableRow[] {
+  const rows: RawTableRow[] = [];
+  for (let i = 0; i < sheetData.length; i++) {
+    const cells = sheetData[i] ?? [];
+    const nonEmpty = cells.some((c) => c !== null && c !== undefined && String(c).trim() !== '');
+    if (!nonEmpty) continue;
+    rows.push({ rowNumber: i + 1, cells });
+  }
+  return rows;
+}
+
+/** 按文件内容判断是 xlsx 还是 csv（不看扩展名），支持多工作表选择，并限制数据行最多 20000 行 */
+export async function readTableBuffer(buf: Buffer, sheetName?: string): Promise<TableReadResult> {
   if (buf.length === 0) throw badRequest('文件内容为空');
   if (isRejectedBinary(buf)) throw badRequest('只支持 .xlsx 和 CSV 文件，无法识别该文件内容');
 
   if (isZipMagic(buf)) {
-    let sheetData: RawCell[][];
+    let allSheets: { sheet: string; data: RawCell[][] }[];
     try {
-      sheetData = await readSheet(buf);
+      allSheets = await readXlsxFile(buf);
     } catch {
       throw badRequest('无法读取 Excel 文件，请确认是有效的 .xlsx 文件');
     }
-    const rows: RawTableRow[] = [];
-    for (let i = 0; i < sheetData.length; i++) {
-      const cells = sheetData[i] ?? [];
-      const nonEmpty = cells.some((c) => c !== null && c !== undefined && String(c).trim() !== '');
-      if (!nonEmpty) continue;
-      rows.push({ rowNumber: i + 1, cells });
+    if (!allSheets.length) throw badRequest('Excel 文件里没有工作表');
+    const sheets: SheetInfo[] = allSheets.map((s) => {
+      const nonEmpty = s.data.reduce((n, cells) => (
+        (cells ?? []).some((c) => c !== null && c !== undefined && String(c).trim() !== '') ? n + 1 : n
+      ), 0);
+      return { name: s.sheet, rows: Math.max(0, nonEmpty - 1) };
+    });
+    const selected = sheetName !== undefined && sheetName !== ''
+      ? allSheets.find((s) => s.sheet === sheetName)
+      : allSheets[0];
+    if (!selected) {
+      throw badRequest(`工作表「${sheetName}」不存在`);
     }
+    const rows = extractNonEmptyRows(selected.data);
     if (rows.length - 1 > MAX_IMPORT_ROWS) {
       throw badRequest(`最多支持 ${MAX_IMPORT_ROWS} 行数据`);
     }
-    return { format: 'xlsx', rows };
+    return { format: 'xlsx', rows, sheets, sheet: selected.sheet };
   }
 
   const text = decodeCsvBuffer(buf);
@@ -195,5 +225,5 @@ export async function readTableBuffer(buf: Buffer): Promise<{ format: 'xlsx' | '
   if (rows.length - 1 > MAX_IMPORT_ROWS) {
     throw badRequest(`最多支持 ${MAX_IMPORT_ROWS} 行数据`);
   }
-  return { format: 'csv', rows };
+  return { format: 'csv', rows, sheets: [], sheet: null };
 }

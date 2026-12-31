@@ -64,6 +64,7 @@ main > * { flex-shrink: 0; }
 .btn.quiet { border-color: transparent; background: transparent; } .btn.danger { color: var(--bad); border-color: var(--bad); }
 .field { display: grid; gap: 5px; align-content: start; } .field label { font-weight: 600; font-size: var(--s); }
 .req, .err { color: var(--bad); } .hint, .err { font-size: var(--s); } .hint { color: var(--dim); }
+input[type=checkbox], input[type=radio] { flex: none; }
 input:not([type=checkbox], [type=radio], [type=file]), select, textarea { font: inherit; width: 100%; min-height: 38px; padding: 7px 10px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface); color: var(--ink); }
 textarea { resize: vertical; } .bad > input, .bad > textarea { border-color: var(--bad); }
 .check { display: inline-flex; gap: 8px; align-items: center; min-height: 32px; } .check input { width: 18px; height: 18px; accent-color: var(--brand); }

@@ -33,6 +33,19 @@ export function NewTicket() {
   if (!s.can.create) return <Empty>你没有建单权限</Empty>;
 
   const project = cat?.projects.find((p: any) => String(p.id) === String(v.projectId));
+  const customer = project?.endCustomerId
+    ? (cat?.endCustomers ?? []).find((c: any) => c.id === project.endCustomerId)
+    : undefined;
+  const autoSlaLabel = (() => {
+    if (!project) return '自动匹配项目或客户规则';
+    if (project.slaPolicyId) return `按项目规则：${project.slaCode ?? '无'}`;
+    const rules: any[] = customer?.slaRules ?? [];
+    const byPriority = rules.find((r) => r.priority === v.priority);
+    if (byPriority) return `按客户 ${v.priority} 规则：${byPriority.slaCode}`;
+    const byDefault = rules.find((r) => r.priority === null);
+    if (byDefault) return `按客户默认规则：${byDefault.slaCode}`;
+    return '无（不计算截止时间）';
+  })();
   const sites = (cat?.sites ?? []).filter((x: any) => x.active);
   const near = project ? sites.filter((x: any) => x.country === project.country) : [];
   const rest = sites.filter((x: any) => !near.includes(x));
@@ -71,7 +84,7 @@ export function NewTicket() {
           <Select label="机房" required {...bind('siteId')}><option value="">请选择</option>
             {near.length > 0 && <optgroup label={project.country}>{near.map((x: any) => <option key={x.id} value={x.id}>{x.name}</option>)}</optgroup>}
             {rest.length > 0 && <optgroup label={near.length ? '其他国家和地区' : '全部机房'}>{rest.map((x: any) => <option key={x.id} value={x.id}>{x.name}（{x.country}）</option>)}</optgroup>}</Select>
-          <Select label="SLA" {...bind('slaPolicyId')} hint="不选就按项目的约定计算截止时间"><option value="">{project ? `按项目：${project.slaCode ?? '无'}` : '按项目'}</option>{cat?.slaPolicies.map((p: any) => <option key={p.id} value={p.id}>{p.code}</option>)}</Select>
+          <Select label="SLA" {...bind('slaPolicyId')} hint={v.slaPolicyId ? '手工指定，不受项目和优先级调整影响' : `当前将使用：${autoSlaLabel}`}><option value="">{autoSlaLabel}</option>{cat?.slaPolicies.map((p: any) => <option key={p.id} value={p.id}>{p.code}</option>)}</Select>
         </section>
         <section className="panel grid">
           <Input label="标题" required maxLength={200} wide {...bind('title')} />

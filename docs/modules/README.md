@@ -7,16 +7,16 @@
 | A 统计报表 | 已合并 | agy | [A-reports.md](A-reports.md) |
 | B Excel/CSV 导入导出 | 已合并 | agy | [B-import-export.md](B-import-export.md) |
 | C 粘贴邮件建单 | 已合并 | agy | [C-email-intake.md](C-email-intake.md) |
-| 库存对接开源库管系统（迁移 002） | `claude/project-thread-ob69xa` | Claude | [inventory.md](../inventory.md) |
-| D 自定义 SLA（迁移 003） | `agy/custom-sla` | agy | [D-custom-sla.md](D-custom-sla.md) |
+| 库存对接开源库管系统（迁移 002） | 已合并 | Claude | [inventory.md](../inventory.md) |
+| D 自定义 SLA（迁移 003） | 已合并 | agy | [D-custom-sla.md](D-custom-sla.md) |
 | E 按厂商配置流程（迁移 004） | `agy/vendor-profiles` | agy | [E-vendor-profiles.md](E-vendor-profiles.md) |
-| F 旧系统数据迁移（迁移 005） | `agy/migration` | agy | [F-migration.md](F-migration.md) |
+| F 旧系统数据迁移（迁移 005） | 已合并 | agy | [F-migration.md](F-migration.md) |
 
-先后：D 和 F 可以同时做。E 等 D 和库存对接都合并后再开始。迁移编号已经分好，不要改用别的编号。
+先后：E 的前置（D 和库存对接）都已合并，可以开始。迁移编号已经分好，不要改用别的编号。
 
 流程：从最新的 `main` 建分支 → 按说明完成 → 推送并创建拉取请求 → Claude 审核 → 修改 → 合并。
 
-## 前三个模块审核时发现的问题
+## 前几个模块审核时发现的问题
 
 后面的模块请避免：
 
@@ -25,4 +25,7 @@
 - **逐行写入。** 两万行导入用了 53 秒，期间别人不能建单。
 - **没考虑定时任务。** 导入的历史工单会触发大量超时提醒。
 - **匹配太宽松。** `DC10` 被当成 `DC1`。匹配不准时留空，让人来选。
-- **只在本机提交，没有推送。** 推送后要确认远程分支真的有这次提交。
+- **只测了新建，没测重复。** 已取消的工单每导入一次就多一张。会重复执行的操作，要把同一份数据再做一遍，确认没有变化。
+- **自动重算冲掉了已有的值。** 改优先级会清空导入工单的合同截止时间。自动计算前先看现有的值是谁填的。
+- **改了公共的文字对照表。** 给一个字段加说明，却让修改记录里的“已结单”显示成了别的意思。
+- **只在本机提交，没有推送。** 每一批都是这样。推送后要确认远程分支真的有这次提交。
