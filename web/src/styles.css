@@ -152,17 +152,26 @@ fieldset { border: 1px solid var(--line); border-radius: var(--radius); padding:
 
 /* 菜单分组、待办工作台 */
 aside nav { gap: 14px; overflow-y: auto; align-content: start; } .nav-group { display: grid; gap: 2px; } .nav-group > small { color: #9fbab7; padding: 0 12px 2px; } aside nav .nav-more { display: none; }
-.todo { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
-.todo > li { display: grid; grid-template-columns: minmax(0, 1fr) 190px minmax(200px, auto); gap: 8px 16px; padding: 12px 16px; align-items: center; } .todo > li + li { border-top: 1px solid var(--line); }
-.todo .info { display: flex; flex-wrap: wrap; gap: 2px 10px; align-items: center; margin-top: 2px; } .todo .info small { overflow-wrap: anywhere; }
-.todo .due { display: grid; gap: 2px; justify-items: start; } .todo .acts { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
-.todo .also, .todo .mark, .todo .note { grid-column: 1 / -1; } .todo .also { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; padding-top: 8px; border-top: 1px dashed var(--line); }
-.todo .mark { display: flex; gap: 8px; align-items: center; justify-content: space-between; color: var(--dim); min-height: 38px; } .todo .gone { background: var(--sunken); color: var(--dim); gap: 0; align-content: center; }
+.todo-list { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+.todo-list > li { display: grid; grid-template-columns: minmax(0, 1fr) 190px minmax(200px, auto); gap: 8px 16px; padding: 12px 16px; align-items: center; } .todo-list > li + li { border-top: 1px solid var(--line); }
+.todo-list .info { display: flex; flex-wrap: wrap; gap: 2px 10px; align-items: center; margin-top: 2px; } .todo-list .info small { overflow-wrap: anywhere; }
+.todo-list .due { display: grid; gap: 2px; justify-items: start; } .todo-list .acts { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.todo-list .also, .todo-list .mark, .todo-list .note { grid-column: 1 / -1; } .todo-list .also { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; padding-top: 8px; border-top: 1px dashed var(--line); }
+.todo-list .mark { display: flex; gap: 8px; align-items: center; justify-content: space-between; color: var(--dim); min-height: 38px; } .todo-list .gone { background: var(--sunken); color: var(--dim); gap: 0; align-content: center; }
 .todo-fresh { position: sticky; top: 0; height: 0; margin-bottom: -16px; z-index: 2; display: grid; justify-items: center; } .todo-fresh .btn { height: 38px; border-radius: 99px; border-color: var(--brand); color: var(--brand); box-shadow: 0 4px 14px #0003; font-weight: 600; }
 .todo-filter { gap: 8px 16px; } .todo-filter button.tag { font: inherit; font-size: var(--s); border: 1px solid transparent; padding: 4px 12px; cursor: pointer; } .todo-filter button.tag[aria-pressed=true] { border-color: currentColor; }
-@media (max-width: 1000px) { .todo > li { grid-template-columns: minmax(0, 1fr) auto; } .todo > li > .acts { grid-column: 1 / -1; } }
+@media (max-width: 1000px) { .todo-list > li { grid-template-columns: minmax(0, 1fr) auto; } .todo-list > li > .acts { grid-column: 1 / -1; } }
 @media (max-width: 720px) {
-  .todo > li { grid-template-columns: minmax(0, 1fr); padding: 12px 14px; } .todo .due { display: flex; gap: 8px; align-items: center; } .todo .acts { justify-content: flex-start; } .todo-filter button.tag { padding: 9px 14px; }
+  .todo-list > li { grid-template-columns: minmax(0, 1fr); padding: 12px 14px; } .todo-list .due { display: flex; gap: 8px; align-items: center; } .todo-list .acts { justify-content: flex-start; } .todo-filter button.tag { padding: 9px 14px; }
   aside nav { gap: 0; overflow: visible; flex-wrap: wrap; } .nav-group { display: contents; } .nav-group > small, aside nav a.more { display: none; } aside nav .nav-more { display: inline-flex; width: auto; color: #d3e4e2; border-radius: 8px 8px 0 0; } aside nav .nav-more.active { background: #ffffff26; color: #fff; font-weight: 600; }
   aside nav.open { display: grid; gap: 10px; padding-bottom: 10px; } aside nav.open .nav-group { display: flex; flex-wrap: wrap; } aside nav.open .nav-group > small { display: block; width: 100%; } aside nav.open a, aside nav.open a.more { display: block; border-radius: var(--radius); }
 }
+
+/* 建单模板、常用语 */
+.more-info > summary { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; } .more-info > summary::before { content: "▸"; color: var(--dim); } .more-info[open] > summary::before { content: "▾"; } .more-info > .stack { margin-top: 12px; }
+.sn-history .btn { min-height: 32px; padding: 2px 10px; }
+.phrases { display: grid; gap: 4px; } .grid > .phrases { grid-column: 1 / -1; } .phrases .btn.quiet { padding: 4px 8px; min-height: 32px; color: var(--brand); }
+.phrase-box { display: grid; gap: 10px; border: 1px solid var(--line-strong); border-radius: var(--radius); padding: 12px; background: var(--surface); }
+.phrase-box ul { max-height: 260px; overflow-y: auto; } .phrase-box li + li { border-top: 1px solid var(--line); }
+.phrase-box li button { font: inherit; color: inherit; text-align: start; background: none; border: 0; width: 100%; padding: 8px 4px; cursor: pointer; display: grid; } .phrase-box li button:hover { background: var(--sunken); } .phrase-box li small { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+@media (max-width: 720px) { .phrases .btn.quiet, .sn-history .btn { min-height: 44px; } }

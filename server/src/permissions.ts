@@ -29,6 +29,7 @@ const RULES = {
   cancel: ['tam'],
   stuck: ['tam', 'l2'],
   import: ['tam'],
+  templates: ['tam', 'l2'],    // 建单模板和所有人用的常用语
   manage: [],                  // 仅管理员
 } satisfies Record<string, Role[]>;
 export type Action = keyof typeof RULES;

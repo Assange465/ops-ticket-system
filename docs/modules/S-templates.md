@@ -1,10 +1,7 @@
 # 模块 S：建单模板和常用语
 
-- 分支：`agy/templates`，测试库：`ops_test_s`
-- **前置：模块 E 已合并。** 可以和 N、Q、R 同时做
-- 只改这些文件：`server/migrations/018_templates.sql`（新建）、`server/src/routes/templates.ts`（新建）、`server/test/templates.test.ts`（新建）、`web/src/pages/NewTicket.tsx`、`web/src/pages/Templates.tsx`（新建）、`web/src/Phrases.tsx`（新建）
-- 公共文件只加自己的几行：`server/src/app.ts`（注册路由）、`server/src/permissions.ts`（动作 `templates`，给 `tam` 和 `l2`）、`web/src/App.tsx`（菜单和页面）
-- 不改 `dialogs.tsx`、`Ticket.tsx`、`schemas.ts`、`tickets.ts`。常用语组件由 Claude 接到离场、审核和处理记录里
+- 状态：已完成，由 Claude 编写
+- 文件：`server/migrations/018_templates.sql`、`server/src/routes/templates.ts`、`server/test/templates.test.ts`、`web/src/prefill.ts`（带入规则，纯函数）、`web/src/PartRows.tsx`、`web/src/pages/NewTicket.tsx`、`web/src/pages/Templates.tsx`、`web/src/Phrases.tsx`
 - 不增加依赖
 
 先读 [usage-logic.md](../usage-logic.md)。
@@ -16,10 +13,10 @@
 `ticket_templates`：名称、范围（厂商、项目、国家，都可以不填，不填表示全部）、是否启用、版本，以及要带入的内容：标题、故障描述、故障类型、优先级、是否高危、联系人、SOP 链接、二线、备件列表、模块 E 的自定义字段。
 
 - **不能包含** SR、客户工单号、设备 SN、报修时间。
-- 厂商按 `projects.vendor` 的名称匹配，不分大小写。
-- 标题和描述可以用 `{{机房}}`、`{{机柜}}`、`{{型号}}`。建单时替换，还没填的留空并去掉多余的空格。只认这三个，写别的在保存时报错。不要引入模板库。
+- 厂商按 `projects.vendor` 的名称匹配，不分大小写。厂商改名时一起改。选了项目就只按项目匹配，不再看厂商和国家。
+- 标题和描述可以用 `{{机房}}`、`{{机柜}}`、`{{型号}}`。还没填的留空并去掉多余的空格。选模板以后再填机房、机柜、型号时，标题和描述跟着更新，人改过的不动。只认这三个，写别的在保存时报错。不要引入模板库。
 - 选好项目后，列出适用的模板，范围窄的在前。选了才带入，不自动套用。
-- **只填空白的字段。** 人已经填过的不覆盖，带入后写明“填了 6 项，标题和优先级保留你填的”。优先级默认是 P3，要区分“人选的 P3”和“还没动过”。可以撤销这次带入。
+- **只填空白的字段。** 人已经填过的不覆盖，带入后写明“填了 6 项，标题和优先级保留你填的”。优先级没有选时显示“没有选，按 P3”，和人选的 P3 分开。可以撤销这次带入。
 - 换了模板时，只替换上一个模板填的、人没有改过的内容。
 - 自定义字段按当前厂商的配置核对，已经停用的不带入。
 - 模板里的二线停用后不带入，并提示。
@@ -42,10 +39,10 @@
 `phrases`：用在哪里（`findings` 故障情况、`action` 处理过程、`next_plan` 下步计划、`review_return` 退回原因、`comment` 处理记录）、标题、内容（最多 1000 字）、故障类型（可空）、厂商（可空）、谁能用（自己或所有人）。
 
 - 所有登录的人都能存自己的，每人最多 50 条；改所有人用的要有 `templates`。
-- 组件 `web/src/Phrases.tsx`，参数 `use`、`faultTypes`、`vendor`、`value`、`onChange`：输入框旁边一个“常用语”按钮，点开能搜索，选中后插到光标的位置，不覆盖已经写的。故障类型和厂商相同的排前面。
+- 组件 `web/src/Phrases.tsx`，把输入框包在里面用，参数 `use`、`t`（工单）、`value`、`onChange`：输入框下面一个“常用语”按钮，点开能搜索，选中后插到光标的位置，不覆盖已经写的。故障类型和厂商相同的排前面。
 - 能把现在写的内容存成常用语。存之前提醒：不要包含客户名、SN 和密码。
 - 手机上列表不被弹窗截断。Esc 只关列表，不关外层弹窗。
-- **只写组件，不接到窗口里**，在最后的说明里写明用法。
+- 已接到离场结果、审核退回和处理记录。
 
 ## 验收
 
