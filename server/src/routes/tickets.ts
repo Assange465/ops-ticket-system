@@ -13,6 +13,8 @@ import { defaultVendorConfig, reviewChecks, type RequiredPhotoKind, type VendorC
 
 const csvList = z.string().max(300).transform((v) => v.split(',').filter(Boolean));
 export const listQuery = z.object({
+  /** 只要这几张，导出勾选的工单时用 */
+  ids: z.string().max(1200).transform((v): unknown[] => v.split(',').filter(Boolean)).pipe(z.array(s.id).min(1).max(100, '一次最多 100 张')).optional(),
   q: z.string().trim().max(200).default(''),
   status: csvList.default([]), sla: csvList.default([]),
   project: s.id.optional(), vendor: z.string().max(50).optional(), site: s.id.optional(),
@@ -37,6 +39,7 @@ export function ticketFilter(user: User, f: z.output<typeof listQuery>): { where
       or exists (select 1 from visits x join users xu on xu.id = x.engineer_id where x.ticket_id = t.id and xu.name ilike ${like})
       or exists (select 1 from comments x where x.ticket_id = t.id and x.withdrawn_at is null and x.body ilike ${like}))`);
   }
+  if (f.ids) w.push(`t.id = any(${p(f.ids)}::int[])`);
   if (f.status.length) w.push(`t.status = any(${p(f.status)})`);
   if (f.sla.length) w.push(`${slaStateSql} = any(${p(f.sla)})`);
   if (f.project) w.push(`t.project_id = ${p(f.project)}`);
@@ -52,11 +55,11 @@ export function ticketFilter(user: User, f: z.output<typeof listQuery>): { where
 
 export const TICKET_FROM = `from tickets t join projects p on p.id = t.project_id join sites s on s.id = t.site_id
   left join users tam on tam.id = t.tam_id
-  left join lateral (select v.seq, v.scheduled_at, v.engineer_id, e.name engineer_name from visits v left join users e on e.id = v.engineer_id
+  left join lateral (select v.seq, v.status, v.scheduled_at, v.engineer_id, e.name engineer_name from visits v left join users e on e.id = v.engineer_id
     where v.ticket_id = t.id and v.status <> 'cancelled' order by v.seq desc limit 1) cv on true`;
 export const TICKET_COLUMNS = `t.id, t.number, t.sr, t.customer_no, t.title, t.priority, t.high_risk, t.status, t.status_since, t.fault_types, t.device_sn, t.rack,
   t.reported_at, t.sla_due_at, ${slaStateSql} sla_state, t.stuck, t.stuck_reason, t.next_follow_up_at, t.closed_at, t.updated_at,
-  p.name project_name, p.vendor, s.name site_name, s.country, tam.name tam_name, cv.seq visit_seq, cv.scheduled_at, cv.engineer_name,
+  p.name project_name, p.vendor, s.name site_name, s.country, tam.name tam_name, cv.seq visit_seq, cv.status visit_status, cv.scheduled_at, cv.engineer_name,
   (select count(*)::int from parts x where x.ticket_id = t.id and x.status in ('requested','shortage','in_transit')) parts_waiting`;
 
 export default async function tickets(app: FastifyInstance) {
