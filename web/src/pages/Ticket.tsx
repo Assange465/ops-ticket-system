@@ -23,6 +23,7 @@ import { VisitChecklist } from '../VisitChecklist.tsx';
 import { MessageDialog } from '../MessageDialog.tsx';
 import { AccessFor } from '../AccessFor.tsx';
 import { TicketContacts } from '../TicketContacts.tsx';
+import { TicketTodos } from '../ManualTodos.tsx';
 import { KnowledgeFor } from '../KnowledgeFor.tsx';
 import { Button, Dialog, ErrorNote, Input, Loading, Sla, Status } from '../ui.tsx';
 
@@ -70,6 +71,7 @@ function Page({ id }: { id: number }) {
           <Device t={t} />
           <div className="o4"><TicketContacts ticketId={t.id} /></div>
           <div className="o5"><AccessFor ticketId={t.id} /></div>
+          <div className="o5"><TicketTodos t={t} /></div>
           <div className="o5"><KnowledgeFor ticketId={t.id} /></div>
           <Info t={t} open={setDialog} close={close} phone={phone} />
         </div>

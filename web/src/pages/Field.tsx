@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { useApi } from '../api.ts';
+import { ManualTodos } from '../ManualTodos.tsx';
 import { Member } from '../Crew.tsx';
 import { CREW_ROLE, planned, type CrewMember } from '../crewData.ts';
 import { ArriveDialog, PartDialog, TimesDialog } from '../dialogs.tsx';
@@ -32,6 +33,7 @@ const nextOf = (r: any) => r.reviewStatus === 'returned' ? '补充后重新提�
 
 /** 一线的首页：按天列出自己的上门，展开就能取件、到场、传照片、离场 */
 export function Field() {
+  const s = useSession();
   const { data, error, refetch } = useApi('/my-visits', { keep: true });
   const [open, setOpen] = useState<number | null>(null);
   if (!data) return <Loading error={error} retry={refetch} />;
@@ -41,6 +43,7 @@ export function Field() {
   return (
     <div className="field-page">
       <h1>我的上门</h1>
+      {s.user.roles.every((r) => r === 'l1') && <ManualTodos />}
       {!rows.length && <Empty>现在没有派给你的上门</Empty>}
       {keys.map((k) => <section key={k} className="stack tight"><h2>{/^\d/.test(k) ? `${k.slice(5)} ${weekday(k)}` : k}</h2>
         {groups.get(k)!.map((r) => <Card key={r.id} r={r} day={/^\d|今天/.test(k)} open={open === r.id} toggle={() => setOpen(open === r.id ? null : r.id)} />)}</section>)}

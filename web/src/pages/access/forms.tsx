@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { api, ApiError, useAction, useApi } from '../../api.ts';
+import { findTicket } from '../../findTicket.ts';
 import { Form, idOrNull, splitTags, useFields } from '../../form.tsx';
 import { fmt, fromInput, toInput } from '../../format.ts';
 import { PersonPicker } from '../../PersonPicker.tsx';
@@ -70,9 +71,7 @@ function Fields({ init, edit, copy, onClose, cat }: { init: Prefill; edit?: { id
     if (no && no === init.ticketNumber) ticketId = init.ticketId ?? null;
     else if (no) {
       try {
-        const hit = (await api('GET', `/tickets?q=${encodeURIComponent(no)}`)).rows.filter((t: any) => t.number.toLowerCase() === no.toLowerCase() || t.sr?.toLowerCase() === no.toLowerCase());
-        if (hit.length !== 1) { setBad(new ApiError(400, 'ticket', hit.length ? '有几张工单都对得上，请填系统里的工单号' : '没有找到这张工单，请核对单号')); return; }
-        ticketId = hit[0].id;
+        ticketId = await findTicket(no);
       } catch (e) { setBad(e as ApiError); return; }
     }
     const body = {

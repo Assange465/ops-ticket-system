@@ -35,6 +35,7 @@ const RULES = {
   shareViews: ['tam'],         // 把工单列表的视图共享给所有人
   knowledge: ['tam', 'l2'],    // SOP 库和故障库
   access: ['tam', 'l2'],       // 入室登记。一线本人可以登记自己的入室和离开
+  assignTodo: ['tam', 'l2', 'keeper'], // 把手工待办交给别人。一线只能给自己记
   manage: [],                  // 仅管理员
 } satisfies Record<string, Role[]>;
 export type Action = keyof typeof RULES;

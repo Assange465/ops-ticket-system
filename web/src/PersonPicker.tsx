@@ -50,6 +50,8 @@ export interface PersonPickerProps {
   allowEmpty?: boolean;
   emptyLabel?: string;
   excludeIds?: number[];
+  /** 不是派活时不用提醒不在岗 */
+  warn?: boolean;
 }
 
 function shiftBadgeText(p: RosterPerson): string {
@@ -97,6 +99,7 @@ export function PersonPicker({
   allowEmpty = true,
   emptyLabel = '未指定',
   excludeIds,
+  warn = true,
 }: PersonPickerProps) {
   const inputId = useId();
   const listId = useId();
@@ -269,7 +272,7 @@ export function PersonPicker({
   };
 
   const displayValue = open ? query : (selectedPerson ? selectedPerson.name : '');
-  const warnText = selectedPerson && usesRoster ? dutyWarningText(selectedPerson) : null;
+  const warnText = warn && selectedPerson && usesRoster ? dutyWarningText(selectedPerson) : null;
 
   return (
     <div ref={wrapRef} className={`field picker-field ${wide ? 'wide' : ''} ${error ? 'bad' : ''}`}>
