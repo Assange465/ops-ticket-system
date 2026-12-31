@@ -89,8 +89,24 @@ export const userFields = z.strictObject({
   region: optText(50), phone: optText(50), active: z.boolean(),
 });
 const country = text(50);
+const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d(:\d\d)?$/, '时间格式应为 18:00');
+const slaKind = z.enum(['none', 'hours', 'calendar_days', 'business_days', 'business_hours']);
+const slaStopAt = z.enum(['closed', 'resolved']);
+const priorityEnum = z.enum(['P1', 'P2', 'P3', 'P4']);
+const workdaysSchema = z.array(z.number().int().min(1).max(7)).min(1, '至少选一天').transform((a) => [...new Set(a)].sort());
+
+export const customerSlaRule = z.strictObject({
+  priority: priorityEnum.nullable(),
+  slaPolicyId: id,
+});
+export const endCustomer = z.strictObject({
+  name: text(100),
+  note: optText(500),
+  active: z.boolean(),
+  slaRules: z.array(customerSlaRule).max(5).optional(),
+});
 export const project = z.strictObject({
-  code: text(50), name: text(100), vendor: text(50), endCustomer: optText(100), country, slaPolicyId: orNull(id), tamId: orNull(id),
+  code: text(50), name: text(100), vendor: text(50), endCustomerId: orNull(id), country, slaPolicyId: orNull(id), tamId: orNull(id),
   closePlatforms: tags, badPartReturn: z.boolean(), startsOn: orNull(day), endsOn: orNull(day), active: z.boolean(),
 });
 export const site = z.strictObject({
@@ -99,9 +115,28 @@ export const site = z.strictObject({
   workerChannel: optText(200), workerContact: optText(200), active: z.boolean(),
 });
 export const slaPolicy = z.strictObject({
-  code: text(30), kind: z.enum(['none', 'hours', 'calendar_days', 'business_days']), amount: z.number().int().min(0).max(1000),
-  cutoff: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d(:\d\d)?$/, '时间格式应为 18:00').nullish(),
-  workdays: z.array(z.number().int().min(1).max(7)).min(1, '至少选一天').transform((a) => [...new Set(a)].sort()), note: optText(200),
+  code: text(30), kind: slaKind, amount: z.number().int().min(0).max(1000),
+  cutoff: hhmm.nullish(),
+  workdays: workdaysSchema,
+  serviceFrom: hhmm.nullish(),
+  serviceTo: hhmm.nullish(),
+  lateAfter: hhmm.nullish(),
+  stopAt: slaStopAt.nullish(),
+  riskHours: z.number().int().min(0).max(720).nullish(),
+  note: optText(200),
+});
+export const slaPreview = z.strictObject({
+  policy: z.strictObject({
+    kind: slaKind,
+    amount: z.number().int().min(0).max(1000),
+    cutoff: hhmm.nullish(),
+    workdays: workdaysSchema.default([1, 2, 3, 4, 5]),
+    serviceFrom: hhmm.nullish(),
+    serviceTo: hhmm.nullish(),
+    lateAfter: hhmm.nullish(),
+  }),
+  reportedAt: time,
+  siteId: id,
 });
 export const holiday = z.strictObject({ country, day, name: text(50) });
 export const stockItem = z.strictObject({

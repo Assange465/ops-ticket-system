@@ -21,16 +21,33 @@ for (const [username, name, roles, region] of [
 ] as const) users[username] = await insert<User>(pool, 'users', { username, name, roles, region, passwordHash, phone: '000-0000-0000' });
 const { 'demo.tam': tam, 'demo.keeper': keeper, 'demo.l2': l2, 'demo.l1': l1, 'demo.l1b': l1b } = users;
 
+const bh = await insert<{ id: number }>(pool, 'sla_policies', {
+  code: '5×9×8H',
+  kind: 'business_hours',
+  amount: 8,
+  workdays: [1, 2, 3, 4, 5],
+  serviceFrom: '09:00',
+  serviceTo: '18:00',
+  stopAt: 'resolved',
+  riskHours: 2,
+  note: '工作日 09:00-18:00 累计 8 小时，按修好时间停表',
+});
 const sla = Object.fromEntries((await pool.query('select code, id from sla_policies')).rows.map((r) => [r.code, r.id]));
+const custA = await insert<{ id: number }>(pool, 'end_customers', { name: '星辰云客户', note: '演示最终客户甲' });
+const custB = await insert<{ id: number }>(pool, 'end_customers', { name: '海风数据客户', note: '演示最终客户乙' });
+await pool.query(
+  `insert into customer_sla (customer_id, priority, sla_policy_id) values ($1, null, $2), ($1, 'P1', $3), ($4, null, $5)`,
+  [custA.id, sla['5BD'], bh.id, custB.id, sla['5BD']],
+);
 const site = async (code: string, name: string, country: string, extra = {}) => ((await insert(pool, 'sites', { code, name, country, ...extra })) as any).id as number;
 const sg = await site('SG-01', '星港一号机房', '新加坡', { timezone: 'Asia/Singapore', address: '示例路 1 号', contact: '驻场值班台' });
 const my = await site('MY-01', '南洋二号机房', '马来西亚', { timezone: 'Asia/Kuala_Lumpur', address: '示例街 2 号', workerChannel: '本地劳务群', workerContact: '调度台' });
 const free = await site('SG-02', '海湾备用机房', '新加坡', { timezone: 'Asia/Singapore', onsiteConfirmRequired: false });
-const project = async (code: string, name: string, vendor: string, country: string, slaCode: string, platforms: string[]) =>
-  ((await insert(pool, 'projects', { code, name, vendor, country, slaPolicyId: sla[slaCode], tamId: tam.id, closePlatforms: platforms, endCustomer: '虚构客户' })) as any).id as number;
-const pa = await project('NOVA-SG', '新星服务器维保', '新星计算', '新加坡', '5BD', ['客户甲平台', '客户乙门户']);
-const pb = await project('LINK-MY', '联桥网络维保', '联桥网络', '马来西亚', '3D', []);
-const pc = await project('NOVA-FAST', '新星重保', '新星计算', '新加坡', '7×24×4H', ['客户甲平台']);
+const project = async (code: string, name: string, vendor: string, country: string, slaCode: string | null, platforms: string[], endCustomerId: number) =>
+  ((await insert(pool, 'projects', { code, name, vendor, country, slaPolicyId: slaCode ? sla[slaCode] : null, tamId: tam.id, closePlatforms: platforms, endCustomerId })) as any).id as number;
+const pa = await project('NOVA-SG', '新星服务器维保', '新星计算', '新加坡', null, ['客户甲平台', '客户乙门户'], custA.id);
+const pb = await project('LINK-MY', '联桥网络维保', '联桥网络', '马来西亚', '3D', [], custB.id);
+const pc = await project('NOVA-FAST', '新星重保', '新星计算', '新加坡', '7×24×4H', ['客户甲平台'], custA.id);
 await pool.query(`insert into holidays (country, day, name) values ('新加坡', '2027-01-01', '元旦'), ('马来西亚', '2027-01-01', '元旦')`);
 
 for (let i = 1; i <= 6; i++) await insert(pool, 'stock_items', { name: i % 2 ? '7.68T NVMe 硬盘' : '64G 内存', category: i % 2 ? '硬盘' : '内存', pn: i % 2 ? 'NV-768' : 'DM-064', sn: `DEMO-STK-${100 + i}`, vendor: '新星计算', warehouse: '星港备件仓' });

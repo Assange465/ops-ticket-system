@@ -117,8 +117,8 @@ test('同时编辑：不同字段都保留，同一字段提示冲突', async ()
   const { id } = await newTicket();
   const { version } = await get(id);
   await Promise.all([
-    ok('tam', 'PATCH', `/tickets/${id}`, { version, patch: { title: '新标题' } }),
-    ok('l2', 'PATCH', `/tickets/${id}`, { version, patch: { priority: 'P1' } }),
+    ok('l2', 'PATCH', `/tickets/${id}`, { version, patch: { title: '新标题' } }),
+    ok('tam', 'PATCH', `/tickets/${id}`, { version, patch: { priority: 'P1' } }),
   ]);
   const t = await get(id);
   assert.equal(t.title, '新标题');
