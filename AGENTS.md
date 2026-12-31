@@ -10,6 +10,7 @@
 | `server/src/sla.ts` | SLA 截止时间与达成判断 |
 | `server/src/tickets.ts` | `mutate`：所有工单修改的唯一入口 |
 | `server/src/actions.ts` | 流程里的每个动作 |
+| `server/src/inventory.ts` | 与库管系统 InvenTree 同步库存，见 `docs/inventory.md` |
 | `server/src/permissions.ts` | 角色权限，`visibleSql` 限制能看到哪些工单 |
 | `server/src/routes/` | HTTP 接口 |
 | `server/migrations/` | 数据库结构。已发布的文件不能改，只能新增 |
@@ -28,6 +29,7 @@
 8. 只用能被直接擦除的 TypeScript 语法：不用 enum、不用构造函数参数属性。导入写完整扩展名，例如 `./db.ts`。
 9. 不随意增加依赖。确实需要时，在拉取请求里说明用途和许可证。GPL、AGPL 的代码不能复制进来。
 10. 界面用简体中文，写完整的句子。颜色和字号用 `styles.css` 里的变量。手机 390 像素宽时不能横向滚动。
+11. **改库存只改 `stock_items.status`**，不要在工单流程里直接请求库管系统。`inventory.ts` 会定时把变化推送过去，库管系统停机时工单不受影响。
 
 ## 本地运行
 

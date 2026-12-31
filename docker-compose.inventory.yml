@@ -1,0 +1,103 @@
+# 可选的库管系统 InvenTree（https://github.com/inventree/InvenTree，MIT 许可证）。
+# 启用方法见 docs/inventory.md
+x-inventree: &inventree
+  image: inventree/inventree:${INVENTREE_TAG:-1.8.0}
+  restart: unless-stopped
+  environment: &inventree-env
+    INVENTREE_SITE_URL: ${INVENTORY_PUBLIC_URL:-http://localhost:3001}
+    # inventree 是工单系统在容器网络里访问它用的名字
+    INVENTREE_ALLOWED_HOSTS: inventree
+    INVENTREE_DB_ENGINE: postgresql
+    INVENTREE_DB_HOST: inventree-db
+    INVENTREE_DB_PORT: 5432
+    INVENTREE_DB_NAME: inventree
+    INVENTREE_DB_USER: inventree
+    INVENTREE_DB_PASSWORD: ${INVENTREE_DB_PASSWORD:-inventree}
+    INVENTREE_CACHE_ENABLED: "True"
+    INVENTREE_CACHE_HOST: inventree-cache
+    INVENTREE_CACHE_PORT: 6379
+    INVENTREE_ADMIN_USER: ${ADMIN_USERNAME:-admin}
+    INVENTREE_ADMIN_EMAIL: ${INVENTREE_ADMIN_EMAIL:-admin@example.com}
+    INVENTREE_ADMIN_PASSWORD: ${INVENTREE_ADMIN_PASSWORD:?请先在 .env 里填写 INVENTREE_ADMIN_PASSWORD}
+    INVENTREE_LANGUAGE: zh-hans
+    INVENTREE_TIMEZONE: ${APP_TIMEZONE:-Asia/Shanghai}
+    INVENTREE_GUNICORN_WORKERS: ${INVENTREE_WORKERS:-2}
+    INVENTREE_BACKGROUND_WORKERS: 1
+    INVENTREE_SESSION_COOKIE_SECURE: ${COOKIE_SECURE:-false}
+    # 允许用手机浏览器打开，否则只提示去装 App
+    INVENTREE_FRONTEND_SETTINGS: '{"mobile_mode": "allow-always"}'
+    INVENTREE_USE_X_FORWARDED_HOST: "True"
+    INVENTREE_USE_X_FORWARDED_PROTO: "True"
+    # 手机 App 登录才需要，见 docs/inventory.md
+    INVENTREE_AUTH_METHODS:
+  volumes:
+    - inventree:/home/inventree/data
+  depends_on:
+    inventree-setup:
+      condition: service_completed_successfully
+
+services:
+  app:
+    environment:
+      INVENTORY_URL: http://inventree:8000
+      INVENTORY_TOKEN_FILE: /run/inventory/token
+      INVENTORY_PUBLIC_URL: ${INVENTORY_PUBLIC_URL:-http://localhost:3001}
+    volumes:
+      - inventory-token:/run/inventory:ro
+
+  inventree-db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: inventree
+      POSTGRES_PASSWORD: ${INVENTREE_DB_PASSWORD:-inventree}
+      POSTGRES_DB: inventree
+    volumes:
+      - inventree-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U inventree"]
+      interval: 5s
+      retries: 20
+
+  inventree-cache:
+    image: valkey/valkey:8-alpine
+    restart: unless-stopped
+
+  # 每次启动时升级数据库，并准备好对接用的账号、库位和状态。可以重复执行
+  inventree-setup:
+    <<: *inventree
+    restart: "no"
+    command: sh -c "invoke migrate && invoke static && python3 /setup.py"
+    volumes:
+      - inventree:/home/inventree/data
+      - inventory-token:/run/inventory
+      - ./docker/inventree/setup.py:/setup.py:ro
+    depends_on:
+      inventree-db:
+        condition: service_healthy
+      inventree-cache:
+        condition: service_started
+
+  inventree:
+    <<: *inventree
+
+  inventree-worker:
+    <<: *inventree
+    command: invoke worker
+
+  # 图片和附件需要登录后才能看，由 Caddy 检查登录后发送
+  inventree-proxy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    volumes:
+      - ./docker/inventree/Caddyfile:/etc/caddy/Caddyfile:ro
+      - inventree:/data/inventree:ro
+    ports:
+      - "${BIND:-127.0.0.1}:${INVENTREE_PORT:-3001}:80"
+    depends_on:
+      - inventree
+
+volumes:
+  inventree:
+  inventree-db:
+  inventory-token:
