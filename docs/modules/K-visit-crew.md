@@ -1,7 +1,7 @@
 # 模块 K：多名工程师、工时和跨天
 
 - 分支：`agy/visit-crew`，测试库：`ops_test_k`
-- **前置：模块 E 和 H 都已合并。** 少任何一个都不要开始，因为要改 E 改过的文件，并使用 H 的选人组件
+- **前置：模块 E、H、N 都已合并。** 少任何一个都不要开始，因为要改 E 和 N 改过的文件，并使用 H 的选人组件
 - 只改这些文件：`server/migrations/011_visit_crew.sql`（新建）、`server/src/{schemas,actions,tickets,permissions,jobs,seed}.ts`、`server/src/routes/{tickets,stats,roster}.ts`、`server/src/exchange/{import,export}.ts`、`server/test/crew.test.ts`（新建）、`web/src/dialogs.tsx`、`web/src/tickets.tsx`、`web/src/pages/{Ticket,Field,Schedule}.tsx`
 - `actions.ts` 里“备件”那一段不要动
 
@@ -18,6 +18,7 @@
 
 - 派了人就必须正好有一位主负责人。
 - 可见范围：`visibleSql` 和所有判断“是不是这次上门的人”的地方改成看 `visit_crew`。**全仓库搜索 `engineer_id` 和 `support_id`，逐处确认。** 漏掉一处，后加的人就看不到工单，或者被移除的人还能看到。
+- 模块 L 和 O 各有一个判断“是不是这次上门的人”的函数（`checklists.ts`、`analysis.ts`），已经合并的话也要改，允许修改这两个文件。
 - 登记到场、离场和取件：这次上门的任何人都可以。一次上门仍然只有一个到场和离场时间。
 - 审核：参加过这次上门的人都不能审核自己的上门。
 - 通知发给每个人。改派时，只通知新加的和被移除的人。
