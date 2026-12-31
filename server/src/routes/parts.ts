@@ -4,6 +4,7 @@ import { need } from '../auth.ts';
 import { insert, many, one, pool, update } from '../db.ts';
 import { badRequest, conflict, notFound } from '../errors.ts';
 import { inventoryStatus, requireOwnStock, syncInventory } from '../inventory.ts';
+import { FOR_VENDOR, findBySn, WITH_ENGINEER } from '../part-returns.ts';
 import * as s from '../schemas.ts';
 
 const TABS = {
@@ -11,8 +12,9 @@ const TABS = {
   transit: `x.status = 'in_transit'`,
   arrived: `x.status = 'arrived'`,
   picked: `x.status = 'picked'`,
-  return: `(x.bad_status = 'pending_return' or (x.status = 'unused' and x.returned_at is null))`,
-  done: `(x.bad_status in ('returned','not_required') or (x.status = 'unused' and x.returned_at is not null) or x.status = 'cancelled')`,
+  return: WITH_ENGINEER,
+  warehouse: FOR_VENDOR,
+  done: `(x.bad_status in ('returned','not_required','left_onsite') or (x.status = 'unused' and x.returned_at is not null and not ${FOR_VENDOR}) or x.status = 'cancelled')`,
 };
 const page = { q: z.string().trim().max(100).default(''), page: z.coerce.number().int().min(1).max(100000).default(1) };
 const SIZE = 50;
@@ -24,16 +26,23 @@ export default async function parts(app: FastifyInstance) {
     const f = s.parse(z.object({ tab: z.enum(Object.keys(TABS) as [keyof typeof TABS]).default('todo'), ...page }), req.query);
     const base = `from parts x join tickets t on t.id = x.ticket_id join sites s on s.id = t.site_id join projects p on p.id = t.project_id
       left join users r on r.id = x.requested_by left join users k on k.id = x.picked_by left join stock_items si on si.id = x.stock_item_id
-      left join lateral (select v.scheduled_at, e.name engineer_name from visits v left join users e on e.id = v.engineer_id
+      left join return_items ri on ri.part_id = x.id and ri.live left join return_batches b on b.id = ri.batch_id
+      left join lateral (select v.scheduled_at, v.engineer_id, e.name engineer_name from visits v left join users e on e.id = v.engineer_id
         where v.ticket_id = t.id and v.status <> 'cancelled' order by v.seq desc limit 1) cv on true
-      where ($1 = '%%' or x.name ilike $1 or x.pn ilike $1 or x.sn ilike $1 or x.bad_sn ilike $1 or t.number ilike $1 or t.sr ilike $1)
+      where ($1 = '%%' or x.name ilike $1 or x.pn ilike $1 or x.sn ilike $1 or x.bad_sn ilike $1 or x.rma_no ilike $1 or t.number ilike $1 or t.sr ilike $1)
         and (t.cancelled_at is null or x.status in ('picked','used','unused'))`;
     const args = [like(f.q)];
     const counts = await one(pool, `select ${Object.entries(TABS).map(([k, sql]) => `count(*) filter (where ${sql})::int "${k}"`).join(', ')} ${base}`, args);
-    const rows = await many(pool, `select x.*, t.number, t.sr, t.title, t.status ticket_status, s.name site_name, p.vendor, r.name requested_by_name, k.name picked_by_name,
-        si.warehouse, cv.scheduled_at, cv.engineer_name ${base} and ${TABS[f.tab]}
-      order by cv.scheduled_at asc nulls last, x.id limit ${SIZE} offset ${(f.page - 1) * SIZE}`, args);
+    const rows = await many(pool, `select x.*, t.number, t.sr, t.title, t.status ticket_status, s.name site_name, p.vendor, r.name requested_by_name, coalesce(k.name, x.picked_by_external) picked_by_name,
+        si.warehouse, b.number batch_number, b.status batch_status, cv.scheduled_at, cv.engineer_id, cv.engineer_name ${base} and ${TABS[f.tab]}
+      order by ${['return', 'warehouse'].includes(f.tab) ? 'x.waiting_since' : 'cv.scheduled_at'} asc nulls last, x.id limit ${SIZE} offset ${(f.page - 1) * SIZE}`, args);
     return { counts, rows, page: f.page, size: SIZE, total: counts![f.tab] };
+  });
+
+  // 扫 SN 登记入库：找出工程师手里对应的坏件或没用上的新件
+  app.get('/parts/by-sn', async (req) => {
+    need(req, 'handlePart');
+    return findBySn(s.parse(z.object({ sn: s.text(100) }), req.query).sn);
   });
 
   app.get('/stock', async (req) => {

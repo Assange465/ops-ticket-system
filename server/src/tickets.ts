@@ -6,7 +6,7 @@ import { can, visibleSql, type User } from './permissions.ts';
 import { notify, roleIds } from './notify.ts';
 import { computeDue, slaState, slaStopTime, type SlaPolicy, type SlaSource, type SlaStopAt } from './sla.ts';
 import {
-  closeBlockers, currentVisit, defaultVendorConfig, reviewChecks, deriveStatus, steps, STATUS_LABEL, WAITING_ON,
+  closeBlockers, currentVisit, defaultVendorConfig, isDiskName, reviewChecks, deriveStatus, steps, STATUS_LABEL, WAITING_ON,
   type ExtraFieldDef, type ExtraFieldStage, type RequiredPhotoKind, type TicketStatus, type VendorConfig,
 } from './workflow.ts';
 import { EXTRA_MAX_BYTES } from './schemas.ts';
@@ -31,8 +31,12 @@ export function mapVendorRow(r: Row): VendorConfig {
     requireBadSn: r.requireBadSn ?? true,
     closePlatforms: Array.isArray(r.closePlatforms) ? r.closePlatforms : [],
     extraFields: Array.isArray(r.extraFields) ? r.extraFields : [],
+    returnDay: r.returnDay ?? null,
   };
 }
+
+/** 新申请的一项备件。没有注明是不是硬盘时按名称判断 */
+export const partRow = (p: Row): Row => ({ ...p, isDisk: p.isDisk ?? isDiskName(p.name) });
 
 export async function loadVendorConfig(db: Db, vendorName: string): Promise<VendorConfig> {
   const row = await one(db, 'select * from vendors where lower(name) = lower($1)', [vendorName.trim()]);
@@ -372,7 +376,7 @@ export async function createTicket(user: User, input: Row): Promise<{ id: number
         tamId: input.tamId ?? project.tamId ?? (user.roles.includes('tam') ? user.id : null),
         status: blocked ? 'waiting_parts' : 'new', createdBy: user.id,
       });
-      for (const p of parts) await insert(db, 'parts', { ...p, ticketId: t.id, requestedBy: user.id });
+      for (const p of parts) await insert(db, 'parts', { ...partRow(p), ticketId: t.id, requestedBy: user.id });
       await insert(db, 'audit_log', { ticketId: t.id, ticketVersion: 1, userId: user.id, action: '建单' });
       await notify(db, [t.tamId], t.id, `新工单 ${t.number}：${t.title}`, user.id);
       if (blocked) await notify(db, await roleIds(db, 'keeper'), t.id, `${t.number} 需要确认 ${parts.length} 项备件`, user.id);
@@ -489,11 +493,15 @@ export async function editTicket(user: User, id: number, version: number, patch:
   }
 }
 
+/** 离场后改坏件去向：库管、TAM、二线，以及去过现场的工程师 */
+export const canChangeBad = (user: User, visits: Row[]) =>
+  can(user, 'handlePart') || can(user, 'edit') || visits.some((v) => v.status !== 'cancelled' && [v.engineerId, v.supportId].includes(user.id));
+
 // ---------- 详情 ----------
 
 export async function getTicket(user: User, id: number): Promise<Row> {
   const t = await one(pool, `
-    select t.*, p.name project_name, p.code project_code, p.vendor, p.end_customer_id, ec.name end_customer, p.bad_part_return,
+    select t.*, p.name project_name, p.code project_code, p.vendor, p.end_customer_id, ec.name end_customer, p.bad_part_return, p.bad_disk_stays,
       s.name site_name, s.code site_code, s.country, s.address site_address, s.contact site_contact, s.timezone site_timezone,
       s.onsite_confirm_required, s.worker_channel, s.worker_contact,
       pol.code sla_code, tam.name tam_name, l2.name l2_name, fu.name follow_up_name, cb.name created_by_name, cl.name closed_by_name
@@ -508,8 +516,9 @@ export async function getTicket(user: User, id: number): Promise<Row> {
     many(pool, `select v.*, e.name engineer_name, e.phone engineer_phone, su.name support_name, r.name reviewed_by_name
       from visits v left join users e on e.id = v.engineer_id left join users su on su.id = v.support_id left join users r on r.id = v.reviewed_by
       where v.ticket_id = $1 order by v.seq`, [id]),
-    many(pool, `select p.*, r.name requested_by_name, k.name picked_by_name, si.warehouse from parts p
+    many(pool, `select p.*, r.name requested_by_name, coalesce(k.name, p.picked_by_external) picked_by_name, si.warehouse, b.number batch_number, b.status batch_status from parts p
       left join users r on r.id = p.requested_by left join users k on k.id = p.picked_by left join stock_items si on si.id = p.stock_item_id
+      left join return_items ri on ri.part_id = p.id and ri.live left join return_batches b on b.id = ri.batch_id
       where p.ticket_id = $1 order by p.id`, [id]),
     many(pool, `select c.*, u.name updated_by_name from closures c left join users u on u.id = c.updated_by where c.ticket_id = $1 order by c.id`, [id]),
     many(pool, `select a.id, a.visit_id, a.kind, a.filename, a.mime, a.size, a.created_at, u.name uploaded_by_name
@@ -566,6 +575,7 @@ export async function getTicket(user: User, id: number): Promise<Row> {
       requestPart: open && can(user, 'requestPart'),
       handlePart: can(user, 'handlePart'),
       pickPart: own || can(user, 'handlePart'),
+      changeBad: canChangeBad(user, visits),
       field: open && (own || can(user, 'field')),
       review: open && can(user, 'review'),
       resolveRemote: open && !t.closeRequestedAt && can(user, 'resolveRemote'),

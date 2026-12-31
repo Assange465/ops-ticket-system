@@ -180,6 +180,20 @@ test('已分配的件在库管系统里没有了：提醒库管一次，不改�
   await syncInventory();
 });
 
+test('没用上的新件要还给厂商时，库管系统里不会变回在库', async () => {
+  const { t, p } = await allocated('INV-1');
+  await ok('keeper', 'POST', `/tickets/${t.id}/parts/${p}/pick`);
+  await pool.query(`update parts set status = 'unused' where id = $1`, [p]);
+  await ok('keeper', 'POST', `/tickets/${t.id}/parts/${p}/return`, { to: 'vendor' });
+  await syncInventory(); await syncInventory();
+  assert.equal(remote('INV-1').location, OUT);
+  assert.equal((await row('INV-1')).status, 'out');
+  // 后面的测试还要用这一件
+  Object.assign(remote('INV-1'), { location: 2 });
+  await syncInventory();
+  assert.equal((await row('INV-1')).status, 'in_stock', '库管在库管系统里移回来的，以那边为准');
+});
+
 test('低于最低库存只提醒一次，补货后再变低会重新提醒', async () => {
   const count = async () => (await notices()).filter((b) => b.includes('低于最低库存')).length;
   fake.parts[0].minimum_stock = 9;

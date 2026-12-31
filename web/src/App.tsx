@@ -14,6 +14,7 @@ import { Login, ChangePassword } from './pages/Login.tsx';
 import { NewTicket } from './pages/NewTicket.tsx';
 import { Parts } from './pages/Parts.tsx';
 import { Reports } from './pages/Reports.tsx';
+import { Returns } from './pages/Returns.tsx';
 import { Reviews } from './pages/Reviews.tsx';
 import { Schedule } from './pages/Schedule.tsx';
 import { Ticket } from './pages/Ticket.tsx';
@@ -97,6 +98,8 @@ function Shell() {
           <Route path="/tickets/:id" element={<Ticket />} />
           <Route path="/schedule" element={<Schedule />} />
           <Route path="/parts" element={<Parts />} />
+          <Route path="/parts/returns" element={<Returns />} />
+          <Route path="/parts/returns/:id" element={<Returns />} />
           <Route path="/reviews" element={<Reviews />} />
           <Route path="/reports" element={<Reports />} />
           <Route path="/import" element={<ImportPage />} />

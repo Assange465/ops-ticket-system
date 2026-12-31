@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { badRequest } from './errors.ts';
 import { ROLES } from './permissions.ts';
+import { BAD_TO } from './workflow.ts';
 
 export function parse<T extends z.ZodType>(schema: T, data: unknown): z.output<T> {
   const r = schema.safeParse(data ?? {});
@@ -28,9 +29,14 @@ const orNull = <T extends z.ZodType>(s: T) => s.nullish();
 export const OVERTIME = ['无备件', '疑难工单', '未上门', '系统计时偏差/免责', '其他'] as const;
 export const overtimeCategory = z.enum(OVERTIME);
 
+/** 一件一个 SN，多件时每行一个。空行去掉 */
+export const splitSns = (v: string) => v.split(/[\r\n]+/).map((x) => x.trim()).filter(Boolean);
+export const snList = z.string().max(20_000).transform(splitSns).refine((a) => a.every((x) => x.length <= 100), '每个 SN 最多 100 个字').transform((a) => a.join('\n') || null);
+
 const partBase = {
   name: text(100), pn: optText(100), qty: z.number().int().min(1).max(999).default(1),
-  deliverTo: z.enum(['warehouse', 'site']).default('warehouse'), note: optText(500),
+  deliverTo: z.enum(['warehouse', 'site']).default('warehouse'), note: optText(500), rmaNo: optText(80),
+  isDisk: z.boolean().optional(), // 不填时按名称判断
 };
 export const partRequest = z.strictObject(partBase);
 
@@ -60,6 +66,8 @@ export const extraField = z.strictObject({
     ctx.addIssue({ code: 'custom', path: ['options'], message: '下拉选择必须至少提供一个选项' });
   }
 });
+/** 每月几号把坏件还给厂商。最大 28，保证每个月都有这一天 */
+const returnDay = z.number().int().min(1).max(28, '最多填 28').nullable();
 export const vendor = z.strictObject({
   name: text(50),
   srLabel: text(30).default('SR'),
@@ -69,6 +77,7 @@ export const vendor = z.strictObject({
   requireBadSn: z.boolean().default(true),
   closePlatforms: tags.default([]),
   extraFields: z.array(extraField).max(20, '最多 20 个自定义字段').default([]),
+  returnDay: returnDay.default(null),
 });
 export const vendorPatch = z.strictObject({
   name: text(50),
@@ -79,6 +88,7 @@ export const vendorPatch = z.strictObject({
   requireBadSn: z.boolean(),
   closePlatforms: tags,
   extraFields: z.array(extraField).max(20, '最多 20 个自定义字段'),
+  returnDay,
 }).partial();
 
 export const ticketCreate = z.strictObject({
@@ -103,13 +113,16 @@ const visitFields = {
 export const visitCreate = z.strictObject({ ...visitFields, reason: optText(500) }).partial();
 export const visitEdit = z.strictObject({ ...visitFields, changeNote: optText(500) }).partial();
 export const arrive = z.strictObject({ at: time.optional(), note: z.string().trim().max(500).optional() });
+const leftFields = { reason: optText(500), handoverTo: optText(100), handoverAt: orNull(time), handoverNote: optText(500) };
 export const finish = z.strictObject({
   result: z.enum(['fixed', 'revisit']), findings: text(5000), actionTaken: z.string().trim().max(5000).optional(), nextPlan: z.string().trim().max(2000).optional(),
   at: time.optional(), note: z.string().trim().max(500).optional(),
   extra: extraMap.optional(),
   parts: z.array(z.strictObject({
-    id, used: z.boolean(), sn: z.string().trim().max(100).optional(), badSn: z.string().trim().max(100).optional(),
-    badPn: z.string().trim().max(100).optional(), badReturn: z.boolean().optional(),
+    id, used: z.boolean(), sn: snList.optional(), badSn: snList.optional(),
+    badPn: z.string().trim().max(100).optional(),
+    badReturn: z.boolean().optional(), // 以前的写法：true 是带回，false 是不用归还
+    badTo: z.enum(BAD_TO).optional(), ...leftFields,
   })).max(50).optional(),
 });
 export const review = z.strictObject({ approve: z.boolean(), note: z.string().trim().max(1000).optional() });
@@ -122,9 +135,25 @@ export const close = z.strictObject({
 export const stuck = z.strictObject({ stuck: z.enum(['stuck', 'transferred']).nullable(), reason: z.string().trim().max(500).optional(), followUpId: orNull(id), nextFollowUpAt: orNull(time) });
 export const partHandle = z.strictObject({
   status: z.enum(['requested', 'shortage', 'in_transit', 'arrived', 'cancelled']).optional(), eta: orNull(time),
-  deliverTo: z.enum(['warehouse', 'site']).optional(), note: optText(500), sn: optText(100), pn: optText(100), stockItemId: id.optional(),
+  deliverTo: z.enum(['warehouse', 'site']).optional(), note: optText(500), sn: snList.nullish(), pn: optText(100), stockItemId: id.optional(),
+  rmaNo: optText(80), isDisk: z.boolean().optional(),
 });
-export const partReturn = z.strictObject({ note: z.string().trim().max(500).optional(), badSn: z.string().trim().max(100).optional() });
+export const partPick = z.strictObject({ sn: snList.nullish(), pickedBy: orNull(id), pickedByExternal: optText(80) });
+export const partReturn = z.strictObject({
+  to: z.enum(['warehouse', 'vendor']).optional(), // 不填时和以前一样：坏件直接记为已还厂商，新件退回仓库
+  note: z.string().trim().max(500).optional(), badSn: snList.nullish(), rmaNo: optText(80),
+});
+export const partBadTo = z.strictObject({ badTo: z.enum(BAD_TO), badSn: snList.nullish(), ...leftFields });
+
+const partIds = z.array(id).min(1, '至少选一件').max(500, '一个批次最多 500 件').transform((a) => [...new Set(a)]);
+export const returnCreate = z.strictObject({ vendor: text(50), plannedOn: orNull(day), note: optText(500), partIds });
+export const returnEdit = z.strictObject({ plannedOn: orNull(day), note: optText(500), trackingNo: optText(100) }).partial();
+export const returnAdd = z.strictObject({ partIds });
+export const returnShip = z.strictObject({ trackingNo: optText(100), shippedAt: time.optional() });
+export const returnSign = z.strictObject({
+  signedBy: text(80), signedAt: time.optional(), note: optText(500),
+  missing: z.array(z.strictObject({ itemId: id, reason: text(500) })).max(500).default([]),
+});
 
 export const password = z.string().min(10, '至少 10 位').max(200);
 export const username = z.string().trim().regex(/^[A-Za-z0-9_.@-]{2,60}$/, '只能用字母、数字和 _ . @ -，2 到 60 位');
@@ -151,7 +180,7 @@ export const endCustomer = z.strictObject({
 });
 export const project = z.strictObject({
   code: text(50), name: text(100), vendor: text(50), endCustomerId: orNull(id), country, slaPolicyId: orNull(id), tamId: orNull(id),
-  closePlatforms: tags, badPartReturn: z.boolean(), startsOn: orNull(day), endsOn: orNull(day), active: z.boolean(),
+  closePlatforms: tags, badPartReturn: z.boolean(), badDiskStays: z.boolean(), startsOn: orNull(day), endsOn: orNull(day), active: z.boolean(),
 });
 export const site = z.strictObject({
   code: text(50), name: text(100), country, address: optText(300), contact: optText(200), onsiteConfirmRequired: z.boolean(),

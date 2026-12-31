@@ -86,6 +86,7 @@ export interface VendorConfig {
   requireBadSn: boolean;
   closePlatforms: string[];
   extraFields: ExtraFieldDef[];
+  returnDay?: number | null;
 }
 export const DEFAULT_VENDOR_CONFIG: VendorConfig = {
   id: null,
@@ -171,7 +172,7 @@ export function computeVisitMissing(opts: {
     actionTaken?: string;
     nextPlan?: string;
     extra?: Record<string, string>;
-    parts?: Record<string, { used?: string; sn?: string; badSn?: string; badReturn?: boolean }>;
+    parts?: Record<string, { used?: string; sn?: string; badSn?: string; badTo?: string }>;
   } | null;
 }): MissingCheckItem[] {
   const { vendor, visit, photos, parts, draft } = opts;
@@ -202,7 +203,7 @@ export function computeVisitMissing(opts: {
       status,
       sn: dp.sn !== undefined ? dp.sn : p.sn,
       badSn: dp.badSn !== undefined ? dp.badSn : p.badSn,
-      badStatus: dp.used === 'yes' ? (dp.badReturn === false ? 'not_required' : 'pending_return') : p.badStatus,
+      badStatus: dp.used === 'yes' ? (dp.badTo || null) : p.badStatus,
     };
   });
   const used = partStates.filter((p) => p.status === 'used');
@@ -219,6 +220,7 @@ export function computeVisitMissing(opts: {
   if (result !== 'revisit' && partStates.some((p) => p.status === 'picked')) {
     out.push({ label: '已取备件的使用情况' });
   }
+  if (used.some((p) => !p.badStatus)) out.push({ label: '坏件去向' });
   if (used.length) {
     if (vendor.requireNewSn && used.some((p) => !String(p.sn ?? '').trim())) out.push({ label: '新件 SN' });
     if (vendor.requireBadSn && used.some((p) => !String(p.badSn ?? '').trim() && p.badStatus !== 'not_required')) out.push({ label: '坏件 SN' });

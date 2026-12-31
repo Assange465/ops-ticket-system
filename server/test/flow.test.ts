@@ -41,7 +41,7 @@ test('完整流程：备件 → 驻场 → 工人 → 上门 → 二次上门 �
 
   await ok('l1b', 'POST', `/tickets/${id}/visits/${v2}/arrive`, {});
   assert.equal((await call('l1b', 'POST', `/tickets/${id}/visits/${v2}/finish`, { result: 'fixed', findings: '背板', actionTaken: '已更换' })).status, 400, '取走的备件必须登记使用情况');
-  await ok('l1b', 'POST', `/tickets/${id}/visits/${v2}/finish`, { result: 'fixed', findings: '背板', actionTaken: '已更换', parts: [{ id: part, used: true, badSn: 'OLD-1' }] });
+  await ok('l1b', 'POST', `/tickets/${id}/visits/${v2}/finish`, { result: 'fixed', findings: '背板', actionTaken: '已更换', parts: [{ id: part, used: true, badSn: 'OLD-1', badTo: 'pending_return' }] });
   assert.equal((await get(id)).status, 'pending_review');
 
   // 审核：没有照片时必须写说明；退回后可以重新提交，离场时间不变
@@ -164,7 +164,7 @@ test('送到机房的在途备件不挡住上门', async () => {
   const p = (await get(id)).parts[0].id;
   await ok('keeper', 'PATCH', `/tickets/${id}/parts/${p}`, { status: 'in_transit', deliverTo: 'site' });
   assert.equal((await get(id)).status, 'scheduled');
-  await ok('l1a', 'POST', `/tickets/${id}/parts/${p}/pick`);
+  await ok('l1a', 'POST', `/tickets/${id}/parts/${p}/pick`, { sn: 'SITE-1' });
 });
 
 test('日程按预约日期排，不按报修日期', async () => {

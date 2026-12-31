@@ -20,6 +20,7 @@ import exchange from './routes/exchange.ts';
 import files from './routes/files.ts';
 import intake from './routes/intake.ts';
 import parts from './routes/parts.ts';
+import returns from './routes/returns.ts';
 import stats from './routes/stats.ts';
 import tickets from './routes/tickets.ts';
 
@@ -72,7 +73,7 @@ export async function buildApp(opts: { logger?: boolean } = {}): Promise<Fastify
 
   await app.register(async (api) => {
     api.get('/health', async () => { await pool.query('select 1'); return { ok: true }; });
-    for (const routes of [auth, tickets, corrections, files, parts, catalog, events, stats, exchange, intake]) await api.register(routes);
+    for (const routes of [auth, tickets, corrections, files, parts, catalog, events, stats, exchange, intake, returns]) await api.register(routes);
   }, { prefix: '/api' });
 
   const web = fileURLToPath(new URL('../../web/dist', import.meta.url));

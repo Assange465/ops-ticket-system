@@ -29,7 +29,7 @@ export default async function files(app: FastifyInstance) {
   app.post('/tickets/:id/attachments', async (req, reply) => {
     const user = me(req);
     const { id } = s.parse(z.object({ id: s.id }), req.params);
-    const q = s.parse(z.object({ kind: z.enum(['fault', 'pickup', 'onsite', 'part', 'closure', 'other']).default('other'), visitId: s.id.optional() }), req.query);
+    const q = s.parse(z.object({ kind: z.enum(['fault', 'pickup', 'onsite', 'part', 'closure', 'handover', 'other']).default('other'), visitId: s.id.optional() }), req.query);
     const file = await req.file();
     if (!file) throw badRequest('没有收到文件');
     const data = await file.toBuffer();

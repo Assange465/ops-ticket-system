@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { hashPassword, me, need } from '../auth.ts';
 import { insert, many, one, pool, tx, update, type Db, type Row } from '../db.ts';
 import { badRequest, conflict, notFound } from '../errors.ts';
+import { returnDayPatch } from '../part-returns.ts';
 import { seesAllTickets } from '../permissions.ts';
 import * as s from '../schemas.ts';
 import { computeDue, type SlaPolicy } from '../sla.ts';
@@ -219,6 +220,7 @@ export default async function catalog(app: FastifyInstance) {
           requireBadSn: body.requireBadSn,
           closePlatforms: body.closePlatforms,
           extraFields: JSON.stringify(extraFields),
+          ...returnDayPatch(body.returnDay),
         });
         await db.query('update projects set vendor = $1 where lower(trim(vendor)) = lower($1) and vendor is distinct from $1', [body.name]);
         return mapVendorRow(row);
@@ -250,8 +252,10 @@ export default async function catalog(app: FastifyInstance) {
         if (body.extraFields !== undefined) {
           patch.extraFields = JSON.stringify(retireExtraFields(existing.extraFields, normalizeExtraFields(body.extraFields)));
         }
+        if (body.returnDay !== undefined && body.returnDay !== existing.returnDay) Object.assign(patch, returnDayPatch(body.returnDay));
         const row = await update(db, 'vendors', id, patch);
         if (body.name !== undefined && body.name !== existing.name) {
+          await db.query('update return_batches set vendor = $1 where lower(vendor) = lower($2)', [body.name, existing.name]);
           await db.query('update projects set vendor = $1 where lower(vendor) = lower($2)', [body.name, existing.name]);
         }
         return mapVendorRow(row!);
@@ -308,7 +312,7 @@ export default async function catalog(app: FastifyInstance) {
   // ---------- 项目 ----------
   app.post('/projects', async (req, reply) => {
     need(req, 'manage');
-    const body = s.parse(s.project, { closePlatforms: [], badPartReturn: true, active: true, ...(req.body as object) });
+    const body = s.parse(s.project, { closePlatforms: [], badPartReturn: true, badDiskStays: false, active: true, ...(req.body as object) });
     try {
       const created = await tx(async (db) => {
         await assertActiveCustomer(db, body.endCustomerId);

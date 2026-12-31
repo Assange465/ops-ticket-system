@@ -134,4 +134,18 @@ fieldset { border: 1px solid var(--line); border-radius: var(--radius); padding:
   .cards td[data-l]::before { content: attr(data-l) "："; color: var(--dim); font-size: var(--s); }
 }
 @media (prefers-reduced-motion: no-preference) { .btn { transition: border-color .12s; } }
-@media print { aside, .btn, .pager { display: none; } .shell { display: block; } main { overflow: visible; } }
+/* 打印清单：屏幕上不显示，打印时只显示清单 */
+.block { display: block; } .grow { flex: 1 1 240px; }
+@page { margin: 12mm; }
+.print-list { display: none; }
+@media print {
+  aside, .btn, .pager { display: none; } .shell { display: block; } main { overflow: visible; }
+  main:has(.print-list) > :not(.print-list) { display: none; }
+  main:has(.print-list) { padding: 0; }
+  .print-list { display: block; color: #000; background: #fff; font-size: 11px; }
+  .print-list h1 { font-size: 18px; margin-bottom: 6px; }
+  .print-list table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+  .print-list thead { display: table-header-group; } .print-list tr { break-inside: avoid; }
+  .print-list th, .print-list td { border: 1px solid #000; padding: 3px 5px; text-align: start; color: #000; background: none; overflow-wrap: anywhere; }
+  .print-list .sign { display: flex; gap: 40px; margin-top: 28px; break-inside: avoid; } .print-list .sign span { flex: 1; border-bottom: 1px solid #000; padding-bottom: 4px; }
+}
