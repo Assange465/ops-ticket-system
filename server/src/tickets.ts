@@ -61,6 +61,12 @@ export function normalizeExtraFields(fields: ExtraFieldDef[]): ExtraFieldDef[] {
   });
 }
 
+/** 删掉的字段保留定义并标为停用，这样旧工单上已填的值仍能显示字段名称，不会只剩键名。 */
+export function retireExtraFields(before: ExtraFieldDef[], next: ExtraFieldDef[]): ExtraFieldDef[] {
+  const keys = new Set(next.map((f) => f.key));
+  return [...next, ...before.filter((f) => !keys.has(f.key)).map((f) => ({ ...f, active: false })).slice(0, 100)];
+}
+
 export interface ExtraChange { key: string; label: string; from: string | null; to: string | null }
 
 export function validateAndMergeExtra(opts: {
@@ -106,6 +112,7 @@ export function validateAndMergeExtra(opts: {
         delete merged[key];
         continue;
       }
+      if (val === before[key]) continue; // 没有改，选项后来被删掉也不拦
       if (def.type === 'text') {
         if (val.length > 1000) throw badRequest(`自定义字段「${def.label}」最多 1000 个字`);
       } else if (def.type === 'select') {

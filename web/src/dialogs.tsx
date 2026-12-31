@@ -1,8 +1,12 @@
 // 工单上的各种操作窗口。工单详情、我的上门、备件页共用。t 是 GET /tickets/:id 返回的工单。
 import { useEffect, useState } from 'react';
 import { useAction, useApi } from './api.ts';
-import { Form, idOrNull, PersonSelect, splitTags, timeOr, useFields, usePeople, type Values } from './form.tsx';
+import {
+  computeVisitMissing, DEFAULT_VENDOR_CONFIG, ExtraFieldsInputs, findVendorConfig, Form, idOrNull, LegacyExtraRows, PersonSelect, PHOTO_KIND_LABEL,
+  splitTags, timeOr, useFields, usePeople, type RequiredPhotoKind, type Values, type VendorConfig,
+} from './form.tsx';
 import { fmt, PART, span, toInput } from './format.ts';
+import { Upload } from './Photos.tsx';
 import { useSession } from './session.tsx';
 import { Area, Button, Check, Dialog, Input, Select } from './ui.tsx';
 
@@ -29,31 +33,71 @@ export function EditDialog({ t, onClose }: Props) {
   const cat = useApi('/catalog').data;
   const people = usePeople();
   const [base] = useState(() => ({ ...Object.fromEntries(EDIT.map((k) => [k, t[k] ?? ''])), faultTypes: t.faultTypes.join('，') }) as Values);
+  const [baseExtra] = useState<Record<string, string>>(() => {
+    const out: Record<string, string> = {};
+    if (t.extra && typeof t.extra === 'object') {
+      for (const [k, val] of Object.entries(t.extra)) out[k] = val === null || val === undefined ? '' : String(val);
+    }
+    return out;
+  });
+  const [extraVals, setExtraVals] = useState<Record<string, string>>(() => ({ ...baseExtra }));
   const [version, setVersion] = useState(t.version);
   const { v, set, bind, check } = useFields(base);
+  const selectedProject = cat?.projects.find((p: any) => String(p.id) === String(v.projectId));
+  const vendorCfg: VendorConfig = selectedProject ? findVendorConfig(cat, selectedProject.vendor) : (t.vendorConfig ?? DEFAULT_VENDOR_CONFIG);
+  const srLabel = vendorCfg.srLabel || 'SR';
+  const createDefs = vendorCfg.extraFields.filter((f) => f.stage === 'create' && f.active !== false);
+  // 后来才加的必填字段，不能挡住旧工单修改别的内容，只有改了自定义字段才要求填齐
+  const extraDirty = createDefs.some((f) => (extraVals[f.key] ?? '') !== (baseExtra[f.key] ?? ''));
+  const shownDefs = createDefs.map((f) => ({ ...f, required: f.required && extraDirty }));
   const clash: any[] = a.error?.code === 'edit_conflict' ? a.error.details.fields : [];
+
   const save = async () => {
     const patch: Values = {};
     for (const k of EDIT) if (String(v[k] ?? '') !== String(base[k] ?? '')) patch[k] = k.endsWith('Id') ? idOrNull(v[k]) : v[k];
     if (v.faultTypes !== base.faultTypes) patch.faultTypes = splitTags(v.faultTypes);
+    const extraPatch: Record<string, string> = {};
+    for (const f of createDefs) {
+      if ((extraVals[f.key] ?? '') !== (baseExtra[f.key] ?? '')) {
+        extraPatch[f.key] = extraVals[f.key] ?? '';
+      }
+    }
+    if (Object.keys(extraPatch).length > 0) patch.extra = extraPatch;
     if (!Object.keys(patch).length) return onClose();
     if (await a.run('PATCH', `/tickets/${t.id}`, { version, patch })) onClose();
   };
+
   const accept = (mine: boolean) => {
-    if (!mine) for (const c of clash) { const cur = Array.isArray(c.current) ? c.current.join('，') : c.current ?? ''; base[c.field] = cur; set({ [c.field]: cur }); }
+    if (!mine) {
+      for (const c of clash) {
+        if (c.field.startsWith('extra.')) {
+          const key = c.field.slice(6);
+          const cur = c.current ?? '';
+          baseExtra[key] = cur;
+          setExtraVals((prev) => ({ ...prev, [key]: cur }));
+        } else {
+          const cur = Array.isArray(c.current) ? c.current.join('，') : c.current ?? '';
+          base[c.field] = cur;
+          set({ [c.field]: cur });
+        }
+      }
+    }
     setVersion(a.error!.details.version);
     a.reset();
   };
+  const labelOf = (c: any) => c.field.startsWith('extra.') ? (c.label ?? vendorCfg.extraFields.find((f) => f.key === c.field.slice(6))?.label ?? c.field.slice(6)) : (c.field === 'sr' ? srLabel : FIELD[c.field] ?? c.field);
   const name = (c: any) => {
+    if (c.field.startsWith('extra.')) return c.current ? String(c.current) : '空';
     const list = c.field === 'projectId' ? cat?.projects : c.field === 'siteId' ? cat?.sites : c.field.endsWith('Id') ? people : null;
     return list ? list.find((x: any) => x.id === c.current)?.name ?? '未指定' : Array.isArray(c.current) ? c.current.join('，') : String(c.current ?? '空');
   };
+
   return (
     <Dialog title="编辑工单" onClose={onClose} wide>
       <Form submit="保存" busy={a.busy} error={clash.length ? null : a.error} onSubmit={save}>
         <div className="grid">
           <Input label="标题" required maxLength={200} wide {...bind('title')} />
-          <Input label="厂商工单号（SR）" required maxLength={80} {...bind('sr')} /><Input label="客户工单号" maxLength={80} {...bind('customerNo')} />
+          <Input label={`厂商工单号（${srLabel}）`} required maxLength={80} {...bind('sr')} /><Input label="客户工单号" maxLength={80} {...bind('customerNo')} />
           <Select label="项目" required {...bind('projectId')}>{cat?.projects.filter((p: any) => p.active || p.id === t.projectId).map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}</Select>
           <Select label="机房" required {...bind('siteId')}>{cat?.sites.filter((p: any) => p.active || p.id === t.siteId).map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}</Select>
           <Area label="故障描述" rows={5} maxLength={10000} {...bind('description')} />
@@ -63,8 +107,17 @@ export function EditDialog({ t, onClose }: Props) {
           <Input label="SOP 链接" type="url" maxLength={1000} {...bind('sopUrl')} />
           <PersonSelect label="TAM" role="tam" people={people} {...bind('tamId')} /><PersonSelect label="二线支持" role="l2" people={people} {...bind('l2Id')} />
         </div>
+        {(createDefs.length > 0 || Object.keys(baseExtra).some((k) => !createDefs.some((f) => f.key === k) && baseExtra[k])) && (
+          <fieldset>
+            <legend>自定义字段</legend>
+            <div className="grid">
+              <ExtraFieldsInputs defs={shownDefs} values={extraVals} onChange={(key, val) => setExtraVals((prev) => ({ ...prev, [key]: val }))} />
+              <LegacyExtraRows defs={vendorCfg.extraFields} data={t.extra} stage="create" />
+            </div>
+          </fieldset>
+        )}
         {clash.length > 0 && <div className="note warn stack" role="alert"><p>你编辑期间，别人改了同样的内容：</p>
-          <ul>{clash.map((c) => <li key={c.field}>{FIELD[c.field] ?? c.field}：{c.by}改成了“{name(c)}”</li>)}</ul>
+          <ul>{clash.map((c) => <li key={c.field}>{labelOf(c)}：{c.by}改成了“{name(c)}”</li>)}</ul>
           <span className="row"><Button onClick={() => accept(false)}>用对方的</Button><Button onClick={() => accept(true)}>用我的</Button></span></div>}
       </Form>
     </Dialog>
@@ -163,45 +216,87 @@ export function ArriveDialog({ t, visit, onClose }: Props & { visit: any }) {
   );
 }
 
-/** 离场并提交结果。填写中的内容存在这台设备上，切出去拍照或断网都不会丢。 */
-export function FinishDialog({ t, visit, onClose }: Props & { visit: any }) {
-  const a = useAction('已提交，等二线审核');
+/** 离场并提交结果。填写中的内容存在这台设备上，切出去拍照或断网都不会丢。提交前列出还缺什么。 */
+export function FinishDialog({ t: opened, visit, onClose }: Props & { visit: any }) {
+  // 在这个窗口里上传照片后要能看到最新的附件
+  const t = useApi(`/tickets/${opened.id}`).data ?? opened;
+  const vendor: VendorConfig = t.vendorConfig ?? DEFAULT_VENDOR_CONFIG;
+  const finishDefs = vendor.extraFields.filter((f) => f.stage === 'finish' && f.active !== false);
+  const a = useAction(vendor.reviewRequired ? '已提交，等二线审核' : '已提交，按厂商设置免审核');
   const key = `finish-${visit.id}`;
   const redo = visit.status === 'finished';
   const usable = t.parts.filter((p: any) => ['arrived', 'picked', 'used', 'unused'].includes(p.status) && p.badStatus !== 'returned' && !p.returnedAt);
+  const photos = t.attachments.filter((x: any) => x.visitId === visit.id);
   const [first] = useState<Values>(() => {
+    const baseExtra: Record<string, string> = {};
+    if (visit.extra && typeof visit.extra === 'object') {
+      for (const [k, val] of Object.entries(visit.extra)) baseExtra[k] = val === null || val === undefined ? '' : String(val);
+    }
     const fresh = {
       result: visit.result ?? '', findings: visit.findings ?? '', actionTaken: visit.actionTaken ?? '', nextPlan: visit.nextPlan ?? '', at: '', note: '',
+      extra: baseExtra,
       parts: Object.fromEntries(usable.map((p: any) => [p.id, { used: p.status === 'used' ? 'yes' : p.status === 'unused' ? 'no' : '', sn: p.sn ?? '', badSn: p.badSn ?? '', badPn: p.badPn ?? '', badReturn: p.badStatus ? p.badStatus !== 'not_required' : t.badPartReturn }])),
     };
-    try { const d = JSON.parse(localStorage.getItem(key) ?? 'null'); return d ? { ...fresh, ...d, parts: { ...fresh.parts, ...d.parts } } : fresh; } catch { return fresh; }
+    try {
+      const d = JSON.parse(localStorage.getItem(key) ?? 'null');
+      return d ? { ...fresh, ...d, extra: { ...fresh.extra, ...(d.extra ?? {}) }, parts: { ...fresh.parts, ...(d.parts ?? {}) } } : fresh;
+    } catch { return fresh; }
   });
   const { v, set, bind } = useFields(first);
   useEffect(() => { if (v !== first) try { localStorage.setItem(key, JSON.stringify(v)); } catch { /* 存不下就算了，不影响提交 */ } }, [v]);
   const setPart = (id: number, patch: Values) => set({ parts: { ...v.parts, [id]: { ...v.parts[id], ...patch } } });
+  const setExtra = (k: string, val: string) => set({ extra: { ...(v.extra ?? {}), [k]: val } });
+  const missing = computeVisitMissing({ vendor, visit, photos, parts: t.parts, draft: v });
+  const missingKinds = [...new Set(missing.map((m) => m.kind).filter(Boolean))] as RequiredPhotoKind[];
   const save = async () => {
     const parts = usable.filter((p: any) => v.parts[p.id]?.used).map((p: any) => {
       const x = v.parts[p.id];
       return x.used === 'yes' ? { id: p.id, used: true, sn: x.sn, badSn: x.badSn, badPn: x.badPn, badReturn: !!x.badReturn } : { id: p.id, used: false };
     });
-    const ok = await a.run('POST', `/tickets/${t.id}/visits/${visit.id}/finish`, { result: v.result, findings: v.findings, actionTaken: v.actionTaken, nextPlan: v.nextPlan, parts, ...(redo ? {} : { at: timeOr(v.at), note: v.note }) });
+    // 清空的也要提交，否则补充时删不掉以前填的内容
+    const extra = Object.fromEntries(finishDefs.map((f) => [f.key, (v.extra?.[f.key] ?? '').trim()]));
+    const ok = await a.run('POST', `/tickets/${t.id}/visits/${visit.id}/finish`, {
+      result: v.result, findings: v.findings, actionTaken: v.actionTaken, nextPlan: v.nextPlan, parts,
+      ...(finishDefs.length > 0 ? { extra } : {}),
+      ...(redo ? {} : { at: timeOr(v.at), note: v.note }),
+    });
     if (ok) { localStorage.removeItem(key); onClose(); }
   };
   return (
     <Dialog title={redo ? '补充后重新提交' : '离场并提交结果'} onClose={onClose} dirty={false}>
-      <Form submit={redo ? '重新提交审核' : '离场并提交'} busy={a.busy} error={a.error} onSubmit={save}>
+      <Form submit={redo ? '重新提交审核' : vendor.reviewRequired ? '离场并提交' : '离场并自动通过'} busy={a.busy} error={a.error} onSubmit={save}>
         {redo && visit.reviewNote && <div className="note bad">退回原因：{visit.reviewNote}</div>}
+        {!vendor.reviewRequired && <div className="note">按厂商设置免审核：提交前必须补齐必填项、照片与 SN。</div>}
+        {missing.length > 0 && (
+          <div className="note warn stack tight" role="status">
+            <b>当前还缺：</b>
+            <ul className="checks">{missing.map((m) => <li key={m.label} className="bad">✕ {m.label}：缺</li>)}</ul>
+            {missingKinds.length > 0 && (
+              <div className="row">{missingKinds.map((k) => (
+                <Upload key={k} ticketId={t.id} visitId={visit.id} kind={k} label={`上传${PHOTO_KIND_LABEL[k]}`} />
+              ))}</div>
+            )}
+          </div>
+        )}
         <fieldset><legend>处理结果</legend><div className="choice">
           {[['fixed', '已修好'], ['revisit', '需要再次上门']].map(([k, label]) => <label key={k}><input type="radio" name="result" required value={k} checked={v.result === k} onChange={() => set({ result: k })} />{label}</label>)}</div></fieldset>
         <Area label="故障情况" required maxLength={5000} {...bind('findings')} />
         <Area label={v.result === 'revisit' ? '这次做了什么' : '解决方案'} required={v.result === 'fixed'} maxLength={5000} {...bind('actionTaken')} />
         {v.result === 'revisit' && <Area label="下步计划" required maxLength={2000} {...bind('nextPlan')} />}
+        {(finishDefs.length > 0 || (visit.extra && Object.keys(visit.extra).some((k) => !finishDefs.some((f) => f.key === k)))) && (
+          <fieldset><legend>离场补充信息</legend>
+            <div className="grid">
+              <ExtraFieldsInputs defs={finishDefs} values={v.extra ?? {}} onChange={setExtra} prefix="finish_extra" />
+              <LegacyExtraRows defs={vendor.extraFields} data={visit.extra} stage="finish" />
+            </div>
+          </fieldset>
+        )}
         {usable.map((p: any) => { const x = v.parts[p.id] ?? {}; return (
           <fieldset key={p.id}><legend>{p.name}{p.pn && ` ${p.pn}`}{p.qty > 1 && ` × ${p.qty}`}</legend>
             <div className="choice">{[['yes', '用了'], ['no', '没用']].map(([k, label]) => <label key={k}><input type="radio" name={`p${p.id}`} value={k} required={v.result === 'fixed' && p.status === 'picked'} checked={x.used === k} onChange={() => setPart(p.id, { used: k })} />{label}</label>)}</div>
             {x.used === 'yes' && <div className="grid">
-              <Input label="新件 SN" maxLength={100} value={x.sn ?? ''} onChange={(e) => setPart(p.id, { sn: e.target.value })} />
-              <Input label="坏件 SN" maxLength={100} value={x.badSn ?? ''} onChange={(e) => setPart(p.id, { badSn: e.target.value })} />
+              <Input label="新件 SN" required={!vendor.reviewRequired && vendor.requireNewSn} maxLength={100} value={x.sn ?? ''} onChange={(e) => setPart(p.id, { sn: e.target.value })} />
+              <Input label="坏件 SN" required={!vendor.reviewRequired && vendor.requireBadSn && !!x.badReturn} maxLength={100} value={x.badSn ?? ''} onChange={(e) => setPart(p.id, { badSn: e.target.value })} />
               <Input label="坏件 PN" maxLength={100} value={x.badPn ?? ''} onChange={(e) => setPart(p.id, { badPn: e.target.value })} />
               <Check label="坏件要归还" checked={!!x.badReturn} onChange={(e) => setPart(p.id, { badReturn: e.target.checked })} /></div>}
           </fieldset>); })}

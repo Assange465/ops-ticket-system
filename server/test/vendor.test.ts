@@ -382,6 +382,34 @@ test('配置改变不影响正在待审核的工单', async () => {
 });
 
 // 会重建数据库，必须放在最后
+test('删掉的字段保留名称；没改的旧选项不拦；补充时可以清空以前填的内容', async () => {
+  const field = (key: string, label: string, stage: string, more = {}) => ({ key, label, stage, type: 'text', required: false, options: [], ...more });
+  const level = field('level', '级别', 'finish', { type: 'select', options: ['甲级', '乙级'] });
+  const vd = await ok('admin', 'POST', '/vendors', { name: '示例厂商停用字段', extraFields: [field('door', '门禁号', 'create'), level, field('memo', '补充说明', 'finish')] });
+  const proj = await makeProject('VD-OLD', vd.name);
+  const { id } = await newTicket({ projectId: proj.id, extra: { door: 'D-1' } });
+  const v = (await ok('tam', 'POST', `/tickets/${id}/visits`, { scheduledAt: later(1), engineerId: ids.l1a })).id;
+  const url = `/tickets/${id}/visits/${v}`;
+  const result = { result: 'fixed', findings: 'f', actionTaken: 'a' };
+  await ok('l1a', 'POST', `${url}/arrive`, {});
+  await ok('l1a', 'POST', `${url}/finish`, { ...result, extra: { level: '甲级', memo: '写错了' } });
+  await ok('l2', 'POST', `${url}/review`, { approve: false, note: '请补充' });
+
+  await ok('admin', 'PATCH', `/vendors/${vd.id}`, { extraFields: [{ ...level, options: ['乙级'] }, field('memo', '补充说明', 'finish')] });
+  const door = (await get(id)).vendorConfig.extraFields.find((f: any) => f.key === 'door');
+  assert.deepEqual([door.label, door.active], ['门禁号', false], '停用后仍能查到字段名称');
+  assert.equal((await call('tam', 'POST', '/tickets', { sr: 'SR-OLD-2', projectId: proj.id, siteId: ids.freeSite, title: '测试', reportedAt: later(-1), extra: { door: 'D-2' } })).status, 400, '停用的字段不能再填');
+
+  await ok('l1a', 'POST', `${url}/finish`, { ...result, extra: { level: '甲级', memo: '' } });
+  assert.deepEqual((await get(id)).visits[0].extra, { level: '甲级' });
+
+  // 重新加回同名字段就恢复使用，不会出现两份
+  await ok('admin', 'PATCH', `/vendors/${vd.id}`, { extraFields: [field('door', '门禁卡号', 'create')] });
+  const fields = (await get(id)).vendorConfig.extraFields;
+  assert.deepEqual(fields.filter((f: any) => f.key === 'door').map((f: any) => [f.label, f.active]), [['门禁卡号', undefined]]);
+  assert.equal(fields.length, 3);
+});
+
 test('迁移 004 按现有项目厂商去重回填 vendors，并为工单和上门增加 extra 默认空对象', async () => {
   await pool.query('drop schema public cascade; create schema public');
   const m001 = await readFile(new URL('../migrations/001_init.sql', import.meta.url), 'utf8');

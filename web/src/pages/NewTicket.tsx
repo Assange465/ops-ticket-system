@@ -37,6 +37,8 @@ export function NewTicket() {
   const vendorCfg = findVendorConfig(cat, project?.vendor);
   const srLabel = vendorCfg.srLabel || 'SR';
   const createFields = vendorCfg.extraFields.filter((f) => f.stage === 'create' && f.active !== false);
+  // 换了厂商后，同名下拉字段的旧值可能不在新的选项里，当作没填
+  const extraShown = Object.fromEntries(createFields.map((f) => { const x = extraValues[f.key] ?? ''; return [f.key, f.type === 'select' && !f.options.includes(x) ? '' : x]; }));
   const customer = project?.endCustomerId
     ? (cat?.endCustomers ?? []).find((c: any) => c.id === project.endCustomerId)
     : undefined;
@@ -67,7 +69,7 @@ export function NewTicket() {
     if (createFields.length > 0) {
       const extra: Record<string, string> = {};
       for (const f of createFields) {
-        const val = (extraValues[f.key] ?? '').trim();
+        const val = extraShown[f.key]!.trim();
         if (val) extra[f.key] = val;
       }
       body.extra = extra;
@@ -103,7 +105,7 @@ export function NewTicket() {
             <div className="wide"><h2>{project?.vendor} 自定义字段</h2></div>
             <ExtraFieldsInputs
               defs={createFields}
-              values={extraValues}
+              values={extraShown}
               onChange={(key, val) => setExtraValues((prev) => ({ ...prev, [key]: val }))}
             />
           </section>

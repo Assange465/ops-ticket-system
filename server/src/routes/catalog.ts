@@ -6,7 +6,7 @@ import { badRequest, conflict, notFound } from '../errors.ts';
 import { seesAllTickets } from '../permissions.ts';
 import * as s from '../schemas.ts';
 import { computeDue, type SlaPolicy } from '../sla.ts';
-import { mapVendorRow, normalizeExtraFields } from '../tickets.ts';
+import { mapVendorRow, normalizeExtraFields, retireExtraFields } from '../tickets.ts';
 import { defaultVendorConfig, type VendorConfig } from '../workflow.ts';
 
 const withId = z.object({ id: s.id });
@@ -248,7 +248,7 @@ export default async function catalog(app: FastifyInstance) {
         if (body.requireBadSn !== undefined) patch.requireBadSn = body.requireBadSn;
         if (body.closePlatforms !== undefined) patch.closePlatforms = body.closePlatforms;
         if (body.extraFields !== undefined) {
-          patch.extraFields = JSON.stringify(normalizeExtraFields(body.extraFields));
+          patch.extraFields = JSON.stringify(retireExtraFields(existing.extraFields, normalizeExtraFields(body.extraFields)));
         }
         const row = await update(db, 'vendors', id, patch);
         if (body.name !== undefined && body.name !== existing.name) {

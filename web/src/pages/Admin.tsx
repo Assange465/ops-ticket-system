@@ -87,7 +87,7 @@ function Vendors() {
                   <td data-l="二线审核">{vd.reviewRequired ? <span className="tag info">需要审核</span> : <span className="tag ok">免审核</span>}</td>
                   <td data-l="必传照片">{vd.requiredPhotos?.length ? vd.requiredPhotos.map((k: RequiredPhotoKind) => PHOTO_KIND_LABEL[k]).join('、') : '不限类型'}</td>
                   <td data-l="SN 检查">{[vd.requireNewSn && '新件', vd.requireBadSn && '坏件'].filter(Boolean).join('、') || '不检查'}</td>
-                  <td data-l="自定义字段">{vd.extraFields?.length ? `${vd.extraFields.length} 项` : '无'}</td>
+                  <td data-l="自定义字段">{vd.extraFields.some((f: ExtraFieldDef) => f.active !== false) ? `${vd.extraFields.filter((f: ExtraFieldDef) => f.active !== false).length} 项` : '无'}</td>
                   <td data-l="项目数">{vd.projectCount ?? 0}</td>
                   <td><Button onClick={() => setOpen({ item: vd })}>{vd.configured ? '修改' : '补充配置'}</Button></td>
                 </tr>
@@ -126,7 +126,7 @@ function VendorDialog({ vendor, onClose }: { vendor?: any; onClose: () => void }
     closePlatforms: (vendor?.closePlatforms ?? []).join('，'),
   });
   const [fields, setFields] = useState<DraftField[]>(() =>
-    (vendor?.extraFields ?? []).map((f: ExtraFieldDef) => ({
+    (vendor?.extraFields ?? []).filter((f: ExtraFieldDef) => f.active !== false).map((f: ExtraFieldDef) => ({
       uid: ++fieldUid,
       locked: isUpdate,
       key: f.key,
