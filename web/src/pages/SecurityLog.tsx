@@ -3,7 +3,7 @@ import { useApi } from '../api.ts';
 import { fmt } from '../format.ts';
 import { Empty, Loading, Pager, Select } from '../ui.tsx';
 
-const BAD = ['login_failed', 'login_blocked', 'demo_disabled'];
+const BAD = ['login_failed', 'login_blocked', 'demo_disabled', 'key_failed'];
 
 /** 设置里的“登录记录”：谁在什么时候从哪里登录，谁改了账号，谁导出了证件 */
 export function SecurityLog() {

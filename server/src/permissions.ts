@@ -1,6 +1,10 @@
 export type Role = 'admin' | 'tam' | 'keeper' | 'l2' | 'l1';
 export const ROLES: Role[] = ['admin', 'tam', 'keeper', 'l2', 'l1'];
-export interface User { id: number; username: string; name: string; roles: Role[]; mustChangePassword: boolean }
+export interface User {
+  id: number; username: string; name: string; roles: Role[]; mustChangePassword: boolean;
+  /** 用接口密钥访问时才有。权限还是本人的，write 为 false 时只能读 */
+  via?: { keyId: number; write: boolean };
+}
 
 export const hasRole = (u: User, ...roles: Role[]) => u.roles.includes('admin') || roles.some((r) => u.roles.includes(r));
 
