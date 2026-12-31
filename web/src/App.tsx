@@ -5,6 +5,7 @@ import { api, useApi } from './api.ts';
 import { fmt, ROLE, setTimezone } from './format.ts';
 import { LeaveGuard } from './LeaveGuard.tsx';
 import { Menu } from './nav.tsx';
+import { clearRecent, QuickFind } from './QuickFind.tsx';
 import { useScrollMemory } from './scroll.ts';
 import { SessionContext, useLiveUpdates, useSession, type Session } from './session.tsx';
 import { Button, Loading, Toasts } from './ui.tsx';
@@ -94,6 +95,7 @@ function Shell() {
       <a className="skip" href="#main">跳到正文</a>
       <aside>
         <Link to="/" className="brand"><img src="/icon.svg" alt="" width="28" height="28" />运维工单</Link>
+        <QuickFind pages={[...nav.filter((n) => n[2]).map(([to, label]) => ({ to, label })), ...(s.can.create ? [{ to: '/tickets/new', label: '建单' }] : [])]} />
         <Menu items={nav.filter((n) => n[2]).map(([to, label]) => ({ to, label }))} />
         <div className="aside-foot"><Notices /><Account /></div>
       </aside>
@@ -164,7 +166,7 @@ function Account() {
           <p className="dim">{s.user.roles.map((r) => ROLE[r]).join('、')}</p>
           <Link to="/password" onClick={() => setOpen(false)}>修改密码</Link>
           <a href={s.settings.sourceUrl} target="_blank" rel="noreferrer noopener">源代码（AGPL-3.0）</a>
-          <Button onClick={async () => { await api('POST', '/logout').catch(() => {}); qc.clear(); location.assign('/'); }}>退出登录</Button>
+          <Button onClick={async () => { await api('POST', '/logout').catch(() => {}); clearRecent(); qc.clear(); location.assign('/'); }}>退出登录</Button>
         </div>
       )}
     </div>

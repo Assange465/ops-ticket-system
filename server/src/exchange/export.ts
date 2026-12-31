@@ -5,16 +5,10 @@ import { pool } from '../db.ts';
 import type { User } from '../permissions.ts';
 import { slaStateSql } from '../sla.ts';
 import { STATUS_LABEL } from '../workflow.ts';
-import { ticketFilter, type listQuery } from '../routes/tickets.ts';
+import { SORT, ticketFilter, type listQuery } from '../routes/tickets.ts';
 import type { z } from 'zod';
 import { formatCsvRow } from './csv.ts';
 import { EXPORT_HEADERS, PART_LABEL } from './parse.ts';
-
-const SORT_SQL = {
-  reported: 't.reported_at desc, t.id desc',
-  due: 't.sla_due_at asc nulls last, t.id desc',
-  updated: 't.updated_at desc, t.id desc',
-};
 
 const SLA_LABEL: Record<string, string> = {
   none: '无 SLA',
@@ -51,7 +45,7 @@ export function exportFilename(): string {
 export function createExportStream(user: User, filter: z.output<typeof listQuery>): Readable {
   const { where, args } = ticketFilter(user, filter);
   const tz = config.timezone;
-  const order = `${SORT_SQL[filter.sort]}, v.seq asc nulls first`;
+  const order = `${SORT[filter.sort === 'match' ? 'updated' : filter.sort]}, v.seq asc nulls first`;
 
   // 每次上门一行；0 上门的工单输出一行。工单的全部备件写在第一行，多个用全角分号隔开。
   const sql = `
