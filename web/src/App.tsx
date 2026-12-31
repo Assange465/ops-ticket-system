@@ -19,6 +19,7 @@ import { Reports } from './pages/Reports.tsx';
 import { Returns } from './pages/Returns.tsx';
 import { Reviews } from './pages/Reviews.tsx';
 import { Schedule } from './pages/Schedule.tsx';
+import { Templates } from './pages/Templates.tsx';
 import { Ticket } from './pages/Ticket.tsx';
 import { Tickets } from './pages/Tickets.tsx';
 import { Workbench } from './pages/Workbench.tsx';
@@ -72,6 +73,7 @@ function Shell() {
     ['/schedule', '日程', office],
     ['/parts', '备件', s.can.handlePart],
     ['/reviews', '审核日报', s.can.review],
+    ['/templates', s.can.create ? '模板和常用语' : '常用语', true],
     ['/reports', '统计', office],
     ['/import', '导入', s.can.import],
     ['/checklists', '检查清单', s.can.manage],
@@ -98,6 +100,7 @@ function Shell() {
           <Route path="/parts/returns" element={<Returns />} />
           <Route path="/parts/returns/:id" element={<Returns />} />
           <Route path="/reviews" element={<Reviews />} />
+          <Route path="/templates/*" element={<Templates />} />
           <Route path="/reports" element={<Reports />} />
           <Route path="/import" element={<ImportPage />} />
           <Route path="/checklists" element={<Checklists />} />
