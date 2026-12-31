@@ -201,7 +201,7 @@ function VendorDialog({ vendor, onClose }: { vendor?: any; onClose: () => void }
             <Check label="检查坏件 SN" {...check('requireBadSn')} />
           </div>
           <div className="field">
-            <label>必须上传的照片类型（都不选则只需至少一张现场照片）</label>
+            <label>必须上传的照片类型（都不选则只需至少一张现场照片；备件照片只在用了备件时检查）</label>
             <div className="row">
               {PHOTO_KINDS.map((k) => (
                 <Check

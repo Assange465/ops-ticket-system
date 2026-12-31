@@ -190,12 +190,14 @@ test('按类型检查照片：工单详情与审核页逐项列出缺失类型',
   });
   const proj = await makeProject('VD-A', '示例厂商甲');
   const { id } = await newTicket({ projectId: proj.id });
+  const part = (await ok('tam', 'POST', `/tickets/${id}/parts`, { name: '风扇' })).id;
+  await ok('keeper', 'PATCH', `/tickets/${id}/parts/${part}`, { status: 'arrived' });
   const v = (await ok('tam', 'POST', `/tickets/${id}/visits`, { scheduledAt: later(1), engineerId: ids.l1a })).id;
   await ok('l1a', 'POST', `/tickets/${id}/visits/${v}/arrive`, {});
   assert.equal((await upload('l1a', id, `kind=fault&visitId=${v}`)).status, 201);
   assert.equal((await upload('l1a', id, `kind=onsite&visitId=${v}`)).status, 201);
   await ok('l1a', 'POST', `/tickets/${id}/visits/${v}/finish`, {
-    result: 'fixed', findings: '风扇异响', actionTaken: '已更换',
+    result: 'fixed', findings: '风扇异响', actionTaken: '已更换', parts: [{ id: part, used: true, sn: 'DEMO-NEW-1', badSn: 'DEMO-BAD-1' }],
   });
 
   const detail = await get(id);
@@ -219,6 +221,13 @@ test('按类型检查照片：工单详情与审核页逐项列出缺失类型',
   assert.equal((await upload('l1a', id, `kind=part&visitId=${v}`)).status, 201);
   await ok('l2', 'POST', `/tickets/${id}/visits/${v}/review`, { approve: true });
   assert.equal((await get(id)).status, 'waiting_customer');
+
+  // 没有用到备件时，不要求备件照片
+  const other = (await newTicket({ projectId: proj.id })).id;
+  const w = (await ok('tam', 'POST', `/tickets/${other}/visits`, { scheduledAt: later(1), engineerId: ids.l1a })).id;
+  await ok('l1a', 'POST', `/tickets/${other}/visits/${w}/arrive`, {});
+  await ok('l1a', 'POST', `/tickets/${other}/visits/${w}/finish`, { result: 'fixed', findings: '接口松动', actionTaken: '重新插拔' });
+  assert.deepEqual((await get(other)).visits[0].checks.filter((c: any) => c.label.includes('照片')).map((c: any) => c.label), ['故障照片', '维修过程照片']);
 });
 
 test('自定义字段配置校验与值校验：必填、类型、日期、选项、多余键与大小上限', async () => {

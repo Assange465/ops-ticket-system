@@ -196,6 +196,7 @@ export function reviewChecks(
   if (cfg.requiredPhotos.length > 0) {
     const kinds = new Set(Array.isArray(photos) ? photos.map((p) => p.kind) : []);
     for (const kind of cfg.requiredPhotos) {
+      if (kind === 'part' && !used.length) continue; // 没有用到备件，就没有备件可拍
       checks.push({ label: PHOTO_KIND_LABEL[kind], ok: kinds.has(kind) });
     }
   } else {

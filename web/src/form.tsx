@@ -194,15 +194,6 @@ export function computeVisitMissing(opts: {
     out.push({ label: '处理结果' });
   }
 
-  const kinds = new Set(photos.map((p) => p.kind));
-  if (vendor.requiredPhotos.length > 0) {
-    for (const k of vendor.requiredPhotos) {
-      if (!kinds.has(k)) out.push({ label: PHOTO_KIND_LABEL[k], kind: k });
-    }
-  } else if (photos.length === 0) {
-    out.push({ label: '现场照片', kind: 'onsite' });
-  }
-
   const partStates = parts.map((p) => {
     const dp = draft?.parts?.[p.id];
     if (!dp) return { status: p.status, sn: p.sn, badSn: p.badSn, badStatus: p.badStatus };
@@ -214,10 +205,20 @@ export function computeVisitMissing(opts: {
       badStatus: dp.used === 'yes' ? (dp.badReturn === false ? 'not_required' : 'pending_return') : p.badStatus,
     };
   });
+  const used = partStates.filter((p) => p.status === 'used');
+  const kinds = new Set(photos.map((p) => p.kind));
+  if (vendor.requiredPhotos.length > 0) {
+    for (const k of vendor.requiredPhotos) {
+      if (k === 'part' && !used.length) continue; // 没有用到备件，就没有备件可拍
+      if (!kinds.has(k)) out.push({ label: PHOTO_KIND_LABEL[k], kind: k });
+    }
+  } else if (photos.length === 0) {
+    out.push({ label: '现场照片', kind: 'onsite' });
+  }
+
   if (result !== 'revisit' && partStates.some((p) => p.status === 'picked')) {
     out.push({ label: '已取备件的使用情况' });
   }
-  const used = partStates.filter((p) => p.status === 'used');
   if (used.length) {
     if (vendor.requireNewSn && used.some((p) => !String(p.sn ?? '').trim())) out.push({ label: '新件 SN' });
     if (vendor.requireBadSn && used.some((p) => !String(p.badSn ?? '').trim() && p.badStatus !== 'not_required')) out.push({ label: '坏件 SN' });
