@@ -2,11 +2,11 @@ import { useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router';
 import { useAction, useApi } from '../api.ts';
 import { Comments } from '../Comments.tsx';
-import { ArriveDialog, CloseDialog, EditDialog, FIELD, FinishDialog, HandleDialog, PartDialog, ReturnDialog, ReviewDialog, SlaDialog, StuckDialog, TimesDialog, VisitDialog } from '../dialogs.tsx';
+import { ArriveDialog, BadToDialog, CloseDialog, CopyButton, EditDialog, FIELD, FinishDialog, HandleDialog, PartDialog, PickDialog, pickupText, ReturnDialog, ReviewDialog, SlaDialog, StuckDialog, TimesDialog, VisitDialog } from '../dialogs.tsx';
 import {
   computeVisitMissing, DEFAULT_VENDOR_CONFIG, PHOTO_KIND_LABEL, ReasonDialog, type ExtraFieldDef, type RequiredPhotoKind, type VendorConfig,
 } from '../form.tsx';
-import { fmt, PART, ROLE, since, STATUS } from '../format.ts';
+import { BAD, fmt, goodState, inline, PART, ROLE, since, STATUS } from '../format.ts';
 import { Gallery, Upload } from '../Photos.tsx';
 import { useSession } from '../session.tsx';
 import { Button, ErrorNote, Loading, Sla, Status } from '../ui.tsx';
@@ -173,20 +173,34 @@ export function Visit({ t, v, open, close }: P & { v: any }) {
 export const Row = ({ k, children }: { k: string; children: ReactNode }) => <><dt>{k}</dt><dd className="pre">{children}</dd></>;
 
 export function Parts({ t, open, close }: P) {
+  const s = useSession();
   const pick = useAction('已登记取件');
+  const live = !t.closedAt && !t.cancelledAt;
+  const visit = t.visits.filter((v: any) => ['planned', 'in_progress'].includes(v.status)).at(-1);
+  // 工程师自己领、SN 也有时点一次就完成；缺 SN 或库管代为登记时才打开窗口
+  const take = (p: any) => (p.sn && !s.can.handlePart ? pick.run('POST', `/tickets/${t.id}/parts/${p.id}/pick`, {})
+    : open(<PickDialog ticketId={t.id} number={t.number} part={p} engineer={visit?.engineerId ? { id: visit.engineerId, name: visit.engineerName } : null} onClose={close} />));
   return (
     <section className="panel"><header><h2>备件</h2>{t.allowed.requestPart && <Button onClick={() => open(<PartDialog t={t} onClose={close} />)}>申请备件</Button>}</header>
       <ErrorNote error={pick.error} />
       {!t.parts.length && <p className="dim">这张工单没有备件。</p>}
-      <ul className="lines">{t.parts.map((p: any) => (
+      <ul className="lines">{t.parts.map((p: any) => {
+        const good = goodState(p);
+        const waiting = ['requested', 'shortage', 'in_transit'].includes(p.status);
+        return (
         <li key={p.id}><div><b>{p.name}</b> {p.pn && <span className="mono">{p.pn}</span>}{p.qty > 1 && ` × ${p.qty}`} <span className={`tag ${p.status === 'shortage' ? 'bad' : ['requested', 'in_transit'].includes(p.status) ? 'warn' : p.status === 'arrived' ? 'ok' : ''}`}>{PART[p.status]}</span>
-          {p.badStatus === 'pending_return' && <span className="tag warn">坏件待归还</span>}{p.badStatus === 'returned' && <span className="tag ok">坏件已归还</span>}
-          <div><small>{[p.deliverTo === 'site' && !['used', 'unused', 'cancelled'].includes(p.status) && '直接送机房', p.eta && ['requested', 'shortage', 'in_transit'].includes(p.status) && `预计 ${fmt(p.eta)}`, p.warehouse, p.sn && `新件 SN ${p.sn}`, p.badSn && `坏件 SN ${p.badSn}`, p.pickedByName && `${p.pickedByName} ${fmt(p.pickedAt)} 取走`, p.note, p.returnNote].filter(Boolean).join('，')}</small></div></div>
+          {p.badStatus && <span className={`tag ${BAD[p.badStatus]![1]}`}>{BAD[p.badStatus]![0]}</span>}{good && <span className={`tag ${good[1]}`}>{good[0]}</span>}
+          {waiting && p.eta && Date.parse(p.eta) < Date.now() && <span className="tag bad">过了预计到货时间</span>}
+          <div><small>{[p.deliverTo === 'site' && !['used', 'unused', 'cancelled'].includes(p.status) && '直接送机房', p.eta && waiting && `预计 ${fmt(p.eta)}`, p.warehouse, p.rmaNo && `RMA ${p.rmaNo}`, p.sn && `新件 SN ${inline(p.sn)}`, p.badSn && `坏件 SN ${inline(p.badSn)}`,
+            p.pickedByName && `${p.pickedByName} ${fmt(p.pickedAt)} 取走`, p.handoverTo && `${fmt(p.handoverAt)} 交给 ${p.handoverTo}`, p.handoverNote, p.badToReason, p.batchNumber && `返还批次 ${p.batchNumber}`, p.note, p.returnNote].filter(Boolean).join('，')}</small></div></div>
           <div className="row">
-            {!t.closedAt && !t.cancelledAt && t.allowed.pickPart && (p.status === 'arrived' || (p.status === 'in_transit' && p.deliverTo === 'site')) && <Button kind="primary" busy={pick.busy} onClick={() => pick.run('POST', `/tickets/${t.id}/parts/${p.id}/pick`)}>取件</Button>}
-            {!t.closedAt && !t.cancelledAt && t.allowed.handlePart && ['requested', 'shortage', 'in_transit', 'arrived'].includes(p.status) && <Button onClick={() => open(<HandleDialog ticketId={t.id} part={p} onClose={close} />)}>处理</Button>}
-            {t.allowed.handlePart && (p.badStatus === 'pending_return' || (p.status === 'unused' && !p.returnedAt)) && <Button onClick={() => open(<ReturnDialog ticketId={t.id} part={p} onClose={close} />)}>登记归还</Button>}
-          </div></li>))}</ul></section>
+            {live && t.allowed.pickPart && (p.status === 'arrived' || (p.status === 'in_transit' && p.deliverTo === 'site')) && <Button kind="primary" busy={pick.busy} onClick={() => take(p)}>{s.can.handlePart ? '登记取走' : '取件'}</Button>}
+            {live && t.allowed.handlePart && (waiting || p.status === 'arrived') && <Button onClick={() => open(<HandleDialog ticketId={t.id} part={p} onClose={close} />)}>处理</Button>}
+            {p.status === 'picked' && t.allowed.handlePart && <CopyButton text={pickupText({ ...p, number: t.number })} label="复制领取信息" />}
+            {t.allowed.handlePart && !p.batchNumber && (['pending_return', 'in_warehouse'].includes(p.badStatus) || (p.status === 'unused' && !p.returnedAt)) && <Button onClick={() => open(<ReturnDialog ticketId={t.id} part={p} onClose={close} />)}>{p.badStatus === 'in_warehouse' ? '登记已还厂商' : '登记归还'}</Button>}
+            {t.allowed.changeBad && !p.batchNumber && ['pending_return', 'left_onsite', 'not_required', ...(t.allowed.handlePart ? ['in_warehouse'] : [])].includes(p.badStatus) && <Button kind="quiet" onClick={() => open(<BadToDialog t={t} part={p} onClose={close} />)}>改坏件去向</Button>}
+          </div></li>);
+      })}</ul></section>
   );
 }
 
@@ -224,7 +238,8 @@ function History({ t }: { t: any }) {
     if (v === null || v === '') return '空';
     if (raw) return String(v);
     if (platforms.includes(on) && key === 'status') return v === 'closed' ? '已关单' : '等客户关单';
-    if (key === 'badStatus' && v === 'returned') return '已归还';
+    if (key === 'badStatus') return BAD[v]?.[0].replace('坏件', '') ?? String(v);
+    if (key === 'returnTo') return v === 'vendor' ? '还给厂商' : '自有库存';
     if (key === 'slaStop') return v === 'closed' ? '确认结单时间' : v === 'resolved' ? '现场修好时间' : '空';
     if (PEOPLE.includes(key)) return names.get(v) ?? '其他人';
     if (key.endsWith('Id')) return '已更换';
@@ -234,7 +249,7 @@ function History({ t }: { t: any }) {
     return WORD[v] ?? String(v);
   };
   // 内部记录用，对看历史的人没有意义
-  const hide = ['reviewedAt', 'reviewedBy', 'slaAlerted', 'pickedBy', 'closedBy', 'updatedBy'];
+  const hide = ['reviewedAt', 'reviewedBy', 'slaAlerted', 'pickedBy', 'closedBy', 'updatedBy', 'pickedByExternal', 'pickRecordedBy'];
   return (
     <details className="panel"><summary><b>修改记录</b>（{t.history.length}）</summary>
       <ul className="lines">{t.history.map((h: any) => <li key={h.id}><div><small>{h.userName ?? '系统'} {fmt(h.createdAt)}</small><p><b>{h.action}</b>{h.note && `：${h.note}`}</p>

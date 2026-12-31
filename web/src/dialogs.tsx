@@ -5,7 +5,7 @@ import {
   computeVisitMissing, DEFAULT_VENDOR_CONFIG, ExtraFieldsInputs, findVendorConfig, Form, idOrNull, LegacyExtraRows, PersonSelect, PHOTO_KIND_LABEL,
   splitTags, timeOr, useFields, usePeople, type RequiredPhotoKind, type Values, type VendorConfig,
 } from './form.tsx';
-import { fmt, PART, siteTime, span, toInput } from './format.ts';
+import { fmt, inline, isDiskName, PART, siteTime, span, toInput } from './format.ts';
 import { Upload } from './Photos.tsx';
 import { useSession } from './session.tsx';
 import { Area, Button, Check, Dialog, Input, Select } from './ui.tsx';
@@ -20,7 +20,7 @@ export const FIELD: Record<string, string> = {
   tamId: 'TAM', l2Id: '二线支持', resolution: '解决方案', status: '状态', scheduledAt: '预约时间', engineerId: '工程师', supportId: '现场支持', externalPeople: '外部人员',
   onsiteConfirmed: '驻场确认', workerCount: '工人数', workerConfirmed: '工人确认', workerNote: '工人备注', arrivedAt: '到场', leftAt: '离场', result: '结果', findings: '故障情况',
   actionTaken: '处理过程', nextPlan: '下步计划', reviewStatus: '审核', reviewNote: '审核意见', reviewedBy: '审核人', reviewedAt: '审核时间', cancelReason: '取消原因',
-  eta: '预计到货', deliverTo: '送到', note: '备注', sn: '新件 SN', pn: 'PN', badSn: '坏件 SN', badPn: '坏件 PN', badStatus: '坏件', stockItemId: '库存', pickedAt: '取件时间', pickedBy: '取件人',
+  eta: '预计到货', deliverTo: '送到', note: '备注', sn: '新件 SN', pn: 'PN', badSn: '坏件 SN', badPn: '坏件 PN', badStatus: '坏件', rmaNo: 'RMA', isDisk: '是硬盘', badToReason: '去向说明', handoverTo: '交给', handoverAt: '交接时间', handoverNote: '签收说明', returnTo: '退回到', vendorReturnedAt: '还给厂商的时间', stockItemId: '库存', pickedAt: '取件时间', pickedBy: '取件人',
   returnedAt: '归还时间', returnNote: '归还说明', closedAt: '结单时间', closedBy: '结单人', closeRequestedAt: '申请结单', completedAt: '修好时间', closeOverrideReason: '跳过检查的原因',
   stuck: '卡单', stuckReason: '卡单原因', followUpId: '跟进人', nextFollowUpAt: '下次跟进', cancelledAt: '取消时间', remoteResolved: '远程解决', slaAlerted: 'SLA 提醒', updatedBy: '登记人',
 };
@@ -236,6 +236,103 @@ export function TimesDialog({ t, visit, onClose }: Props & { visit: any }) {
   );
 }
 
+// ---------- 坏件去向 ----------
+
+const BAD_TO: [string, string][] = [['pending_return', '带回，交给库管'], ['left_onsite', '留在客户现场'], ['not_required', '不用归还']];
+const defaultBadTo = (t: any, p: any) => (p.isDisk && t.badDiskStays ? 'left_onsite' : t.badPartReturn ? 'pending_return' : 'not_required');
+const badToBody = (x: Values) => ({
+  badTo: x.badTo || undefined, reason: x.reason || undefined,
+  ...(x.badTo === 'left_onsite' ? { handoverTo: x.handoverTo, handoverAt: timeOr(x.handoverAt), handoverNote: x.handoverNote } : {}),
+});
+/** 一件时是普通输入框，扫码枪回车不会换行；多件时每行一个 */
+function SnInput({ label, qty, value, onChange, required, autoFocus, hint }: { label: string; qty: number; value: string; onChange: (v: string) => void; required?: boolean; autoFocus?: boolean; hint?: string }) {
+  const n = value.split('\n').filter((x) => x.trim()).length;
+  return qty > 1
+    ? <Area label={label} wide={false} rows={Math.min(qty, 6)} required={required} autoFocus={autoFocus} value={value} hint={`每行一个，共 ${qty} 个，已填 ${n} 个`} onChange={(e) => onChange(e.target.value)} />
+    : <Input label={label} maxLength={100} required={required} autoFocus={autoFocus} value={value} hint={hint} onChange={(e) => onChange(e.target.value)} />;
+}
+/** 选坏件怎么处理。留在现场要写明交给谁，并有签收照片或说明 */
+function BadToFields({ t, part, visitId, x, set, options = BAD_TO, needReason }: { t: any; part: any; visitId?: number; x: Values; set: (patch: Values) => void; options?: [string, string][]; needReason?: boolean }) {
+  const photo = t.attachments.some((a: any) => a.kind === 'handover');
+  const against = x.badTo === 'pending_return' && defaultBadTo(t, part) === 'left_onsite';
+  return (
+    <>
+      <div className="field"><label>坏件怎么处理<span className="req" aria-hidden> *</span></label>
+        <div className="choice">{options.map(([k, label]) => <label key={k}><input type="radio" name={`bad${part.id}`} value={k} required checked={x.badTo === k} onChange={() => set({ badTo: k })} />{label}</label>)}</div></div>
+      {(against || needReason) && <Input label="原因" required maxLength={500} hint={against ? '按项目要求，坏硬盘应该留在客户现场' : undefined} value={x.reason ?? ''} onChange={(e) => set({ reason: e.target.value })} />}
+      {x.badTo === 'left_onsite' && <>
+        <div className="grid"><Input label="交给了谁" required maxLength={100} placeholder="例如驻场人员姓名" value={x.handoverTo ?? ''} onChange={(e) => set({ handoverTo: e.target.value })} />
+          <Input label="交接时间" type="datetime-local" required max={soon()} value={x.handoverAt ?? ''} onChange={(e) => set({ handoverAt: e.target.value })} />
+          <Input label="签收说明" wide required={!photo} maxLength={500} hint={photo ? '已有签收照片，可以不填' : '没有签收照片时必须填写'} value={x.handoverNote ?? ''} onChange={(e) => set({ handoverNote: e.target.value })} /></div>
+        <div><Upload ticketId={t.id} visitId={visitId} kind="handover" label={photo ? '再传一张签收照片' : '上传签收照片'} /></div></>}
+    </>
+  );
+}
+
+/** 离场以后改坏件去向，例如客户后来又让带走 */
+export function BadToDialog({ t: opened, part, onClose }: Props & { part: any }) {
+  const t = useApi(`/tickets/${opened.id}`).data ?? opened; // 上传签收照片后要能看到
+  const a = useAction('坏件去向已更新');
+  const options = BAD_TO.filter(([k]) => k !== part.badStatus);
+  const { v, set } = useFields({ badTo: options.length === 1 ? options[0]![0] : '', reason: '', badSn: part.badSn ?? '', handoverTo: '', handoverAt: toInput(new Date()), handoverNote: '' });
+  return (
+    <Dialog title={`改坏件去向：${part.name}`} onClose={onClose}>
+      <Form submit="保存" busy={a.busy} error={a.error} onSubmit={async () => { if (await a.run('POST', `/tickets/${t.id}/parts/${part.id}/bad-to`, { ...badToBody(v), badSn: v.badSn })) onClose(); }}>
+        <BadToFields t={t} part={part} x={v} set={set} options={options} needReason />
+        <SnInput label="坏件 SN" qty={part.qty} value={v.badSn} onChange={(badSn) => set({ badSn })} />
+      </Form>
+    </Dialog>
+  );
+}
+
+// ---------- 领件 ----------
+
+export const pickupText = (p: any) => [
+  `工单：${p.number}`, `备件：${p.name}${p.qty > 1 ? ` × ${p.qty}` : ''}`, p.pn && `PN：${p.pn}`, `SN：${inline(p.sn)}`, `领件人：${p.pickedByName}`, `时间：${fmt(p.pickedAt)}`,
+].filter(Boolean).join('\n');
+export function CopyButton({ text, label }: { text: string; label: string }) {
+  const [state, setState] = useState('');
+  // 用 http 打开时没有剪贴板接口，把内容显示出来让人自己复制
+  const copy = () => { if (navigator.clipboard) navigator.clipboard.writeText(text).then(() => { setState('done'); setTimeout(() => setState(''), 1500); }, () => setState('show')); else setState('show'); };
+  return <><Button onClick={copy}>{state === 'done' ? '已复制' : label}</Button>{state === 'show' && <textarea className="wide" readOnly rows={6} aria-label={label} value={text} onFocus={(e) => e.target.select()} autoFocus />}</>;
+}
+
+/** 登记取件。缺 SN 时先填；库管代为登记时要选领件人 */
+export function PickDialog({ ticketId, number, part, engineer, onClose }: { ticketId: number; number: string; part: any; engineer?: { id: number; name: string } | null; onClose: () => void }) {
+  const s = useSession();
+  const a = useAction('已登记取件');
+  const keeper = s.can.handlePart;
+  const people = usePeople(undefined, keeper);
+  const { v, set, bind } = useFields({ sn: part.sn ?? '', who: engineer ? String(engineer.id) : '', name: '' });
+  const [done, setDone] = useState<string | null>(null);
+  const save = async () => {
+    const who = !keeper ? {} : v.who === 'other' ? { pickedByExternal: v.name } : { pickedBy: Number(v.who) };
+    if (!(await a.run('POST', `/tickets/${ticketId}/parts/${part.id}/pick`, { sn: v.sn, ...who }))) return;
+    if (!keeper) return onClose();
+    const name = v.who === 'other' ? v.name : people.find((p) => String(p.id) === v.who)?.name ?? engineer?.name;
+    setDone(pickupText({ ...part, number, sn: v.sn, pickedByName: name, pickedAt: new Date().toISOString() }));
+  };
+  if (done) return (
+    <Dialog title="已登记取件" onClose={onClose} dirty={false}>
+      <div className="stack"><p className="pre report">{done}</p><div className="actions"><CopyButton text={done} label="复制领取信息" /><Button kind="primary" onClick={onClose}>完成</Button></div></div>
+    </Dialog>
+  );
+  return (
+    <Dialog title={`登记取件：${part.name}`} onClose={onClose}>
+      <Form submit="登记取件" busy={a.busy} error={a.error} onSubmit={save}>
+        <SnInput label="新件 SN" qty={part.qty} required autoFocus={!part.sn} hint={part.stockItemId ? '要和分配的库存一致' : undefined} value={v.sn} onChange={(sn) => set({ sn })} />
+        {keeper && <Select label="谁来领走" required {...bind('who')} hint={engineer ? '默认是这次上门的工程师' : '还没有派工程师'}>
+          <option value="">请选择</option>
+          {engineer && !people.some((p) => p.id === engineer.id) && <option value={engineer.id}>{engineer.name}</option>}
+          {people.map((p) => <option key={p.id} value={p.id}>{p.name}{p.region ? `（${p.region}）` : ''}</option>)}
+          <option value="other">没有账号的人</option>
+        </Select>}
+        {keeper && v.who === 'other' && <Input label="领件人姓名" required maxLength={80} {...bind('name')} />}
+      </Form>
+    </Dialog>
+  );
+}
+
 /** 离场并提交结果。填写中的内容存在这台设备上，切出去拍照或断网都不会丢。提交前列出还缺什么。 */
 export function FinishDialog({ t: opened, visit, onClose }: Props & { visit: any }) {
   // 在这个窗口里上传照片后要能看到最新的附件
@@ -245,7 +342,7 @@ export function FinishDialog({ t: opened, visit, onClose }: Props & { visit: any
   const a = useAction(vendor.reviewRequired ? '已提交，等二线审核' : '已提交，按厂商设置免审核');
   const key = `finish-${visit.id}`;
   const redo = visit.status === 'finished';
-  const usable = t.parts.filter((p: any) => ['arrived', 'picked', 'used', 'unused'].includes(p.status) && p.badStatus !== 'returned' && !p.returnedAt);
+  const usable = t.parts.filter((p: any) => ['arrived', 'picked', 'used', 'unused'].includes(p.status) && !['returned', 'in_warehouse'].includes(p.badStatus) && !p.returnedAt);
   const photos = t.attachments.filter((x: any) => x.visitId === visit.id);
   const [first] = useState<Values>(() => {
     const baseExtra: Record<string, string> = {};
@@ -255,7 +352,8 @@ export function FinishDialog({ t: opened, visit, onClose }: Props & { visit: any
     const fresh = {
       result: visit.result ?? '', findings: visit.findings ?? '', actionTaken: visit.actionTaken ?? '', nextPlan: visit.nextPlan ?? '', at: '', note: '',
       extra: baseExtra,
-      parts: Object.fromEntries(usable.map((p: any) => [p.id, { used: p.status === 'used' ? 'yes' : p.status === 'unused' ? 'no' : '', sn: p.sn ?? '', badSn: p.badSn ?? '', badPn: p.badPn ?? '', badReturn: p.badStatus ? p.badStatus !== 'not_required' : t.badPartReturn }])),
+      parts: Object.fromEntries(usable.map((p: any) => [p.id, { used: p.status === 'used' ? 'yes' : p.status === 'unused' ? 'no' : '', sn: p.sn ?? '', badSn: p.badSn ?? '', badPn: p.badPn ?? '',
+        badTo: p.badStatus ?? defaultBadTo(t, p), reason: p.badToReason ?? '', handoverTo: p.handoverTo ?? '', handoverAt: toInput(p.handoverAt) || toInput(new Date()), handoverNote: p.handoverNote ?? '' }])),
     };
     try {
       const d = JSON.parse(localStorage.getItem(key) ?? 'null');
@@ -271,7 +369,7 @@ export function FinishDialog({ t: opened, visit, onClose }: Props & { visit: any
   const save = async () => {
     const parts = usable.filter((p: any) => v.parts[p.id]?.used).map((p: any) => {
       const x = v.parts[p.id];
-      return x.used === 'yes' ? { id: p.id, used: true, sn: x.sn, badSn: x.badSn, badPn: x.badPn, badReturn: !!x.badReturn } : { id: p.id, used: false };
+      return x.used === 'yes' ? { id: p.id, used: true, sn: x.sn, badSn: x.badSn, badPn: x.badPn, ...badToBody(x) } : { id: p.id, used: false };
     });
     // 清空的也要提交，否则补充时删不掉以前填的内容
     const extra = Object.fromEntries(finishDefs.map((f) => [f.key, (v.extra?.[f.key] ?? '').trim()]));
@@ -314,11 +412,11 @@ export function FinishDialog({ t: opened, visit, onClose }: Props & { visit: any
         {usable.map((p: any) => { const x = v.parts[p.id] ?? {}; return (
           <fieldset key={p.id}><legend>{p.name}{p.pn && ` ${p.pn}`}{p.qty > 1 && ` × ${p.qty}`}</legend>
             <div className="choice">{[['yes', '用了'], ['no', '没用']].map(([k, label]) => <label key={k}><input type="radio" name={`p${p.id}`} value={k} required={v.result === 'fixed' && p.status === 'picked'} checked={x.used === k} onChange={() => setPart(p.id, { used: k })} />{label}</label>)}</div>
-            {x.used === 'yes' && <div className="grid">
-              <Input label="新件 SN" required={!vendor.reviewRequired && vendor.requireNewSn} maxLength={100} value={x.sn ?? ''} onChange={(e) => setPart(p.id, { sn: e.target.value })} />
-              <Input label="坏件 SN" required={!vendor.reviewRequired && vendor.requireBadSn && !!x.badReturn} maxLength={100} value={x.badSn ?? ''} onChange={(e) => setPart(p.id, { badSn: e.target.value })} />
-              <Input label="坏件 PN" maxLength={100} value={x.badPn ?? ''} onChange={(e) => setPart(p.id, { badPn: e.target.value })} />
-              <Check label="坏件要归还" checked={!!x.badReturn} onChange={(e) => setPart(p.id, { badReturn: e.target.checked })} /></div>}
+            {x.used === 'yes' && <><div className="grid">
+              <SnInput label="新件 SN" qty={p.qty} required={!vendor.reviewRequired && vendor.requireNewSn} value={x.sn ?? ''} onChange={(sn) => setPart(p.id, { sn })} />
+              <SnInput label="坏件 SN" qty={p.qty} required={!vendor.reviewRequired && vendor.requireBadSn && x.badTo !== 'not_required'} value={x.badSn ?? ''} onChange={(badSn) => setPart(p.id, { badSn })} />
+              <Input label="坏件 PN" maxLength={100} value={x.badPn ?? ''} onChange={(e) => setPart(p.id, { badPn: e.target.value })} /></div>
+              <BadToFields t={t} part={p} visitId={visit.id} x={x} set={(patch) => setPart(p.id, patch)} /></>}
           </fieldset>); })}
         {!redo && <details><summary>离场时间不是现在</summary><div className="grid"><Input label="实际离场时间" type="datetime-local" max={soon()} {...bind('at')} /><Input label="补登原因" required={!!v.at} maxLength={500} {...bind('note')} /></div></details>}
       </Form>
@@ -385,13 +483,14 @@ export function StuckDialog({ t, onClose }: Props) {
 
 export function PartDialog({ t, onClose }: Props) {
   const a = useAction('已申请，库管会收到通知');
-  const { v, bind } = useFields({ name: '', pn: '', qty: 1, deliverTo: 'warehouse', note: '' });
+  const { v, set, bind } = useFields({ name: '', pn: '', qty: 1, deliverTo: 'warehouse', note: '', rmaNo: '', isDisk: null });
   return (
     <Dialog title="申请备件" onClose={onClose}>
-      <Form submit="申请" busy={a.busy} error={a.error} onSubmit={async () => { if (await a.run('POST', `/tickets/${t.id}/parts`, { ...v, qty: Number(v.qty) })) onClose(); }}>
+      <Form submit="申请" busy={a.busy} error={a.error} onSubmit={async () => { if (await a.run('POST', `/tickets/${t.id}/parts`, { ...v, qty: Number(v.qty), isDisk: v.isDisk ?? undefined })) onClose(); }}>
         <div className="grid"><Input label="备件名称" required maxLength={100} autoFocus {...bind('name')} /><Input label="PN" maxLength={100} {...bind('pn')} />
           <Input label="数量" type="number" min={1} max={999} required {...bind('qty')} /><Select label="送到" {...bind('deliverTo')}><option value="warehouse">备件仓</option><option value="site">直接送机房</option></Select>
-          <Input label="备注" maxLength={500} wide {...bind('note')} /></div>
+          <Input label="RMA" maxLength={80} {...bind('rmaNo')} /><Input label="备注" maxLength={500} {...bind('note')} /></div>
+        <Check label="是硬盘" checked={v.isDisk ?? isDiskName(v.name)} onChange={(e) => set({ isDisk: e.target.checked })} />
       </Form>
     </Dialog>
   );
@@ -401,12 +500,12 @@ export function PartDialog({ t, onClose }: Props) {
 export function HandleDialog({ ticketId, part, onClose }: { ticketId: number; part: any; onClose: () => void }) {
   const a = useAction('备件已更新');
   const wait = ['requested', 'shortage', 'in_transit'].includes(part.status);
-  const { v, bind } = useFields({ status: part.status === 'requested' ? '' : part.status, eta: toInput(part.eta), deliverTo: part.deliverTo, sn: part.sn ?? '', pn: part.pn ?? '', note: part.note ?? '', stock: '', q: part.pn ?? part.name });
+  const { v, set, bind, check } = useFields({ rmaNo: part.rmaNo ?? '', isDisk: part.isDisk, status: part.status === 'requested' ? '' : part.status, eta: toInput(part.eta), deliverTo: part.deliverTo, sn: part.sn ?? '', pn: part.pn ?? '', note: part.note ?? '', stock: '', q: part.pn ?? part.name });
   const stock = useApi(wait && part.qty === 1 ? `/stock?status=in_stock&q=${encodeURIComponent(v.q)}` : null, { keep: true }).data;
   const NEXT: Record<string, string[]> = { requested: ['shortage', 'in_transit', 'arrived', 'cancelled'], shortage: ['requested', 'in_transit', 'arrived', 'cancelled'], in_transit: ['shortage', 'arrived', 'cancelled'], arrived: ['in_transit', 'cancelled'] };
   const save = () => {
-    if (v.stock) return a.run('PATCH', `/tickets/${ticketId}/parts/${part.id}`, { stockItemId: Number(v.stock), note: v.note });
-    return a.run('PATCH', `/tickets/${ticketId}/parts/${part.id}`, { ...(v.status && v.status !== part.status ? { status: v.status } : {}), eta: timeOr(v.eta) ?? null, deliverTo: v.deliverTo, sn: v.sn, pn: v.pn, note: v.note });
+    if (v.stock) return a.run('PATCH', `/tickets/${ticketId}/parts/${part.id}`, { stockItemId: Number(v.stock), note: v.note, rmaNo: v.rmaNo, isDisk: v.isDisk });
+    return a.run('PATCH', `/tickets/${ticketId}/parts/${part.id}`, { ...(v.status && v.status !== part.status ? { status: v.status } : {}), eta: timeOr(v.eta) ?? null, deliverTo: v.deliverTo, sn: v.sn, pn: v.pn, note: v.note, rmaNo: v.rmaNo, isDisk: v.isDisk });
   };
   return (
     <Dialog title={`处理备件：${part.name}`} onClose={onClose}>
@@ -418,23 +517,29 @@ export function HandleDialog({ ticketId, part, onClose }: { ticketId: number; pa
           <Select label="状态" {...bind('status')}><option value={part.status === 'requested' ? '' : part.status}>{PART[part.status]}（当前）</option>{(NEXT[part.status] ?? []).map((k) => <option key={k} value={k}>{k === 'requested' ? '重新确认' : PART[k]}</option>)}</Select>
           <Input label="预计到货" type="datetime-local" {...bind('eta')} />
           <Select label="送到" {...bind('deliverTo')}><option value="warehouse">备件仓</option><option value="site">直接送机房</option></Select>
-          <Input label="PN" maxLength={100} {...bind('pn')} /><Input label="SN" maxLength={100} {...bind('sn')} /></div>}
-        <Input label="备注" maxLength={500} {...bind('note')} />
+          <Input label="PN" maxLength={100} {...bind('pn')} /><SnInput label="SN" qty={part.qty} value={v.sn} onChange={(sn) => set({ sn })} /></div>}
+        <div className="grid"><Input label="RMA" maxLength={80} {...bind('rmaNo')} /><Input label="备注" maxLength={500} {...bind('note')} /></div>
+        <Check label="是硬盘" {...check('isDisk')} />
       </Form>
     </Dialog>
   );
 }
 
+/** 库管登记：坏件交回仓库或已经直接还给厂商；没用上的新件放回库存或等着还厂商 */
 export function ReturnDialog({ ticketId, part, onClose }: { ticketId: number; part: any; onClose: () => void }) {
-  const bad = part.badStatus === 'pending_return';
-  const a = useAction(bad ? '坏件已登记归还' : '新件已退回');
-  const { v, bind } = useFields({ badSn: part.badSn ?? '', note: '' });
+  const bad = part.status !== 'unused';
+  const stored = part.badStatus === 'in_warehouse';
+  const a = useAction(bad ? '坏件已登记' : '新件已登记');
+  const { v, set, bind } = useFields({ to: stored ? 'vendor' : bad || part.stockItemId || !part.rmaNo ? 'warehouse' : 'vendor', badSn: part.badSn ?? '', rmaNo: part.rmaNo ?? '', note: '' });
+  const options = bad ? [['warehouse', '收到仓库，等着还厂商'], ['vendor', '已经直接还给厂商']] : [['warehouse', '放回自有库存'], ['vendor', '等着还给厂商']];
   return (
-    <Dialog title={bad ? '登记坏件归还' : '登记新件退回'} onClose={onClose}>
-      <Form submit="确认" busy={a.busy} error={a.error} onSubmit={async () => { if (await a.run('POST', `/tickets/${ticketId}/parts/${part.id}/return`, bad ? v : { note: v.note })) onClose(); }}>
-        <p>{part.name}{part.pn && ` ${part.pn}`}</p>
-        {bad && <Input label="坏件 SN" required maxLength={100} {...bind('badSn')} />}
-        <Input label="说明" maxLength={500} placeholder="例如还给了谁、快递单号" {...bind('note')} />
+    <Dialog title={bad ? (stored ? '登记坏件已还厂商' : '登记坏件归还') : '登记新件退回'} onClose={onClose}>
+      <Form submit="确认" busy={a.busy} error={a.error} onSubmit={async () => { if (await a.run('POST', `/tickets/${ticketId}/parts/${part.id}/return`, { to: v.to, rmaNo: v.rmaNo, note: v.note, ...(bad ? { badSn: v.badSn } : {}) })) onClose(); }}>
+        <p>{part.name}{part.pn && ` ${part.pn}`}{!bad && part.sn && `，SN ${inline(part.sn)}`}</p>
+        {!stored && <div className="choice">{options.map(([k, label]) => <label key={k}><input type="radio" name="to" value={k} required checked={v.to === k} onChange={() => set({ to: k! })} />{label}</label>)}</div>}
+        {!bad && v.to === 'warehouse' && !part.stockItemId && <div className="note">这件不是从库存里分配的，放回后需要另外登记入库。</div>}
+        {bad && <SnInput label="坏件 SN" qty={part.qty} required value={v.badSn} onChange={(badSn) => set({ badSn })} />}
+        <div className="grid"><Input label="RMA" maxLength={80} {...bind('rmaNo')} /><Input label="说明" maxLength={500} placeholder={v.to === 'vendor' && bad ? '例如快递单号、签收人' : undefined} {...bind('note')} /></div>
       </Form>
     </Dialog>
   );

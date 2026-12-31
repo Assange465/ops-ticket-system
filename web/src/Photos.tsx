@@ -4,7 +4,7 @@ import { api, type ApiError } from './api.ts';
 import { fmt } from './format.ts';
 import { Button, ErrorNote, toast } from './ui.tsx';
 
-export const KIND: Record<string, string> = { fault: '故障现场', pickup: '取件', onsite: '维修过程', part: '备件标签', closure: '关单凭证', other: '其他' };
+export const KIND: Record<string, string> = { fault: '故障现场', pickup: '取件', onsite: '维修过程', part: '备件标签', closure: '关单凭证', handover: '坏件签收', other: '其他' };
 
 export function Upload({ ticketId, visitId, kind, label = '上传照片' }: { ticketId: number; visitId?: number; kind: string; label?: string }) {
   const qc = useQueryClient();

@@ -56,6 +56,17 @@ export const STATUS: Record<string, string> = {
 export const SLA: Record<string, string> = { none: '无 SLA', exempt: '已豁免', on_track: '正常', at_risk: '快超时', overdue: '已超时', met: '达成', missed: '未达成' };
 export const ROLE: Record<string, string> = { admin: '管理员', tam: 'TAM', keeper: '库管', l2: '二线支持', l1: '一线工程师' };
 export const PART: Record<string, string> = { requested: '待确认', shortage: '缺料', in_transit: '在途', arrived: '已到货', picked: '已取件', used: '已使用', unused: '未使用', cancelled: '已取消' };
+/** 坏件去向：页面文字和标签颜色 */
+export const BAD: Record<string, [string, string]> = {
+  pending_return: ['坏件待归还', 'warn'], in_warehouse: ['坏件已入库', 'info'], left_onsite: ['坏件留在客户现场', ''], returned: ['坏件已还厂商', 'ok'], not_required: ['坏件不用归还', ''],
+};
+/** 没用上的新件退回后的去向 */
+export const goodState = (p: any): [string, string] | null =>
+  p.status !== 'unused' || !p.returnedAt ? null : p.returnTo !== 'vendor' ? ['已放回库存', 'ok'] : p.vendorReturnedAt ? ['新件已还厂商', 'ok'] : ['新件等着还厂商', 'info'];
+/** 多件的 SN 存成多行，写在一行里时用顿号分开 */
+export const inline = (sn: string | null | undefined) => (sn ?? '').replaceAll('\n', '、');
+export const isDiskName = (name: string) => /硬盘|SSD|HDD|NVMe/i.test(name);
+
 /** 按 key 分组并保持原来的顺序。Map.groupBy 在较旧的手机上没有。 */
 export function groupBy<T>(rows: T[], key: (r: T) => string): Map<string, T[]> {
   const m = new Map<string, T[]>();

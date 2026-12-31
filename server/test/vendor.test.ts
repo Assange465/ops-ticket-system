@@ -77,7 +77,7 @@ test('默认配置下完整流程和现在一致', async () => {
   await ok('l1a', 'POST', `/tickets/${id}/parts/${part}/pick`);
   await ok('l1a', 'POST', `/tickets/${id}/visits/${v}/arrive`, {});
   await ok('l1a', 'POST', `/tickets/${id}/visits/${v}/finish`, {
-    result: 'fixed', findings: '硬盘故障', actionTaken: '更换完成', parts: [{ id: part, used: true, badSn: 'DEF-BAD-1' }],
+    result: 'fixed', findings: '硬盘故障', actionTaken: '更换完成', parts: [{ id: part, used: true, badSn: 'DEF-BAD-1', badTo: 'pending_return' }],
   });
   assert.equal((await get(id)).status, 'pending_review');
   const failReview = await call('l2', 'POST', `/tickets/${id}/visits/${v}/review`, { approve: true });
@@ -116,7 +116,7 @@ test('免审核厂商完整流程：已修好与需要再次上门均自动通�
 
   // 缺照片时不能提交
   const noPhoto = await call('l1a', 'POST', `/tickets/${id}/visits/${v}/finish`, {
-    result: 'fixed', findings: '网卡故障', actionTaken: '已更换', parts: [{ id: part, used: true }],
+    result: 'fixed', findings: '网卡故障', actionTaken: '已更换', parts: [{ id: part, used: true, badTo: 'pending_return' }],
   });
   assert.equal(noPhoto.status, 400);
   assert.deepEqual(noPhoto.body.details.failed, ['维修过程照片']);
@@ -126,7 +126,7 @@ test('免审核厂商完整流程：已修好与需要再次上门均自动通�
   // 上传照片后，因 requireBadSn=false，无坏件 SN 也可提交并免审核直达待客户关单
   assert.equal((await upload('l1a', id, `kind=onsite&visitId=${v}`)).status, 201);
   await ok('l1a', 'POST', `/tickets/${id}/visits/${v}/finish`, {
-    result: 'fixed', findings: '网卡故障', actionTaken: '已更换', parts: [{ id: part, used: true }],
+    result: 'fixed', findings: '网卡故障', actionTaken: '已更换', parts: [{ id: part, used: true, badTo: 'pending_return' }],
   });
   t = await get(id);
   assert.equal(t.status, 'waiting_customer');
@@ -171,11 +171,10 @@ test('免审核缺新件 SN 或坏件 SN 时拒绝提交并逐项列出', async 
   const part = (await get(id)).parts[0].id;
   await ok('keeper', 'PATCH', `/tickets/${id}/parts/${part}`, { status: 'arrived' });
   const v = (await ok('tam', 'POST', `/tickets/${id}/visits`, { scheduledAt: later(1), engineerId: ids.l1a })).id;
-  await ok('l1a', 'POST', `/tickets/${id}/parts/${part}/pick`);
   await ok('l1a', 'POST', `/tickets/${id}/visits/${v}/arrive`, {});
 
   const res = await call('l1a', 'POST', `/tickets/${id}/visits/${v}/finish`, {
-    result: 'fixed', findings: '电源坏', actionTaken: '已更换', parts: [{ id: part, used: true }],
+    result: 'fixed', findings: '电源坏', actionTaken: '已更换', parts: [{ id: part, used: true, badTo: 'pending_return' }],
   });
   assert.equal(res.status, 400);
   assert.deepEqual(res.body.details.failed, ['故障照片', '备件照片', '新件 SN', '坏件 SN']);
@@ -197,7 +196,7 @@ test('按类型检查照片：工单详情与审核页逐项列出缺失类型',
   assert.equal((await upload('l1a', id, `kind=fault&visitId=${v}`)).status, 201);
   assert.equal((await upload('l1a', id, `kind=onsite&visitId=${v}`)).status, 201);
   await ok('l1a', 'POST', `/tickets/${id}/visits/${v}/finish`, {
-    result: 'fixed', findings: '风扇异响', actionTaken: '已更换', parts: [{ id: part, used: true, sn: 'DEMO-NEW-1', badSn: 'DEMO-BAD-1' }],
+    result: 'fixed', findings: '风扇异响', actionTaken: '已更换', parts: [{ id: part, used: true, sn: 'DEMO-NEW-1', badSn: 'DEMO-BAD-1', badReturn: true }],
   });
 
   const detail = await get(id);

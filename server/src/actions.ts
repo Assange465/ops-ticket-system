@@ -3,9 +3,10 @@ import { insert, many, one, update, type Row } from './db.ts';
 import { badRequest, conflict, forbidden, notFound } from './errors.ts';
 import { can, hasRole, type Action, type User } from './permissions.ts';
 import { notify, roleIds, sendWebhook, ticketLink } from './notify.ts';
-import { loadVendorConfig, mutate, requireOpen, validateAndMergeExtra, type Ctx } from './tickets.ts';
+import { splitSns } from './schemas.ts';
+import { canChangeBad, loadVendorConfig, mutate, partRow, requireOpen, validateAndMergeExtra, type Ctx } from './tickets.ts';
 import { slaState } from './sla.ts';
-import { closeBlockers, partBlocks, reviewChecks } from './workflow.ts';
+import { closeBlockers, defaultBadTo, partBlocks, reviewChecks, type BadTo } from './workflow.ts';
 
 const need = (user: User, action: Action) => { if (!can(user, action)) throw forbidden(); };
 const pick = (rows: Row[], id: number, what: string): Row => {
@@ -102,17 +103,45 @@ export function arrive(user: User, ticketId: number, visitId: number, at?: Date,
 export interface FinishInput {
   result: 'fixed' | 'revisit'; findings: string; actionTaken?: string; nextPlan?: string; at?: Date; note?: string;
   extra?: Record<string, unknown>;
-  parts?: { id: number; used: boolean; sn?: string; badSn?: string; badPn?: string; badReturn?: boolean }[];
+  parts?: ({ id: number; used: boolean; sn?: string | null; badSn?: string | null; badPn?: string; badReturn?: boolean; badTo?: BadTo } & LeftInput)[];
 }
+interface LeftInput { reason?: string | null; handoverTo?: string | null; handoverAt?: Date | null; handoverNote?: string | null }
 
-async function applyUsage(ctx: Ctx, input: FinishInput) {
+/** 坏件留在客户现场时，要写清交给了谁，并有签收说明或签收照片 */
+async function leftOnsite(ctx: Ctx, p: Row, input: LeftInput): Promise<Row> {
+  if (!input.handoverTo || !input.handoverAt) throw badRequest(`${partLabel(p)}留在现场，需要填写交给了谁和交接时间`);
+  if (input.handoverAt.getTime() > Date.now() + 5 * 60_000) throw badRequest('交接时间不能晚于现在');
+  if (!input.handoverNote && !(await one(ctx.db, `select 1 from attachments where ticket_id = $1 and kind = 'handover' limit 1`, [ctx.ticket.id]))) {
+    throw badRequest(`${partLabel(p)}留在现场，需要上传坏件签收照片，或填写签收说明`);
+  }
+  return { handoverTo: input.handoverTo, handoverAt: input.handoverAt, handoverNote: input.handoverNote ?? null };
+}
+const NOT_LEFT = { handoverTo: null, handoverAt: null, handoverNote: null };
+
+async function applyUsage(ctx: Ctx, input: FinishInput, project: Row, leftAt: Date) {
   for (const u of input.parts ?? []) {
     const p = pick(ctx.parts, u.id, '备件');
     if (!['arrived', 'picked', 'used', 'unused'].includes(p.status)) throw conflict('part_state', `${partLabel(p)}还没有到货，不能登记使用`);
-    if (p.badStatus === 'returned') throw conflict('part_returned', `${partLabel(p)}的坏件已经归还，不能再改`);
-    await ctx.setChild('parts', p, u.used
-      ? { status: 'used', sn: u.sn || p.sn, badSn: u.badSn || null, badPn: u.badPn || null, badStatus: u.badReturn === false ? 'not_required' : 'pending_return' }
-      : { status: 'unused', badSn: null, badPn: null, badStatus: null }, partLabel(p));
+    if (['returned', 'in_warehouse'].includes(p.badStatus) || (p.status === 'unused' && p.returnedAt)) throw conflict('part_returned', `${partLabel(p)}已经归还，不能再改`);
+    if (!u.used) {
+      const since = p.status === 'unused' ? p.waitingSince ?? leftAt : leftAt;
+      await ctx.setChild('parts', p, { status: 'unused', badSn: null, badPn: null, badStatus: null, badToReason: null, ...NOT_LEFT }, partLabel(p));
+      await update(ctx.db, 'parts', p.id, { waitingSince: since });
+      continue;
+    }
+    // 补充后重新提交时没有再选，就沿用上次的去向
+    const to: BadTo | undefined = u.badTo ?? (u.badReturn === undefined ? p.badStatus ?? undefined : u.badReturn ? 'pending_return' : 'not_required');
+    if (!to) throw badRequest(`请选择${partLabel(p)}换下来的坏件怎么处理`);
+    const reason = u.reason ?? (to === p.badStatus ? p.badToReason : null);
+    if (to === 'pending_return' && defaultBadTo(p as any, project as any) === 'left_onsite' && !reason) {
+      throw badRequest(`按项目要求，坏硬盘留在客户现场。${partLabel(p)}要带回，请写明原因`);
+    }
+    const left = to !== 'left_onsite' ? NOT_LEFT : p.badStatus === to && !u.handoverTo ? {} : await leftOnsite(ctx, p, u);
+    const since = to !== 'pending_return' ? null : p.badStatus === to ? p.waitingSince : leftAt;
+    await ctx.setChild('parts', p, {
+      status: 'used', sn: u.sn || p.sn, badSn: u.badSn || null, badPn: u.badPn || null, badStatus: to, badToReason: reason, ...left,
+    }, partLabel(p));
+    await update(ctx.db, 'parts', p.id, { waitingSince: since });
   }
 }
 
@@ -129,7 +158,7 @@ export function finish(user: User, ticketId: number, visitId: number, input: Fin
     }
     if (input.result === 'fixed' && !input.actionTaken?.trim()) throw badRequest('请填写解决方案');
     if (input.result === 'revisit' && !input.nextPlan?.trim()) throw badRequest('请填写下步计划');
-    const project = (await one(ctx.db, 'select vendor from projects where id = $1', [ctx.ticket.projectId]))!;
+    const project = (await one(ctx.db, 'select vendor, bad_disk_stays, bad_part_return from projects where id = $1', [ctx.ticket.projectId]))!;
     const vendor = await loadVendorConfig(ctx.db, project.vendor);
     const extraRes = validateAndMergeExtra({
       defs: vendor.extraFields,
@@ -138,14 +167,14 @@ export function finish(user: User, ticketId: number, visitId: number, input: Fin
       incoming: input.extra,
       checkRequired: true,
     });
-    await applyUsage(ctx, input);
-    const open = ctx.parts.filter((p) => p.status === 'picked');
-    if (input.result === 'fixed' && open.length) throw badRequest(`请登记备件是否使用：${open.map((p) => p.name).join('、')}`);
     let leftAt = v.leftAt;
     if (!redo) {
       leftAt = actualTime(input.at, input.note);
       if (leftAt < v.arrivedAt) throw badRequest('离场时间不能早于到场时间');
     }
+    await applyUsage(ctx, input, project, leftAt);
+    const open = ctx.parts.filter((p) => p.status === 'picked');
+    if (input.result === 'fixed' && open.length) throw badRequest(`请登记备件是否使用：${open.map((p) => p.name).join('、')}`);
     const basePatch = {
       status: 'finished', leftAt, result: input.result, findings: input.findings,
       actionTaken: input.actionTaken || null, nextPlan: input.nextPlan || null,
@@ -332,7 +361,7 @@ export function requestPart(user: User, ticketId: number, input: Row) {
   need(user, 'requestPart');
   return mutate(user, ticketId, '申请备件', async (ctx) => {
     requireOpen(ctx.ticket);
-    const p = await insert(ctx.db, 'parts', { ...input, ticketId, requestedBy: user.id });
+    const p = await insert(ctx.db, 'parts', { ...partRow(input), ticketId, requestedBy: user.id });
     ctx.add({ field: '备件', from: null, to: `${p.name}${p.pn ? `（${p.pn}）` : ''} × ${p.qty}` });
     await notify(ctx.db, await roleIds(ctx.db, 'keeper'), ticketId, `${ctx.ticket.number} 申请备件：${p.name} × ${p.qty}`, user.id);
     return { id: p.id as number };
@@ -364,7 +393,7 @@ export async function handlePart(user: User, ticketId: number, partId: number, i
     const p = pick(ctx.parts, partId, '备件');
     const { number, tamId } = ctx.ticket;
     const visit = ctx.visits.filter((v) => v.status === 'planned').at(-1);
-    const patch: Row = { eta: input.eta, deliverTo: input.deliverTo, note: input.note, sn: input.sn, pn: input.pn };
+    const patch: Row = { eta: input.eta, deliverTo: input.deliverTo, note: input.note, sn: input.sn, pn: input.pn, rmaNo: input.rmaNo, isDisk: input.isDisk };
     let status: string | undefined = input.status;
     if (input.stockItemId) {
       if (!['requested', 'shortage', 'in_transit'].includes(p.status)) throw conflict('part_state', '这项备件已经到货');
@@ -394,34 +423,92 @@ export async function handlePart(user: User, ticketId: number, partId: number, i
   if (hook) void sendWebhook(hook + ticketLink(ticketId));
 }
 
-export async function pickPart(user: User, ticketId: number, partId: number) {
+/** 登记取件。工程师给自己登记；库管代为登记时要写明是谁领走的，默认是这次上门的工程师 */
+export async function pickPart(user: User, ticketId: number, partId: number, input: { sn?: string | null; pickedBy?: number | null; pickedByExternal?: string | null } = {}) {
   const hook = await mutate(user, ticketId, '取备件', async (ctx) => {
     requireOpen(ctx.ticket);
     const p = pick(ctx.parts, partId, '备件');
-    const mine = ctx.visits.some((v) => ['planned', 'in_progress'].includes(v.status) && isOnVisit(user, v));
-    if (!mine && !can(user, 'handlePart')) throw forbidden('只有这次上门的工程师或库管能登记取件');
+    const active = ctx.visits.filter((v) => ['planned', 'in_progress'].includes(v.status));
+    const mine = active.some((v) => isOnVisit(user, v));
+    const keeper = can(user, 'handlePart');
+    if (!mine && !keeper) throw forbidden('只有这次上门的工程师或库管能登记取件');
     const direct = p.deliverTo === 'site' && p.status === 'in_transit';
     if (p.status !== 'arrived' && !direct) throw conflict('part_state', p.status === 'picked' ? '已经登记过取件' : '备件还没有到货');
+
+    if (input.pickedBy && input.pickedByExternal) throw badRequest('领件人只能选一个');
+    if (!keeper && (input.pickedByExternal || (input.pickedBy && input.pickedBy !== user.id))) throw forbidden('只有库管能代别人登记取件');
+    const pickedBy: number | null = input.pickedByExternal ? null : input.pickedBy ?? (mine ? user.id : active.at(-1)?.engineerId ?? user.id);
+    const who = pickedBy ? (await one(ctx.db, 'select name from users where id = $1 and active', [pickedBy]))?.name : input.pickedByExternal;
+    if (!who) throw badRequest('选择的领件人不存在或已停用');
+
+    const sns = splitSns(input.sn ?? p.sn ?? '');
+    if (!sns.length) throw badRequest('请先填写新件 SN，再登记取件');
+    if (sns.length !== p.qty) throw badRequest(`申请了 ${p.qty} 件，填了 ${sns.length} 个 SN。每行填一个`);
+    if (new Set(sns.map((x) => x.toUpperCase())).size !== sns.length) throw badRequest('SN 有重复，请核对');
+    if (p.stockItemId && p.sn && sns.join('\n') !== p.sn) throw badRequest(`分配的库存 SN 是 ${p.sn}，和填写的不一致。换了一件时请让库管重新分配`);
+
     if (p.stockItemId) await ctx.db.query(`update stock_items set status = 'out' where id = $1`, [p.stockItemId]);
-    await ctx.setChild('parts', p, { status: 'picked', pickedAt: new Date(), pickedBy: user.id, arrivedAt: p.arrivedAt ?? new Date() }, partLabel(p));
-    await notify(ctx.db, await roleIds(ctx.db, 'keeper'), ticketId, `${user.name} 已取走 ${ctx.ticket.number} 的备件「${p.name}」`, user.id);
-    return `【已取件】${ctx.ticket.number}：${user.name} 取走 ${p.name}`;
+    await ctx.setChild('parts', p, {
+      status: 'picked', sn: sns.join('\n'), pickedAt: new Date(), pickedBy, pickedByExternal: input.pickedByExternal || null, pickRecordedBy: user.id, arrivedAt: p.arrivedAt ?? new Date(),
+    }, partLabel(p));
+    ctx.add({ field: `${partLabel(p)}.领件人`, from: null, to: who });
+    const text = `${who} 已取走 ${ctx.ticket.number} 的备件「${p.name}」`;
+    await notify(ctx.db, [...await roleIds(ctx.db, 'keeper'), pickedBy], ticketId, text, user.id);
+    return `【已取件】${ctx.ticket.number}：${who} 取走 ${p.name}`;
   });
   void sendWebhook(hook + ticketLink(ticketId));
 }
 
-/** 坏件归还；没用上的新件退回库存。结单后也可以登记。 */
-export function returnPart(user: User, ticketId: number, partId: number, input: { note?: string; badSn?: string }) {
+/** 已经放进返还批次的件，要先从批次里拿出来才能改 */
+async function notInBatch(ctx: Ctx, p: Row) {
+  const b = await one(ctx.db, `select b.number from return_items i join return_batches b on b.id = i.batch_id where i.part_id = $1 and i.live`, [p.id]);
+  if (b) throw conflict('in_batch', `${partLabel(p)}在返还批次 ${b.number} 里，请到“返还厂商”处理`);
+}
+
+/**
+ * 登记坏件归还、没用上的新件退回。结单后也可以登记。
+ * to 是 warehouse 时，坏件入库等着还厂商，新件放回自有库存；是 vendor 时，坏件已经直接还给厂商，新件入库等着还厂商。
+ */
+export function returnPart(user: User, ticketId: number, partId: number, input: { to?: 'warehouse' | 'vendor'; note?: string; badSn?: string | null; rmaNo?: string | null }) {
   need(user, 'handlePart');
   return mutate(user, ticketId, '归还备件', async (ctx) => {
     const p = pick(ctx.parts, partId, '备件');
-    if (p.badStatus === 'pending_return') {
+    const rmaNo = input.rmaNo === undefined ? p.rmaNo : input.rmaNo;
+    const returnNote = input.note || null;
+    if (p.badStatus === 'pending_return' || p.badStatus === 'in_warehouse') {
       const badSn = input.badSn || p.badSn;
       if (!badSn) throw badRequest('请填写坏件 SN');
-      await ctx.setChild('parts', p, { badStatus: 'returned', badSn, returnedAt: new Date(), returnNote: input.note || null }, partLabel(p));
+      const stay = input.to === 'warehouse';
+      if (stay && p.badStatus === 'in_warehouse') throw conflict('part_state', '这件坏件已经入库了');
+      await notInBatch(ctx, p);
+      await ctx.setChild('parts', p, { badStatus: stay ? 'in_warehouse' : 'returned', badSn, rmaNo, returnedAt: stay ? null : new Date(), returnNote }, partLabel(p));
+      await update(ctx.db, 'parts', p.id, { waitingSince: stay ? new Date() : null });
     } else if (p.status === 'unused' && !p.returnedAt) {
-      if (p.stockItemId) await ctx.db.query(`update stock_items set status = 'in_stock' where id = $1`, [p.stockItemId]);
-      await ctx.setChild('parts', p, { returnedAt: new Date(), returnNote: input.note || null }, partLabel(p));
+      // 从自有库存拿的默认放回去；厂商按 RMA 发来的默认要还
+      const vendor = input.to ? input.to === 'vendor' : !p.stockItemId && !!rmaNo;
+      if (p.stockItemId && !vendor) await ctx.db.query(`update stock_items set status = 'in_stock' where id = $1`, [p.stockItemId]);
+      // 要还厂商的件一直是“已出库”，不会再被分配，库管系统那边也不会变回在库
+      if (p.stockItemId && vendor) await ctx.db.query(`update stock_items set status = 'out' where id = $1`, [p.stockItemId]);
+      await ctx.setChild('parts', p, { returnedAt: new Date(), returnTo: vendor ? 'vendor' : 'stock', rmaNo, returnNote }, partLabel(p));
+      await update(ctx.db, 'parts', p.id, { waitingSince: vendor ? new Date() : null });
     } else throw conflict('part_state', '没有需要归还的件');
   }, input.note);
+}
+
+/** 离场以后改坏件去向，例如客户后来又让把留在现场的坏件带走 */
+export function changeBadTo(user: User, ticketId: number, partId: number, input: { badTo: BadTo; badSn?: string | null } & LeftInput) {
+  return mutate(user, ticketId, '改坏件去向', async (ctx) => {
+    if (!canChangeBad(user, ctx.visits)) throw forbidden();
+    const p = pick(ctx.parts, partId, '备件');
+    if (!p.badStatus || p.badStatus === 'returned') throw conflict('part_state', p.badStatus ? '坏件已经还给厂商' : '这项备件没有坏件');
+    if (p.badStatus === 'in_warehouse' && !can(user, 'handlePart')) throw forbidden('坏件已经入库，请找库管处理');
+    if (p.badStatus === input.badTo) throw conflict('part_state', '去向没有变化');
+    if (!input.reason) throw badRequest('请写明原因');
+    await notInBatch(ctx, p);
+    const left = input.badTo === 'left_onsite' ? await leftOnsite(ctx, p, input) : NOT_LEFT;
+    await ctx.setChild('parts', p, { badStatus: input.badTo, badToReason: input.reason, badSn: input.badSn ?? p.badSn, ...left }, partLabel(p));
+    const wait = input.badTo === 'pending_return';
+    await update(ctx.db, 'parts', p.id, { waitingSince: wait ? new Date() : null, returnAlertedAt: null });
+    if (wait) await notify(ctx.db, [p.pickedBy, ...await roleIds(ctx.db, 'keeper')], ticketId, `${ctx.ticket.number} 的坏件「${p.name}」要带回归还：${input.reason}`, user.id);
+  }, input.reason);
 }

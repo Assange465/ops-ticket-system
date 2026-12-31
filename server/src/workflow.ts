@@ -46,6 +46,15 @@ export interface PartFacts {
 }
 export interface ClosureFacts { platform: string; status: 'pending' | 'closed' }
 
+/** 坏件去向。前三个由现场选择，后两个由库管登记 */
+export const BAD_TO = ['pending_return', 'left_onsite', 'not_required'] as const;
+export type BadTo = (typeof BAD_TO)[number];
+export const isDiskName = (name: string) => /硬盘|SSD|HDD|NVMe/i.test(name);
+
+/** 离场时坏件默认怎么处理。项目规定坏硬盘不能带走时，硬盘留在现场 */
+export const defaultBadTo = (part: { isDisk: boolean }, project: { badDiskStays: boolean; badPartReturn: boolean }): BadTo =>
+  part.isDisk && project.badDiskStays ? 'left_onsite' : project.badPartReturn ? 'pending_return' : 'not_required';
+
 /** 备件还没到，会挡住上门。直接送到机房且已在途的不算。 */
 export const partBlocks = (p: PartFacts) =>
   p.status === 'requested' || p.status === 'shortage' || (p.status === 'in_transit' && p.deliverTo !== 'site');
@@ -109,6 +118,7 @@ export interface VendorConfig {
   requireBadSn: boolean;
   closePlatforms: string[];
   extraFields: ExtraFieldDef[];
+  returnDay?: number | null;
 }
 export function defaultVendorConfig(name = ''): VendorConfig {
   return {

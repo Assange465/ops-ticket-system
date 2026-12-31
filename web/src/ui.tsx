@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
+import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type Ref, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
 import type { ApiError } from './api.ts';
 import { fmt, SLA, span, STATUS } from './format.ts';
 
@@ -18,7 +18,7 @@ function Wrap({ label, hint, error, wide, required, children }: Labeled & { requ
     </div>
   );
 }
-export const Input = ({ label, hint, error, wide, ...p }: Labeled & InputHTMLAttributes<HTMLInputElement>) =>
+export const Input = ({ label, hint, error, wide, ...p }: Labeled & InputHTMLAttributes<HTMLInputElement> & { ref?: Ref<HTMLInputElement> }) =>
   <Wrap {...{ label, hint, error, wide }} required={p.required}>{(id, d) => <input id={id} aria-describedby={d} aria-invalid={!!error} {...p} />}</Wrap>;
 export const Area = ({ label, hint, error, wide = true, ...p }: Labeled & TextareaHTMLAttributes<HTMLTextAreaElement>) =>
   <Wrap {...{ label, hint, error, wide }} required={p.required}>{(id, d) => <textarea id={id} rows={3} aria-describedby={d} aria-invalid={!!error} {...p} />}</Wrap>;

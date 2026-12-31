@@ -6,6 +6,7 @@ import * as act from './actions.ts';
 import { hashPassword } from './auth.ts';
 import { config } from './config.ts';
 import { insert, migrate, one, pool } from './db.ts';
+import { createBatch, returnDayPatch, shipBatch } from './part-returns.ts';
 import type { User } from './permissions.ts';
 import { createTicket, getTicket } from './tickets.ts';
 import { checkSla } from './jobs.ts';
@@ -62,6 +63,7 @@ await insert(pool, 'vendors', {
   requireNewSn: true,
   requireBadSn: true,
   closePlatforms: ['客户甲平台', '客户乙门户'],
+  ...returnDayPatch(15),
   extraFields: JSON.stringify([
     { key: 'access_no', label: '入室单号', stage: 'create', type: 'text', required: true, options: [] },
     { key: 'service_level', label: '服务级别', stage: 'create', type: 'select', required: false, options: ['标准', '加急', '重保'] },
@@ -118,7 +120,7 @@ async function make(over: Record<string, any>): Promise<number> {
 }
 const lastVisit = async (id: number) => (await getTicket(tam, id)).visits.at(-1)!.id as number;
 const plan = (id: number, engineer: User, at: Date, extra = {}) => act.addVisit(tam, id, { engineerId: engineer.id, supportId: l2.id, scheduledAt: at, onsiteConfirmed: true, ...extra });
-async function fix(id: number, who: User, approve = true) {
+async function fix(id: number, who: User, approve = true, parts?: act.FinishInput['parts']) {
   const detail = await getTicket(tam, id);
   const v = detail.visits.at(-1)!.id as number;
   await act.arrive(who, id, v);
@@ -132,7 +134,7 @@ async function fix(id: number, who: User, approve = true) {
   }
   await act.finish(who, id, v, {
     result: 'fixed', findings: '确认部件故障，日志已保存。', actionTaken: '更换部件后恢复正常，告警已消除。',
-    extra: { handover_note: `HO-${100 + id}` },
+    extra: { handover_note: `HO-${100 + id}` }, parts,
   });
   if (approve) {
     const after = await getTicket(tam, id);
@@ -182,6 +184,24 @@ for (let i = 0; i < 14; i++) {
   for (const c of (await getTicket(tam, id)).closures) await act.setClosure(tam, id, c.id, true);
   await act.closeTicket(tam, id, late ? { overtimeCategory: i % 2 ? '疑难工单' : '无备件', overtimeReason: '演示数据' } : {});
 }
+// 坏件：一件还在工程师手里，三件在仓库等着还厂商，两件已经寄出；重保项目的坏硬盘留在客户现场
+await pool.query('update projects set bad_disk_stays = true where id = $1', [pc]);
+const inBatch: number[] = [];
+for (let i = 0; i < 7; i++) {
+  const disk = i === 6;
+  const id = await make({ title: disk ? '重保机器换硬盘' : '电源模块更换', faultTypes: [disk ? '硬盘故障' : '电源故障'], projectId: disk ? pc : pa, reportedAt: ago(disk ? 3 : 40 + i), parts: [{ name: disk ? '7.68T NVMe 硬盘' : '电源模块', pn: disk ? 'NV-768' : 'PSU-2000', qty: 1, rmaNo: `RMA-DEMO-${100 + i}` }] });
+  const p = (await getTicket(tam, id)).parts[0].id as number;
+  await act.handlePart(keeper, id, p, { status: 'arrived', sn: `DEMO-NEW-${300 + i}` });
+  await plan(id, l1, ago(2));
+  await act.pickPart(keeper, id, p);
+  await fix(id, l1, true, [disk
+    ? { id: p, used: true, badSn: `DEMO-BAD-${300 + i}`, badTo: 'left_onsite', handoverTo: '驻场值班台', handoverAt: ago(1), handoverNote: '驻场已签收' }
+    : { id: p, used: true, badSn: `DEMO-BAD-${300 + i}`, badTo: 'pending_return' }]);
+  if (i > 0 && !disk) await act.returnPart(keeper, id, p, { to: 'warehouse' });
+  if (i > 3 && !disk) inBatch.push(p);
+}
+const batch = await createBatch(keeper, { vendor: '示例厂商甲', partIds: inBatch });
+await shipBatch(batch.id, { trackingNo: 'EXP-DEMO-0001' });
 await checkSla();
 console.log(`演示数据已写入。账号：${Object.keys(users).join('、')}，密码都是 ${PASSWORD}`);
 await pool.end();

@@ -134,6 +134,7 @@ function VendorDialog({ vendor, onClose }: { vendor?: any; onClose: () => void }
     requireNewSn: vendor?.requireNewSn ?? true,
     requireBadSn: vendor?.requireBadSn ?? true,
     closePlatforms: (vendor?.closePlatforms ?? []).join('，'),
+    returnDay: vendor?.returnDay ?? '',
   });
   const [fields, setFields] = useState<DraftField[]>(() =>
     (vendor?.extraFields ?? []).filter((f: ExtraFieldDef) => f.active !== false).map((f: ExtraFieldDef) => ({
@@ -172,6 +173,7 @@ function VendorDialog({ vendor, onClose }: { vendor?: any; onClose: () => void }
       requireNewSn: !!v.requireNewSn,
       requireBadSn: !!v.requireBadSn,
       closePlatforms: splitTags(v.closePlatforms),
+      returnDay: v.returnDay ? Number(v.returnDay) : null,
       extraFields: fields.map((f) => ({
         key: f.key.trim(),
         label: f.label.trim(),
@@ -191,6 +193,7 @@ function VendorDialog({ vendor, onClose }: { vendor?: any; onClose: () => void }
         <div className="grid">
           <Input label="厂商名称" required maxLength={50} hint="改名时会同步更新关联项目" {...bind('name')} />
           <Input label="工单号叫法" required maxLength={30} placeholder="例如 SR 号、Case ID" {...bind('srLabel')} />
+          <Input label="每月几号返还坏件" type="number" min={1} max={28} hint="到那天 09:00 提醒库管，不填就不提醒" {...bind('returnDay')} />
           <Input label="预填关单平台" wide hint="新建项目选该厂商时自动填入，多个用逗号分开" {...bind('closePlatforms')} />
         </div>
         <fieldset>
@@ -338,7 +341,7 @@ function ProjectDialog({ p, cat, onClose }: { p?: any; cat: any; onClose: () => 
   const a = useAction('项目已保存');
   const people = useApi('/users').data?.rows.filter((u: any) => (u.active && u.roles.includes('tam')) || u.id === p?.tamId) ?? [];
   const customers = (cat.endCustomers ?? []).filter((c: any) => c.active || c.id === p?.endCustomerId);
-  const { v, set, bind, check } = useFields({ code: p?.code ?? '', name: p?.name ?? '', vendor: p?.vendor ?? '', endCustomerId: p?.endCustomerId ?? '', country: p?.country ?? '', slaPolicyId: p?.slaPolicyId ?? '', tamId: p?.tamId ?? '', closePlatforms: p?.closePlatforms.join('，') ?? '', badPartReturn: p?.badPartReturn ?? true, startsOn: p?.startsOn ?? '', endsOn: p?.endsOn ?? '', active: p?.active ?? true });
+  const { v, set, bind, check } = useFields({ code: p?.code ?? '', name: p?.name ?? '', vendor: p?.vendor ?? '', endCustomerId: p?.endCustomerId ?? '', country: p?.country ?? '', slaPolicyId: p?.slaPolicyId ?? '', tamId: p?.tamId ?? '', closePlatforms: p?.closePlatforms.join('，') ?? '', badPartReturn: p?.badPartReturn ?? true, badDiskStays: p?.badDiskStays ?? false, startsOn: p?.startsOn ?? '', endsOn: p?.endsOn ?? '', active: p?.active ?? true });
   const [platformsTouched, setPlatformsTouched] = useState(!!p);
   const onVendorChange = (nextVendor: string) => {
     const patch: Record<string, any> = { vendor: nextVendor };
@@ -359,7 +362,7 @@ function ProjectDialog({ p, cat, onClose }: { p?: any; cat: any; onClose: () => 
         <Select label="默认 TAM" {...bind('tamId')}><option value="">未指定</option>{people.map((x: any) => <option key={x.id} value={x.id}>{x.name}</option>)}</Select>
         <Input label="开始日期" type="date" {...bind('startsOn')} /><Input label="结束日期" type="date" {...bind('endsOn')} />
         <Input label="客户关单平台" wide hint="新建项目时自动按厂商配置预填，多个用逗号分开。不填时只确认“客户”一项。" name="closePlatforms" value={v.closePlatforms} onChange={(e) => { setPlatformsTouched(true); set({ closePlatforms: e.target.value }); }} /></div>
-      <Check label="坏件需要归还" {...check('badPartReturn')} />{p && <Check label="启用" {...check('active')} />}
+      <Check label="坏件需要归还" {...check('badPartReturn')} /><Check label="坏硬盘留在客户现场，不带走" {...check('badDiskStays')} />{p && <Check label="启用" {...check('active')} />}
     </Form></Dialog>
   );
 }

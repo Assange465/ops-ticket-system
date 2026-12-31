@@ -33,7 +33,7 @@ export function ticketFilter(user: User, f: z.output<typeof listQuery>): { where
     const like = p('%' + f.q.replace(/[\\%_]/g, '\\$&') + '%');
     w.push(`(t.number ilike ${like} or t.sr ilike ${like} or t.customer_no ilike ${like} or t.title ilike ${like} or t.device_sn ilike ${like} or t.rack ilike ${like}
       or s.name ilike ${like} or p.name ilike ${like}
-      or exists (select 1 from parts x where x.ticket_id = t.id and (x.pn ilike ${like} or x.sn ilike ${like} or x.bad_sn ilike ${like} or x.name ilike ${like}))
+      or exists (select 1 from parts x where x.ticket_id = t.id and (x.pn ilike ${like} or x.sn ilike ${like} or x.bad_sn ilike ${like} or x.rma_no ilike ${like} or x.name ilike ${like}))
       or exists (select 1 from visits x join users xu on xu.id = x.engineer_id where x.ticket_id = t.id and xu.name ilike ${like})
       or exists (select 1 from comments x where x.ticket_id = t.id and x.withdrawn_at is null and x.body ilike ${like}))`);
   }
@@ -157,12 +157,18 @@ export default async function tickets(app: FastifyInstance) {
   });
   app.post('/tickets/:id/parts/:sub/pick', async (req) => {
     const { id, sub: p } = sub(req);
-    await act.pickPart(me(req), id, p);
+    await act.pickPart(me(req), id, p, s.parse(s.partPick, req.body));
     return { ok: true };
   });
   app.post('/tickets/:id/parts/:sub/return', async (req) => {
     const { id, sub: p } = sub(req);
     await act.returnPart(me(req), id, p, s.parse(s.partReturn, req.body));
+    return { ok: true };
+  });
+
+  app.post('/tickets/:id/parts/:sub/bad-to', async (req) => {
+    const { id, sub: p } = sub(req);
+    await act.changeBadTo(me(req), id, p, s.parse(s.partBadTo, req.body));
     return { ok: true };
   });
 
@@ -201,7 +207,8 @@ export default async function tickets(app: FastifyInstance) {
 
   // 派人时显示每个人当天和手上还有几张单
   app.get('/people', async (req) => {
-    need(req, 'edit');
+    const user = me(req);
+    if (!can(user, 'edit') && !can(user, 'handlePart')) throw forbidden(); // 库管代为登记取件时要选领件人
     const { date } = s.parse(z.object({ date: s.day.optional() }), req.query);
     return { rows: await many(pool, `
       select u.id, u.name, u.roles, u.region,
