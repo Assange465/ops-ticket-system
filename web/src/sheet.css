@@ -29,8 +29,6 @@ main:has(.sheet) { padding: 0; gap: 0; }
 .sheet { flex: 1 0 auto; display: flex; flex-direction: column; } .sheet > * { flex-shrink: 0; }
 .sheet a { text-decoration: none; } .sheet a:hover { text-decoration: underline; text-underline-offset: 3px; }
 .sheet .tag:not(dialog *) { padding: 0; background: none; color: inherit; font-size: inherit; } .sheet .tag + .tag:not(dialog *) { margin-left: 10px; }
-.sheet .note:not(dialog *) { padding: 8px 12px; border-radius: 0; background: var(--sunken); color: var(--ink); border-left: 4px solid var(--line-strong); }
-.sheet .note.warn:not(dialog *) { border-left-color: var(--warn-bar); } .sheet .note.bad:not(dialog *) { border-left-color: var(--bad-bar); color: var(--bad); }
 
 /* 第一行：分类和数量、筛选、建单 */
 .bar { display: flex; align-items: center; gap: 0 20px; min-height: 48px; padding: 0 16px; border-bottom: 1px solid var(--line); }
@@ -44,16 +42,16 @@ main:has(.sheet) { padding: 0; gap: 0; }
 .filter-strip { display: grid; gap: 8px; padding: 8px 16px; border-bottom: 1px solid var(--line); }
 .filter-line { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; } .filter-line > input[type=search] { flex: 1 1 160px; max-width: 340px; }
 .filter-line > .field { display: flex; align-items: center; gap: 6px; } .filter-line > .field > label { font-weight: 400; color: var(--dim); white-space: nowrap; } .filter-line > .field > :is(select, .many-btn) { width: 92px; }
-.filter-line > .row { gap: 4px 14px; } .filter-line > details > summary { color: var(--brand); } .filter-line > details[open] { flex-basis: 100%; } .filter-line .many-list { left: auto; right: 0; }
+.filter-line > .row { gap: 4px 14px; } .filter-line > details > summary { color: var(--brand); } .filter-line > details > summary::before { content: none; } .filter-line > details > summary::after { content: " ▾"; } .filter-line > details[open] > summary::after { content: " ▴"; } .filter-line > details[open] { flex-basis: 100%; } .filter-line .many-list { left: auto; right: 0; }
 
-/* 表格：只有横线。急的行左边有竖条，文字里也写明，不只靠颜色 */
+/* 表格：只有横线。文字优先在标点后面换行，不拆开词语。急的行左边有竖条，文字里也写明，不只靠颜色 */
 .sheet-table { table-layout: fixed; line-height: 1.4; }
 .sheet-table th, .sheet-table td { padding: 5px 8px; border: 0; vertical-align: middle; overflow-wrap: anywhere; } .sheet-table tr > :first-child { padding-left: 16px; } .sheet-table tr > :last-child { padding-right: 16px; }
 .sheet-table thead th { z-index: 1; height: 32px; font-weight: 400; background: var(--surface); box-shadow: inset 0 -1px var(--line); }
 .sheet-table tbody tr { height: 48px; } .sheet-table tbody tr.sub { height: 36px; } .sheet-table tbody { border-bottom: 1px solid var(--line); } .tickets tbody tr { border-bottom: 1px solid var(--line); }
 .sheet-table tbody tr:hover { background: none; } .todo-sheet tbody:hover, .tickets tbody tr:not(.group):hover { background: var(--sunken); }
 .sheet-table td > small, .sheet-table .c-step small { display: block; } .sheet-table b { font-weight: 600; } .sheet-table .group small { font-weight: 400; }
-.sheet-table .c-due > small { white-space: nowrap; font-variant-numeric: normal; } .sheet-table .c-title a { color: var(--ink); } .sheet-table :is(.c-left, .c-prio) { white-space: nowrap; }
+.sheet-table .c-due > small { white-space: nowrap; font-variant-numeric: normal; } .sheet-table :is(.c-title, .c-step, .c-who) { word-break: keep-all; } .sheet-table .c-title a { color: var(--ink); } .sheet-table :is(.c-left, .c-prio) { white-space: nowrap; }
 .todo-sheet tbody.late > tr > :first-child, .tickets tr.late > :first-child { box-shadow: inset 4px 0 var(--bad-bar); } .todo-sheet tbody.soon > tr > :first-child, .tickets tr.soon > :first-child { box-shadow: inset 4px 0 var(--warn-bar); }
 /* 行上的 late、soon 只管竖条，文字的颜色由单元格自己定 */
 .sheet-table :is(tbody, tr):is(.late, .soon), .job-card:is(.late, .soon), .next:is(.late, .soon), .todo-list > li:is(.late, .soon) { color: inherit; font-weight: inherit; }
@@ -61,6 +59,9 @@ main:has(.sheet) { padding: 0; gap: 0; }
 .tickets .group { background: var(--sunken); } .tickets .group th { position: static; height: 34px; background: none; color: var(--ink); font-size: var(--m); font-weight: 400; } .tickets .group > :last-child > * { margin-right: 14px; } .sheet-table tbody tr.group { height: 34px; }
 .tickets .picked { background: var(--sunken); } .pick-cell { display: grid; place-items: center start; } input.pick { width: 16px; height: 16px; margin: 0; cursor: pointer; }
 .c-pick { width: 40px; } .c-due { width: 128px; } .c-left { width: 126px; } .c-no { width: 128px; } .c-prio { width: 54px; } .c-title { width: 15%; } .c-site { width: 126px; } .c-who { width: 72px; } .c-acts { width: 150px; } .c-status { width: 98px; } .c-visit { width: 140px; } .c-tam { width: 82px; } .tickets .c-title { width: auto; }
+/* 宽的窗口：多出来的宽度分给各列，不全堆在一列里 */
+@media (min-width: 1600px) { .c-due, .c-left { width: 140px; } .c-no { width: 160px; } .c-prio { width: 64px; } .c-title { width: 16%; } .c-site { width: 170px; } .c-who { width: 110px; } .c-acts { width: 180px; } .tickets :is(.c-title, .c-site) { width: auto; } .c-status { width: 140px; } .c-visit { width: 190px; } .c-tam { width: 110px; } }
+@media (min-width: 1400px) { .cols.flow { grid-template-columns: minmax(0, 2fr) minmax(340px, 1fr); } }
 .sheet > .pager { padding: 8px 16px; } .sheet > .bulk { margin-top: auto; }
 .todo-fresh { position: sticky; top: 4px; height: 0; z-index: 3; display: grid; justify-items: center; }
 
@@ -73,7 +74,7 @@ main:has(.sheet) { padding: 0; gap: 0; }
   .sheet .stack > .btn:not(dialog *) { justify-self: start; }
   .todo-fresh .btn.plain:not(dialog *) { min-height: 32px; padding: 4px 14px; border: 1px solid var(--line-strong); background: var(--surface); }
 }
-.sheet .btn.danger:not(dialog *) { color: var(--ink); border-color: var(--line-strong); }
+.sheet .btn.danger:not(dialog *, .menu *) { color: var(--ink); border-color: var(--line-strong); }
 
 /* 手工待办。左边两列和上面的表格对齐 */
 .manual > .head { min-height: 40px; padding-block: 4px; border-bottom: 1px solid var(--line); background: var(--sunken); align-items: center; } .manual h2, .flow h2 { font-size: var(--m); }
@@ -90,7 +91,7 @@ main:has(.sheet) { padding: 0; gap: 0; }
 .flow { gap: 0; padding: 0 16px; } .flow > .stack { gap: 0; align-self: stretch; align-content: start; }
 .flow .panel { border: 0; border-bottom: 1px solid var(--line); border-radius: 0; padding: 12px 0; } .flow .panel > header { margin-bottom: 6px; } .flow .lines > li { padding: 7px 0; } .flow .panel > .stack { gap: 10px; }
 .flow .visit { gap: 8px; padding: 10px 0; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; } .flow .progress > li { border-bottom-style: solid; }
-.sheet .checks .ok, .sheet .checks .bad { color: inherit; } .sheet .checks .bad { font-weight: 600; }
+.sheet .checks .ok, .sheet .checks .bad { color: inherit; } .sheet .checks .bad { font-weight: 400; }
 @media (min-width: 1001px) { .flow > .stack:first-child { padding-right: 20px; } .flow > .stack + .stack { padding-left: 20px; border-left: 1px solid var(--line); } }
 
 /* 我的上门：每件两三行文字，展开后当前的按钮一直在屏幕下边 */

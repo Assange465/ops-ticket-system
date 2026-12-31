@@ -11,11 +11,11 @@ export const today = () => dayOf(new Date());
 export const addDays = (day: string, n: number) => new Date(Date.parse(day + 'T00:00:00Z') + n * 86400_000).toISOString().slice(0, 10);
 export const weekday = (day: string) => '周' + '日一二三四五六'[new Date(day + 'T00:00:00Z').getUTCDay()];
 
-/** 12-31 14:05；不是今年时带年份 */
+/** 12-31 14:05。离现在半年以上才带年份，跨年前后的日期不用写成两行 */
 export function fmt(v: string | Date | null | undefined, zone?: string): string {
   if (!v) return '';
   const p = partsOf(new Date(v), zone);
-  const y = p.year === partsOf(new Date(), zone).year ? '' : p.year + '-';
+  const y = Math.abs(new Date(v).getTime() - Date.now()) < 183 * 86400_000 ? '' : p.year + '-';
   return `${y}${p.month}-${p.day} ${p.hour}:${p.minute}`;
 }
 /** 机房当地的时间，例如“当地 12-31 09:00”。和系统时间一样时返回空，不用重复显示。 */

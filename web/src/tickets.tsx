@@ -54,7 +54,7 @@ export function TicketRows({ rows, status = true, from = '工单列表', pick, t
             <td className="c-pick"><label className="pick-cell"><input type="checkbox" className="pick" aria-label={`勾选 ${t.number}`} checked={pick.has(t.id)} onChange={(e) => pick.set([t.id], e.target.checked)} /></label></td>
             <TicketCells t={t} link={link(t.id)} due={fmt(t.slaDueAt)} left={<Sla state={t.slaState} due={t.slaDueAt} />}
               more={<>{t.stuck && <b title={t.stuckReason}>{t.stuck === 'stuck' ? '卡单' : '转单'}</b>}<span className="wide">{t.stuck && '，'}{t.projectName}{t.deviceSn && `，${t.deviceSn}`}</span></>} />
-            {status && <td className="c-status"><Status value={t.status} /><small>{since(t.statusSince)}</small></td>}
+            {status && <td className="c-status"><Status value={t.status} /><small>已 {since(t.statusSince)}</small></td>}
             <td className="c-visit"><Engineer name={t.engineerName} open={open} /><small className="num">{t.scheduledAt ? `${fmt(t.scheduledAt)}${t.visitSeq > 1 ? `，第 ${t.visitSeq} 次` : ''}` : t.partsWaiting ? `等 ${t.partsWaiting} 项备件` : open ? '未预约' : ''}</small></td>
             <td className="c-tam">{t.tamName ?? '未指定'}</td>
           </tr>);

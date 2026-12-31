@@ -75,7 +75,7 @@ export function Tickets() {
         {s.can.create && <Link className="btn primary" to="/tickets/new">建单</Link>}
       </div>
       <div className="filter-strip">
-        <Filters q={q} put={put} order={order} phone={phone} search={<input type="search" aria-label="搜索" placeholder="搜索单号、SN、标题、机房、工程师、备件" value={text} onChange={(e) => setText(e.target.value)} />} />
+        <Filters q={q} put={put} order={order} phone={phone} search={<input type="search" aria-label="搜索" placeholder="搜索单号、SN、机房、备件" title="单号、SR、SN、标题、机房、工程师、备件、处理记录都能搜" value={text} onChange={(e) => setText(e.target.value)} />} />
         {(chips.length > 0 || changed) && <div className="row chips">
           {chips.map((c) => <button key={c.key + c.value} type="button" className="chip" aria-label={`去掉 ${c.label}`} onClick={() => { if (c.key === 'q') setText(''); put(without(q, c)); }}>{c.label}<span aria-hidden> ✕</span></button>)}
           {chips.length > 0 && <Button kind="quiet" onClick={() => { setText(''); go({}, 'all'); }}>清空条件</Button>}
