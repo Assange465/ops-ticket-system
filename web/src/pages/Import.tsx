@@ -1,7 +1,8 @@
 import { useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { api, ApiError, useApi } from '../api.ts';
-import { fmt } from '../format.ts';
+import { FIELD } from '../dialogs.tsx';
+import { fmt, PART, STATUS } from '../format.ts';
 import { useSession } from '../session.tsx';
 import { Button, Check, ErrorNote, Input, Select, toast } from '../ui.tsx';
 import { BatchesTab } from './import/BatchesTab.tsx';
@@ -42,12 +43,22 @@ interface ImportResult {
   previousBatches: PreviousBatch[];
 }
 
+const WORD: Record<string, string> = { ...STATUS, ...PART, fixed: '已修好', revisit: '需要再次上门', planned: '已安排', in_progress: '现场处理中', finished: '已离场', approved: '通过' };
 const fmtVal = (v: unknown): string => {
   if (v === null || v === undefined || v === '') return '空';
   if (typeof v === 'boolean') return v ? '是' : '否';
   if (Array.isArray(v)) return v.join('、') || '空';
   if (typeof v === 'string' && /^\d{4}-\d\d-\d\dT/.test(v)) return fmt(v);
-  return String(v);
+  return WORD[String(v)] ?? String(v);
+};
+
+/** 清单很长时浏览器会卡住，只显示前面一部分 */
+export const MAX_SHOWN = 200;
+export const More = ({ total }: { total: number }) => total > MAX_SHOWN ? <p className="dim">只显示前 {MAX_SHOWN} 条，共 {total} 条。</p> : null;
+
+const fieldName = (f: string) => {
+  const i = f.lastIndexOf('.');
+  return i < 0 ? FIELD[f] ?? f : `${f.slice(0, i)} ${FIELD[f.slice(i + 1)] ?? f.slice(i + 1)}`;
 };
 
 async function copyText(text: string): Promise<boolean> {
@@ -84,6 +95,7 @@ export function ImportPage() {
   const [templateName, setTemplateName] = useState('');
   const [preview, setPreview] = useState<ImportResult | null>(null);
   const [committed, setCommitted] = useState<ImportResult | null>(null);
+  const [stale, setStale] = useState(false); // 设置改过但还没重新预览，这时不能写入
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError | Error | null>(null);
   const [agreeSkip, setAgreeSkip] = useState(false);
@@ -118,7 +130,9 @@ export function ImportPage() {
     picked: File,
     opts: { sheet?: string; mapping?: Record<string, string | null>; update?: boolean } = {},
   ) => {
+    if (picked !== file) setPreview(null);
     setFile(picked);
+    setStale(true);
     setCommitted(null);
     setAgreeSkip(false);
     setError(null);
@@ -126,6 +140,7 @@ export function ImportPage() {
     try {
       const res = await api<ImportResult>('POST', '/import?mode=preview', buildForm(picked, opts));
       setPreview(res);
+      setStale(false);
       setSheet(res.sheet ?? '');
     } catch (e) {
       setError(e as Error);
@@ -135,7 +150,7 @@ export function ImportPage() {
   };
 
   const runCommit = async () => {
-    if (!file || !preview || busy) return;
+    if (!file || !preview || busy || stale) return;
     if (preview.errors.length > 0 && !agreeSkip) return;
     const totalWrite = preview.tickets + preview.updated.length;
     if (totalWrite === 0) return;
@@ -246,6 +261,7 @@ export function ImportPage() {
 
   const setColumnField = (header: string, value: string) => {
     setMapping((prev) => ({ ...prev, [header]: value || null }));
+    setStale(true);
   };
 
   const currentMapping = { ...mapping };
@@ -318,7 +334,7 @@ export function ImportPage() {
                 setUpdateMode(checked);
                 if (file) void runPreview(file, { sheet: sheet || undefined, mapping, update: checked });
               }}
-              label="并行期间更新已有导入工单（只更新未在新系统修改过的导入工单，不删除数据，空单元格不清值）"
+              label="同时更新以前导入的工单。在这里改过的不会被覆盖，空单元格不清除已有内容"
             />
           )}
           {busy && !committed && <div className="dim" role="status">{preview ? '正在处理，请稍候…' : '正在解析并预览…'}</div>}
@@ -327,7 +343,7 @@ export function ImportPage() {
       )}
 
       {tab === 'compare' && (
-        <CompareTab file={file} options={{ sheet: sheet || undefined, mapping: currentMapping }} />
+        <CompareTab key={`${file?.name}-${file?.lastModified}-${sheet}`} file={file} options={{ sheet: sheet || undefined, mapping: currentMapping }} />
       )}
 
       {tab === 'batches' && <BatchesTab />}
@@ -375,7 +391,7 @@ export function ImportPage() {
             </div>
           )}
 
-          <details open={!preview.hasSr || preview.unknownColumns.length > 0 || preview.missingMappedColumns.length > 0}>
+          <details open={!preview.hasSr || preview.missingMappedColumns.length > 0}>
             <summary><b>列对应设置与模板</b>（共 {preview.columns.length} 列）</summary>
             <div className="stack" style={{ marginTop: 12 }}>
               <div className="grid">
@@ -398,12 +414,12 @@ export function ImportPage() {
                 <table className="cards">
                   <thead><tr><th>表头</th><th>对应字段</th><th>前 3 个非空值</th></tr></thead>
                   <tbody>
-                    {preview.columns.map((col) => {
+                    {preview.columns.map((col, i) => {
                       const val = Object.prototype.hasOwnProperty.call(mapping, col.header)
                         ? (mapping[col.header] ?? '')
                         : (col.field ?? '');
                       return (
-                        <tr key={col.header}>
+                        <tr key={`${i}-${col.header}`}>
                           <td><b>{col.header}</b></td>
                           <td data-l="对应字段">
                             <select
@@ -479,14 +495,14 @@ export function ImportPage() {
                 <table className="cards">
                   <thead><tr><th>SR</th><th>系统单号</th><th>变更明细</th></tr></thead>
                   <tbody>
-                    {preview.updated.map((u) => (
+                    {preview.updated.slice(0, MAX_SHOWN).map((u) => (
                       <tr key={u.id}>
                         <td className="mono">{u.sr}</td>
                         <td data-l="系统单号"><Link to={`/tickets/${u.id}`}>{u.number}</Link></td>
                         <td data-l="变更明细">
                           <ul>
                             {u.changes.map((c, i) => (
-                              <li key={i}>{c.field}：{fmtVal(c.from)} → {fmtVal(c.to)}</li>
+                              <li key={i}>{fieldName(c.field)}：{c.from !== null && `${fmtVal(c.from)}，改为 `}{fmtVal(c.to)}</li>
                             ))}
                           </ul>
                         </td>
@@ -495,6 +511,7 @@ export function ImportPage() {
                   </tbody>
                 </table>
               </div>
+              <More total={preview.updated.length} />
             </div>
           )}
 
@@ -505,7 +522,7 @@ export function ImportPage() {
                 <table className="cards">
                   <thead><tr><th>SR</th><th>系统单号</th><th>原因</th></tr></thead>
                   <tbody>
-                    {preview.modified.map((m) => (
+                    {preview.modified.slice(0, MAX_SHOWN).map((m) => (
                       <tr key={m.id}>
                         <td className="mono">{m.sr}</td>
                         <td data-l="系统单号"><Link to={`/tickets/${m.id}`}>{m.number}</Link></td>
@@ -515,6 +532,7 @@ export function ImportPage() {
                   </tbody>
                 </table>
               </div>
+              <More total={preview.modified.length} />
             </div>
           )}
 
@@ -525,7 +543,7 @@ export function ImportPage() {
                 <table>
                   <thead><tr><th>SR</th><th>系统单号</th></tr></thead>
                   <tbody>
-                    {preview.skipped.map((sk) => (
+                    {preview.skipped.slice(0, MAX_SHOWN).map((sk) => (
                       <tr key={sk.sr}>
                         <td className="mono">{sk.sr}</td>
                         <td><Link to={`/tickets/${sk.id}`}>{sk.number}</Link></td>
@@ -534,6 +552,7 @@ export function ImportPage() {
                   </tbody>
                 </table>
               </div>
+              <More total={preview.skipped.length} />
             </div>
           )}
 
@@ -544,7 +563,7 @@ export function ImportPage() {
                 <table className="cards">
                   <thead><tr><th>行号</th><th>列名</th><th>说明</th></tr></thead>
                   <tbody>
-                    {preview.warnings.map((w, i) => (
+                    {preview.warnings.slice(0, MAX_SHOWN).map((w, i) => (
                       <tr key={i}>
                         <td className="num">{w.row}</td>
                         <td data-l="列名">{w.column}</td>
@@ -554,6 +573,7 @@ export function ImportPage() {
                   </tbody>
                 </table>
               </div>
+              <More total={preview.warnings.length} />
             </div>
           )}
 
@@ -566,7 +586,7 @@ export function ImportPage() {
                 <table className="cards">
                   <thead><tr><th>行号</th><th>列名</th><th>原值</th><th>错误说明</th></tr></thead>
                   <tbody>
-                    {preview.errors.map((e, i) => (
+                    {preview.errors.slice(0, MAX_SHOWN).map((e, i) => (
                       <tr key={i}>
                         <td className="num">{e.row}</td>
                         <td data-l="列名">{e.column}</td>
@@ -577,6 +597,7 @@ export function ImportPage() {
                   </tbody>
                 </table>
               </div>
+              <More total={preview.errors.length} />
               <Check
                 checked={agreeSkip}
                 disabled={busy}
@@ -586,11 +607,12 @@ export function ImportPage() {
             </div>
           )}
 
+          {stale && !busy && <div className="note warn" role="status"><span>列对应或选项改过了，请先点“按当前对应重新预览”，再写入。</span></div>}
           <div className="actions">
             <Button
               kind="primary"
               busy={busy}
-              disabled={busy || !preview.hasSr || totalWrite === 0 || (preview.errors.length > 0 && !agreeSkip)}
+              disabled={busy || stale || !preview.hasSr || totalWrite === 0 || (preview.errors.length > 0 && !agreeSkip)}
               onClick={() => void runCommit()}
             >
               {busy ? '导入中…' : `确认写入（新建 ${preview.tickets}，更新 ${preview.updated.length}）`}

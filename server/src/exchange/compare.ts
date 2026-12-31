@@ -146,7 +146,6 @@ export async function compareImport(
 
   const allKeys = [...groups.keys()];
   const now = new Date();
-  const riskHours = config.slaRiskHours;
 
   interface SysTicket {
     id: number;
@@ -207,9 +206,13 @@ export async function compareImport(
     const latestLeftAt = latest(sorted.map((r) => r.leftAt));
     const fileStatus = canonicalFileStatus(last.repairStatus);
     const closedAt = fileStatus === 'closed' ? (rawClosedAt ?? latestLeftAt) : rawClosedAt;
+    const ended = fileStatus === 'closed' || fileStatus === 'cancelled';
     const projectName = firstNonEmpty(sorted.map((r) => r.project));
     const siteName = firstNonEmpty(sorted.map((r) => r.site));
-    const visitCount = (sorted.length > 1 || sorted.some(hasVisitData)) ? sorted.length : 0;
+    const visitCount = (sorted.length > 1 || sorted.some(hasVisitData))
+      // 工单已结束但没去成的预约不算上门，和导入时一致
+      ? sorted.filter((r) => !ended || r.leftAt || r.arrivedAt || (fileStatus === 'closed' && (r.engineer || r.findings || r.actionTaken))).length
+      : 0;
     const slaExempt = sorted.some((r) => r.slaExempt);
 
     if (reportedAt) {
@@ -226,9 +229,8 @@ export async function compareImport(
         else fileSla.missed++;
       } else if (now.getTime() > slaDueAt.getTime()) {
         fileSla.overdue++;
-      } else if (slaDueAt.getTime() - now.getTime() > riskHours * 3600_000) {
-        // on_track 不计入达成率分母
       }
+      // 还没到期的不计入达成率
     }
 
     const sys = sysBySr.get(key);
@@ -264,8 +266,10 @@ export async function compareImport(
     if (toMinute(slaDueAt) !== toMinute(sys.slaDueAt)) {
       pushDiff('slaDueAt', fmtMin(slaDueAt, tz), fmtMin(sys.slaDueAt, tz));
     }
-    if (toMinute(closedAt) !== toMinute(sys.closedAt)) {
-      pushDiff('closedAt', fmtMin(closedAt, tz), fmtMin(sys.closedAt, tz));
+    // 没有结单的工单里填了结单时间，导入时不采用，也不算差异
+    const fileClosedAt = fileStatus === 'closed' ? closedAt : null;
+    if (toMinute(fileClosedAt) !== toMinute(sys.closedAt)) {
+      pushDiff('closedAt', fmtMin(fileClosedAt, tz), fmtMin(sys.closedAt, tz));
     }
     const sysStatus = canonicalSystemStatus(sys);
     if (fileStatus !== sysStatus) {
@@ -331,7 +335,7 @@ export function formatCompareCsv(result: CompareResult): string {
     lines.push(formatCsvRow(['只在文件里有', sr, '', '', '', '']));
   }
   for (const item of result.onlyInSystem) {
-    lines.push(formatCsvRow(['只在系统里有', item.sr, item.number, '报修时间', '', item.reportedAt]));
+    lines.push(formatCsvRow(['只在系统里有', item.sr, item.number, '报修时间', '', fmtMin(item.reportedAt, config.timezone)]));
   }
   for (const d of result.diffs) {
     lines.push(formatCsvRow(['字段不一致', d.sr, d.number, d.fieldLabel, d.fileValue, d.systemValue]));

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { config } from '../config.ts';
-import { insert, many, one, toSnake, tx, pool, update, type Db, type Row } from '../db.ts';
+import { insert, many, one, toSnake, tx, pool, type Db, type Row } from '../db.ts';
 import { badRequest, conflict } from '../errors.ts';
 import type { User } from '../permissions.ts';
 import { OVERTIME } from '../schemas.ts';
@@ -255,6 +255,26 @@ interface UpdatePlan {
   nextStatus: string;
 }
 
+/** 维修状态的先后。系统里的状态比文件里的更靠后时不倒退，交给人处理 */
+const DONE = ['维修完成', '确认结单'];
+
+/** 先按序列号、再按 PN 找到同一件备件，剩下的按次序对应。否则前面插入一件时会把两件备件的信息混在一起 */
+function pairParts(existing: ExistingPart[], incoming: PlannedPart[]): [ExistingPart | undefined, PlannedPart | undefined][] {
+  const left = new Set(existing);
+  const pair = new Map<PlannedPart, ExistingPart>();
+  const same: ((e: ExistingPart, p: PlannedPart) => boolean)[] = [
+    (e, p) => (!!p.sn && e.sn === p.sn) || (!!p.badSn && e.badSn === p.badSn),
+    (e, p) => !!p.pn && e.pn === p.pn,
+    () => true,
+  ];
+  for (const match of same) for (const p of incoming) {
+    if (pair.has(p)) continue;
+    const e = [...left].find((x) => match(x, p));
+    if (e) { pair.set(p, e); left.delete(e); }
+  }
+  return [...incoming.map((p): [ExistingPart | undefined, PlannedPart] => [pair.get(p), p]), ...[...left].map((e): [ExistingPart, undefined] => [e, undefined])];
+}
+
 function computeUpdatePlan(
   existing: ExistingTicket,
   exVisits: ExistingVisit[],
@@ -269,6 +289,11 @@ function computeUpdatePlan(
   if (item.visits.length < exVisits.length) {
     return { kind: 'modified', reason: `文件中的上门次数（${item.visits.length}）少于系统现有记录（${exVisits.length}）` };
   }
+
+  const inSystem = existing.cancelledAt ? '工单取消' : existing.closedAt ? '确认结单' : existing.closeRequestedAt ? '维修完成' : '';
+  const goesBack = inSystem === '工单取消' ? item.statusText !== inSystem
+    : item.statusText !== '' && item.statusText !== '工单取消' && DONE.indexOf(item.statusText) < DONE.indexOf(inSystem);
+  if (goesBack) return { kind: 'modified', reason: `系统里已是「${inSystem}」，文件里是「${item.statusText || '空'}」` };
 
   const ticketPatch: Row = {};
   const setIfNonEmpty = (key: string, val: unknown) => {
@@ -354,7 +379,7 @@ function computeUpdatePlan(
     vSet('actionTaken', pv.actionTaken);
     vSet('nextPlan', pv.nextPlan);
     vSet('result', pv.result);
-    if (pv.status === 'finished' || pv.status === 'cancelled' || (pv.status === 'in_progress' && ev.status === 'planned')) {
+    if (pv.status === 'finished' || (pv.status === 'cancelled' && ev.status === 'planned') || (pv.status === 'in_progress' && ev.status === 'planned')) {
       vPatch.status = pv.status;
     }
     if (pv.reviewStatus === 'approved' && ev.reviewStatus === null) {
@@ -383,15 +408,14 @@ function computeUpdatePlan(
   const partInserts: PlannedPart[] = [];
   const mergedPartFacts: PartFacts[] = [];
 
-  for (let i = 0; i < Math.max(exParts.length, item.parts.length); i++) {
-    const ep = exParts[i];
-    const pp = item.parts[i];
-    if (ep && !pp) {
+  for (const [ep, pp] of pairParts(exParts, item.parts)) {
+    if (!pp) {
+      if (!ep) continue;
       // 不删除任何已有备件
       mergedPartFacts.push({ status: ep.status, deliverTo: ep.deliverTo, badStatus: ep.badStatus });
       continue;
     }
-    if (!ep && pp) {
+    if (!ep) {
       partInserts.push(pp);
       changes.push({ field: '备件', from: null, to: `备件「${pp.name}」${pp.pn ? `（${pp.pn}）` : ''}` });
       mergedPartFacts.push({ status: pp.status, deliverTo: pp.deliverTo, badStatus: null });
@@ -507,14 +531,15 @@ export async function runImport(
                   device_sn, rack, reported_at, sla_due_at, overtime_category, overtime_reason,
                   sla_exempt, exempt_reason, completed_at, close_requested_at, closed_at,
                   cancelled_at, cancel_reason, status, imported, version, imported_version
-           from tickets where cancelled_at is null`,
+           from tickets order by cancelled_at is null, id`,
         )
-      : many<ExistingTicket>(pool, 'select id, number, sr from tickets where cancelled_at is null'),
+      : many<ExistingTicket>(pool, 'select id, number, sr, imported, cancelled_at from tickets order by cancelled_at is null, id'),
     many<ExistingProject>(pool, 'select id, code, name from projects'),
     many<ExistingSite>(pool, 'select id, code, name, onsite_confirm_required from sites'),
     many<ExistingUser>(pool, 'select id, name from users'),
   ]);
 
+  // 同一 SR 可以有已取消的旧工单，排在后面的覆盖前面的，所以优先对应没取消的那张
   const srMap = new Map(existingTickets.map((t) => [normalizeSr(t.sr).toUpperCase(), t]));
   const projectByName = new Map(existingProjects.map((p) => [p.name.trim().toLowerCase(), p]));
   const siteByName = new Map(existingSites.map((s) => [s.name.trim().toLowerCase(), s]));
@@ -530,6 +555,19 @@ export async function runImport(
     const arr = usersByName.get(name.trim().toLowerCase());
     return arr && arr.length === 1 ? arr[0] : null;
   };
+
+  // 预览和结果里显示名称。历史记录里仍存编号，和其他修改一致
+  const nameOf: Record<string, Map<number, string>> = {
+    projectId: new Map(existingProjects.map((p) => [p.id, p.name])),
+    siteId: new Map(existingSites.map((s) => [s.id, s.name])),
+    engineerId: new Map(existingUsers.map((u) => [u.id, u.name])),
+  };
+  const readable = (changes: ChangeItem[], created: Row = {}): ChangeItem[] => changes.map((c) => {
+    const names = nameOf[c.field.split('.').at(-1)!];
+    if (!names) return c;
+    const show = (id: unknown) => (id === null ? null : names.get(id as number) ?? created[c.field] ?? id);
+    return { ...c, from: show(c.from), to: show(c.to) };
+  });
 
   const errors: ImportError[] = [];
   const warnings: ImportWarning[] = [];
@@ -592,7 +630,10 @@ export async function runImport(
   let totalVisits = 0;
 
   for (const [key, group] of groups.entries()) {
-    const existing = srMap.get(key);
+    const found = srMap.get(key);
+    const fileCancelled = group.rows.some((r) => r.repairStatus.trim() === '工单取消');
+    // 系统里只有已取消的工单、文件里却是有效工单：照旧新建。导入来的在更新时交给人处理，避免多出一张
+    const existing = found?.cancelledAt && !fileCancelled && !(updateMode && found.imported) ? undefined : found;
     if (existing && !updateMode) {
       skipped.push({ sr: group.sr, number: existing.number, id: existing.id });
       continue;
@@ -656,22 +697,26 @@ export async function runImport(
     if (statusText === '确认结单') {
       if (rawClosedAt) {
         closedAt = rawClosedAt;
+      } else if (existing?.closedAt) {
+        closedAt = existing.closedAt;
       } else if (latestLeftAt) {
         closedAt = latestLeftAt;
         warnings.push({ row: last.row, column: '结单时间', message: '没有结单时间，用离场时间代替' });
-      } else if (!existing?.closedAt) {
+      } else {
         groupErrors.push({ row: last.row, column: '结单时间', value: '', message: '确认结单必须有结单时间或离场时间' });
       }
       if (closedAt) {
         closeRequestedAt = closedAt;
-        completedAt = latestLeftAt ?? closedAt;
+        completedAt = latestLeftAt ?? existing?.completedAt ?? closedAt;
       }
     } else if (statusText === '工单取消') {
-      cancelledAt = rawClosedAt ?? latestLeftAt ?? reportedAt ?? existing?.reportedAt ?? null;
+      cancelledAt = rawClosedAt ?? existing?.cancelledAt ?? latestLeftAt ?? reportedAt ?? existing?.reportedAt ?? null;
       cancelReason = '导入';
     } else if (statusText === '维修完成') {
-      closeRequestedAt = latestLeftAt ?? rawClosedAt ?? reportedAt ?? existing?.reportedAt ?? null;
-      completedAt = latestLeftAt ?? reportedAt ?? existing?.reportedAt ?? null;
+      closeRequestedAt = latestLeftAt ?? existing?.closeRequestedAt ?? rawClosedAt ?? reportedAt ?? null;
+      completedAt = latestLeftAt ?? existing?.completedAt ?? reportedAt ?? null;
+    } else if (rawClosedAt) {
+      warnings.push({ row: last.row, column: '结单时间', message: '有结单时间，但维修状态不是「确认结单」，按未结单导入' });
     }
 
     const effectiveReported = reportedAt ?? existing?.reportedAt ?? null;
@@ -684,9 +729,6 @@ export async function runImport(
       failed++;
       continue;
     }
-
-    if (needNewProject) newProjectSet.add(projectName);
-    if (needNewSite) newSiteSet.add(siteName);
 
     const shouldCreateVisits = sorted.length > 1 || sorted.some(hasVisitData);
     const visits: PlannedVisit[] = [];
@@ -814,12 +856,16 @@ export async function runImport(
       } else if (res.kind === 'unchanged') {
         unchanged.push({ sr: group.sr, number: existing.number, id: existing.id });
       } else {
-        updated.push({ sr: group.sr, number: existing.number, id: existing.id, changes: res.plan.changes });
+        updated.push({ sr: group.sr, number: existing.number, id: existing.id, changes: readable(res.plan.changes, { projectId: projectName, siteId: siteName }) });
+        if (needNewProject) newProjectSet.add(projectName);
+        if (needNewSite) newSiteSet.add(siteName);
         plannedUpdates.push({ existing, item, plan: res.plan });
       }
       continue;
     }
 
+    if (needNewProject) newProjectSet.add(projectName);
+    if (needNewSite) newSiteSet.add(siteName);
     planned.push(item);
     totalVisits += visits.length;
   }
@@ -897,9 +943,10 @@ export async function runImport(
         const usedProjectCodes = new Set(ctx.existingProjects.map((p) => p.code.toLowerCase()));
         const usedSiteCodes = new Set(ctx.existingSites.map((s) => s.code.toLowerCase()));
 
+        const [visitPatches, visitRows, partPatches, partRows, ticketPatches, audits]: Row[][] = [[], [], [], [], [], []];
         for (const entry of plannedUpdates) {
           const fresh = lockedMap.get(entry.existing.id);
-          if (!fresh || fresh.cancelledAt) {
+          if (!fresh || (fresh.cancelledAt && !entry.existing.cancelledAt)) {
             finalModified.push({ sr: entry.item.sr, number: entry.existing.number, id: entry.existing.id, reason: '工单已被取消或删除' });
             continue;
           }
@@ -933,17 +980,17 @@ export async function runImport(
 
           const { plan } = recomputed;
           for (const vu of plan.visitUpdates) {
-            await update(db, 'visits', vu.existing.id, vu.patch);
+            visitPatches.push({ id: vu.existing.id, ...vu.patch });
           }
           for (const vi of plan.visitInserts) {
-            await insert(db, 'visits', { ticketId: fresh.id, ...vi });
+            visitRows.push({ ticketId: fresh.id, ...vi });
           }
           for (const pu of plan.partUpdates) {
-            await update(db, 'parts', pu.existing.id, pu.patch);
+            partPatches.push({ id: pu.existing.id, ...pu.patch });
           }
           for (const pi of plan.partInserts) {
             const { statusExplicit: _, ...partData } = pi;
-            await insert(db, 'parts', { ticketId: fresh.id, ...partData, requestedBy: user.id });
+            partRows.push({ ticketId: fresh.id, ...partData, requestedBy: user.id });
           }
 
           const newVersion = fresh.version + 1;
@@ -959,20 +1006,21 @@ export async function runImport(
             finalPatch.status = plan.nextStatus;
             finalPatch.statusSince = now;
           }
-          if (plan.ticketPatch.slaDueAt && plan.ticketPatch.slaDueAt.getTime() < now.getTime()) {
-            finalPatch.slaAlerted = 'overdue';
+          // 截止时间变了才重设提醒：已经过去的不再补发，延后的重新计时
+          if (plan.changes.some((c) => c.field === 'slaDueAt')) {
+            finalPatch.slaAlerted = plan.ticketPatch.slaDueAt.getTime() < now.getTime() ? 'overdue' : null;
           }
-          await update(db, 'tickets', fresh.id, finalPatch);
-          await insert(db, 'audit_log', {
-            ticketId: fresh.id,
-            ticketVersion: newVersion,
-            userId: user.id,
-            action: '导入更新',
-            changes: JSON.stringify(plan.changes),
-          });
-          await db.query(`select pg_notify('ops', $1)`, [JSON.stringify({ type: 'ticket', id: fresh.id })]);
-          finalUpdated.push({ sr: entry.item.sr, number: fresh.number, id: fresh.id, changes: plan.changes });
+          ticketPatches.push({ id: fresh.id, ...finalPatch });
+          audits.push({ ticketId: fresh.id, ticketVersion: newVersion, userId: user.id, action: '导入更新', changes: plan.changes });
+          finalUpdated.push({ sr: entry.item.sr, number: fresh.number, id: fresh.id, changes: readable(plan.changes, { projectId: entry.item.projectName, siteId: entry.item.siteName }) });
         }
+        await updateMany(db, 'visits', visitPatches);
+        await insertMany(db, 'visits', visitRows);
+        await updateMany(db, 'parts', partPatches);
+        await insertMany(db, 'parts', partRows);
+        await updateMany(db, 'tickets', ticketPatches);
+        await insertMany(db, 'audit_log', audits);
+        await db.query(`select pg_notify('ops', json_build_object('type', 'ticket', 'id', id)::text) from unnest($1::int[]) as id`, [ticketPatches.map((t) => t.id)]);
       }
 
       // 2. 批量写入新工单
@@ -1045,6 +1093,24 @@ async function insertMany(db: Db, table: 'tickets' | 'visits' | 'parts' | 'audit
     out.push(...await many(db, `insert into ${table} (${cols}) select ${cols} from jsonb_populate_recordset(null::${table}, $1::jsonb) returning id${table === 'tickets' ? ', number' : ''}`, [JSON.stringify(data)]));
   }
   return out;
+}
+
+/** 批量更新。每行要改的列可能不同，按列的组合分组，一组一条语句 */
+async function updateMany(db: Db, table: 'tickets' | 'visits' | 'parts', rows: Row[]): Promise<void> {
+  const groups = new Map<string, Row[]>();
+  for (const { id, ...patch } of rows) {
+    const data = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined).map(([k, v]) => [toSnake(k), v]));
+    const key = Object.keys(data).sort().join();
+    const group = groups.get(key);
+    if (group) group.push({ id, ...data });
+    else groups.set(key, [{ id, ...data }]);
+  }
+  for (const group of groups.values()) {
+    const sets = Object.keys(group[0]).filter((k) => k !== 'id').map((k) => `"${k}" = r."${k}"`).join(', ');
+    for (let i = 0; i < group.length; i += 1000) {
+      await db.query(`update ${table} t set ${sets} from jsonb_populate_recordset(null::${table}, $1::jsonb) r where r.id = t.id`, [JSON.stringify(group.slice(i, i + 1000))]);
+    }
+  }
 }
 
 async function writeTickets(db: Db, user: User, planned: PlannedTicket[], ctx: WriteContext, batchId: number): Promise<void> {

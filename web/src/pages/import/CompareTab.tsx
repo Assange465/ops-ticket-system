@@ -3,6 +3,7 @@ import { Link } from 'react-router';
 import { ApiError } from '../../api.ts';
 import { fmt } from '../../format.ts';
 import { Button, ErrorNote, toast } from '../../ui.tsx';
+import { MAX_SHOWN, More } from '../Import.tsx';
 
 interface CompareDiffItem {
   sr: string;
@@ -179,8 +180,9 @@ export function CompareTab({
             <div className="stack">
               <h3>只在文件里有的 SR（{result.onlyInFile.length}）</h3>
               <div className="note warn">
-                <span className="mono pre">{result.onlyInFile.join('、')}</span>
+                <span className="mono pre">{result.onlyInFile.slice(0, MAX_SHOWN).join('、')}</span>
               </div>
+              <More total={result.onlyInFile.length} />
             </div>
           )}
 
@@ -191,7 +193,7 @@ export function CompareTab({
                 <table className="cards">
                   <thead><tr><th>SR</th><th>系统单号</th><th>报修时间</th></tr></thead>
                   <tbody>
-                    {result.onlyInSystem.map((item) => (
+                    {result.onlyInSystem.slice(0, MAX_SHOWN).map((item) => (
                       <tr key={item.id}>
                         <td className="mono">{item.sr}</td>
                         <td data-l="系统单号"><Link to={`/tickets/${item.id}`}>{item.number}</Link></td>
@@ -201,6 +203,7 @@ export function CompareTab({
                   </tbody>
                 </table>
               </div>
+              <More total={result.onlyInSystem.length} />
             </div>
           )}
 
@@ -211,7 +214,7 @@ export function CompareTab({
                 <table className="cards">
                   <thead><tr><th>SR</th><th>系统单号</th><th>字段</th><th>文件值</th><th>系统值</th></tr></thead>
                   <tbody>
-                    {result.diffs.map((d, i) => (
+                    {result.diffs.slice(0, MAX_SHOWN).map((d, i) => (
                       <tr key={`${d.sr}-${d.field}-${i}`}>
                         <td className="mono">{d.sr}</td>
                         <td data-l="系统单号"><Link to={`/tickets/${d.ticketId}`}>{d.number}</Link></td>
@@ -223,6 +226,7 @@ export function CompareTab({
                   </tbody>
                 </table>
               </div>
+              <More total={result.diffs.length} />
             </div>
           )}
         </div>

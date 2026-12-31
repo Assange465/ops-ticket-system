@@ -319,7 +319,9 @@ export async function parseImportFile(
       autoField = autoCandidate;
       autoUsed.add(autoCandidate);
     }
-    const field = hasMappingOverride(header) ? (mapping![header] ?? null) : autoField;
+    // 表头重复时，手工指定只作用于第一列
+    const repeated = resolvedCols.some((c) => c.header === header);
+    const field = hasMappingOverride(header) ? (repeated ? null : mapping![header]!) : autoField;
     resolvedCols.push({ idx: i, header, autoField, field });
   }
 

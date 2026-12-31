@@ -194,13 +194,14 @@ function History({ t }: { t: any }) {
   const names = new Map<number, string>();
   for (const v of t.visits) { if (v.engineerId) names.set(v.engineerId, v.engineerName); if (v.supportId) names.set(v.supportId, v.supportName); }
   for (const k of ['tam', 'l2', 'followUp']) if (t[`${k}Id`]) names.set(t[`${k}Id`], t[`${k}Name`]);
-  const WORD: Record<string, string> = { ...STATUS, ...PART, ...RESULT, pending: '待审核', approved: '通过', returned: '已退回', pending_return: '待归还', not_required: '不用归还', warehouse: '备件仓', site: '机房', planned: '已安排', finished: '已离场', stuck: '卡单', transferred: '转单', at_risk: '快超时', overdue: '已超时', manual: '手工指定', project: '项目规则', customer: '客户规则', none: '无', closed: '确认结单时间', resolved: '现场修好时间' };
+  const WORD: Record<string, string> = { ...STATUS, ...PART, ...RESULT, pending: '待审核', approved: '通过', returned: '已退回', pending_return: '待归还', not_required: '不用归还', warehouse: '备件仓', site: '机房', planned: '已安排', finished: '已离场', stuck: '卡单', transferred: '转单', at_risk: '快超时', overdue: '已超时', manual: '手工指定', project: '项目规则', customer: '客户规则', none: '无' };
   const LABEL: Record<string, string> = { ...FIELD, slaSource: 'SLA 来源', slaStop: '停表时间', slaRiskHours: '预警小时数' };
   const PEOPLE = ['engineerId', 'supportId', 'tamId', 'l2Id', 'followUpId', 'reviewedBy', 'pickedBy', 'closedBy', 'updatedBy'];
   const platforms = t.closures.map((c: any) => c.platform);
   const val = (key: string, v: any, on = ''): string => {
     if (platforms.includes(on) && key === 'status') return v === 'closed' ? '已关单' : '等客户关单';
     if (key === 'badStatus' && v === 'returned') return '已归还';
+    if (key === 'slaStop') return v === 'closed' ? '确认结单时间' : v === 'resolved' ? '现场修好时间' : '空';
     if (v === null || v === '') return '空';
     if (PEOPLE.includes(key)) return names.get(v) ?? '其他人';
     if (key.endsWith('Id')) return '已更换';

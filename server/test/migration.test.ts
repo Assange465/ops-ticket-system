@@ -498,6 +498,87 @@ test('性能：20000 行导入在 10 秒内完成，期间可以正常建单', a
   assert.equal((await pool.query('select count(*)::int n from tickets')).rows[0].n, 20_001);
 });
 
+const H = '厂商工单号,项目,机房,厂商,国家地区,报修时间,SLA截止时间,维修状态,预约上门时间,响应工程师,进场时间,离场时间,结单时间,备件SN,坏件SN';
+const sheet = (...rows: string[]) => Buffer.from([H, ...rows].join('\n'));
+const up = { options: { update: true } };
+
+test('已取消的工单重复导入不会重复建单', async () => {
+  await clearTickets();
+  const buf = sheet('C-1,迁移项目,迁移机房,示例厂商,新加坡,2026-05-01 09:00,,工单取消,,,,,,,', 'C-2,迁移项目,迁移机房,示例厂商,新加坡,2026-05-01 09:00,,工单取消,,,,,2026-05-02 10:00,,');
+  assert.equal((await postImport('admin', 'mode=commit', buf)).body.created, 2);
+  const again = (await postImport('admin', 'mode=commit', buf)).body;
+  assert.deepEqual([again.created, again.skipped.length], [0, 2]);
+  const upd = (await postImport('admin', 'mode=commit', buf, up)).body;
+  assert.deepEqual([upd.created, upd.unchanged.length], [0, 2]);
+  const cmp = (await postCompare('admin', '', buf)).body;
+  assert.deepEqual([cmp.diffs, cmp.onlyInFile, cmp.onlyInSystem], [[], [], []]);
+  // 在新系统或旧系统单方面取消的，交给人处理，不另建一张
+  const reopened = sheet('C-1,迁移项目,迁移机房,示例厂商,新加坡,2026-05-01 09:00,,维修中,,,,,,,');
+  const m = (await postImport('admin', 'mode=commit', reopened, up)).body;
+  assert.deepEqual([m.created, m.modified.length], [0, 1]);
+});
+
+test('已结单但有没去成的预约：再导入没有变化，核对零差异', async () => {
+  await clearTickets();
+  const buf = sheet(
+    'V-1,迁移项目,迁移机房,示例厂商,新加坡,2026-05-01 09:00,2026-05-02 18:00,确认结单,2026-05-01 10:00,甲,2026-05-01 10:00,2026-05-01 12:00,2026-05-01 13:00,,',
+    'V-1,迁移项目,迁移机房,示例厂商,新加坡,2026-05-01 09:00,2026-05-02 18:00,确认结单,2026-05-03 10:00,,,,2026-05-01 13:00,,',
+    'V-2,迁移项目,迁移机房,示例厂商,新加坡,2026-05-01 09:00,,维修中,,,,,2026-05-01 13:00,,',
+  );
+  const first = (await postImport('admin', 'mode=commit', buf)).body;
+  assert.ok(first.warnings.some((w: any) => w.message.includes('按未结单导入')));
+  assert.equal((await postImport('admin', 'mode=preview', buf, up)).body.unchanged.length, 2);
+  assert.deepEqual((await postCompare('admin', '', buf)).body.diffs, []);
+});
+
+test('更新时结单时间留空不会被离场时间顶替；旧系统退回未结单时交给人处理', async () => {
+  await clearTickets();
+  const row = (status: string, closed: string) => sheet(`K-1,迁移项目,迁移机房,示例厂商,新加坡,2026-05-01 09:00,2026-05-02 18:00,${status},,甲,2026-05-01 10:00,2026-05-01 12:00,${closed},,`);
+  await postImport('admin', 'mode=commit', row('确认结单', '2026-05-01 15:00'));
+  assert.equal((await postImport('admin', 'mode=commit', row('确认结单', ''), up)).body.unchanged.length, 1);
+  const back = (await postImport('admin', 'mode=commit', row('维修中', ''), up)).body;
+  assert.deepEqual([back.unchanged.length, back.modified.length], [0, 1]);
+});
+
+test('备件按序列号对应，不会把两件备件的信息混在一起', async () => {
+  await clearTickets();
+  const row = (at: string, sn: string, bad: string) => `P-1,迁移项目,迁移机房,示例厂商,新加坡,2026-05-01 09:00,,维修中,,甲,2026-05-0${at} 10:00,2026-05-0${at} 12:00,,${sn},${bad}`;
+  await postImport('admin', 'mode=commit', sheet(row('2', '', ''), row('3', 'SN-B', 'BAD-B')));
+  await postImport('admin', 'mode=commit', sheet(row('2', 'SN-A', ''), row('3', 'SN-B', 'BAD-B')), up);
+  const { rows } = await pool.query('select sn, bad_sn from parts order by sn');
+  assert.deepEqual(rows.map((r: any) => Object.values(r)), [['SN-A', null], ['SN-B', 'BAD-B']]);
+});
+
+test('SLA 截止时间延后时清除旧的超时提醒标记；预览里显示名称而不是编号', async () => {
+  await clearTickets();
+  const row = (due: string, project: string) => sheet(`S-1,${project},迁移机房,示例厂商,新加坡,2026-05-01 09:00,${due},维修中,,,,,,,`);
+  await postImport('admin', 'mode=commit', row('2026-05-02 18:00', '迁移项目'));
+  const next = row('2099-05-02 18:00', '迁移项目新');
+  const { updated } = (await postImport('admin', 'mode=preview', next, up)).body;
+  assert.deepEqual(updated[0].changes.find((c: any) => c.field === 'projectId'), { field: 'projectId', from: '迁移项目', to: '迁移项目新' });
+  await postImport('admin', 'mode=commit', next, up);
+  assert.equal((await pool.query('select sla_alerted from tickets')).rows[0].sla_alerted, null);
+});
+
+test('表头重复时只取第一列，模板仍然可用', async () => {
+  await clearTickets();
+  const buf = Buffer.from('厂商工单号,备注,备注,项目,机房,厂商,国家地区,报修时间\nD-1,客户甲,x,迁移项目,迁移机房,示例厂商,新加坡,2026-05-01 09:00');
+  const res = await postImport('admin', 'mode=preview', buf, { options: { mapping: { 厂商工单号: 'sr', 备注: 'description' } } });
+  assert.equal(res.status, 200);
+  assert.equal(res.body.tickets, 1);
+});
+
+test('性能：更新 20000 张已导入的工单', async () => {
+  await clearTickets();
+  const rows = (note: string) => sheet(...Array.from({ length: 20000 }, (_, i) => `U-${i},迁移项目,迁移机房,示例厂商,新加坡,2026-05-01 09:00,,维修中,,${note},2026-05-02 10:00,,,,`));
+  await postImport('admin', 'mode=commit', rows('甲'));
+  const t0 = Date.now();
+  const res = await postImport('admin', 'mode=commit', rows('乙'), up);
+  assert.equal(res.body.updated.length, 20000);
+  assert.ok(Date.now() - t0 < 10_000, `用时 ${Date.now() - t0} ms`);
+});
+
+// 会重建数据库，必须放在最后
 test('迁移 005 回填 imported_version：升级前导入并改过的工单算 modified', async () => {
   await pool.query('drop schema public cascade; create schema public');
   const m001 = await readFile(new URL('../migrations/001_init.sql', import.meta.url), 'utf8');
