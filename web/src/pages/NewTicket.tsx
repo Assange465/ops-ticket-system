@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { useAction, useApi } from '../api.ts';
 import { EmailPaste, type EmailDraft } from '../EmailPaste.tsx';
-import { Form, idOrNull, PersonSelect, splitTags, timeOr, useFields, usePeople } from '../form.tsx';
+import { ExtraFieldsInputs, findVendorConfig, Form, idOrNull, PersonSelect, splitTags, timeOr, useFields, usePeople } from '../form.tsx';
 import { fmt, STATUS, toInput } from '../format.ts';
 import { useSession } from '../session.tsx';
 import { Area, Button, Check, Empty, Input, Select } from '../ui.tsx';
@@ -18,6 +18,7 @@ export function NewTicket() {
   const blank = () => ({ sr: '', title: '', description: '', faultTypes: '', priority: 'P3', reportedAt: toInput(new Date()) });
   const { v, set, bind, check } = useFields(blank());
   const [parts, setParts] = useState<ReturnType<typeof blankPart>[]>([]);
+  const [extraValues, setExtraValues] = useState<Record<string, string>>({});
   const a = useAction();
   const [created, setCreated] = useState<{ id: number; number: string } | null>(null);
   const [sr, setSr] = useState('');
@@ -33,6 +34,9 @@ export function NewTicket() {
   if (!s.can.create) return <Empty>你没有建单权限</Empty>;
 
   const project = cat?.projects.find((p: any) => String(p.id) === String(v.projectId));
+  const vendorCfg = findVendorConfig(cat, project?.vendor);
+  const srLabel = vendorCfg.srLabel || 'SR';
+  const createFields = vendorCfg.extraFields.filter((f) => f.stage === 'create' && f.active !== false);
   const customer = project?.endCustomerId
     ? (cat?.endCustomers ?? []).find((c: any) => c.id === project.endCustomerId)
     : undefined;
@@ -60,10 +64,18 @@ export function NewTicket() {
       parts: parts.filter((p) => p.name.trim()).map(({ name, pn, qty, deliverTo }) => ({ name, pn, qty: Number(qty), deliverTo })),
     };
     for (const k of TEXT) body[k] = v[k] ?? '';
+    if (createFields.length > 0) {
+      const extra: Record<string, string> = {};
+      for (const f of createFields) {
+        const val = (extraValues[f.key] ?? '').trim();
+        if (val) extra[f.key] = val;
+      }
+      body.extra = extra;
+    }
     const r = await a.run('POST', '/tickets', body);
     if (!r) return;
     if (!next) return go(`/tickets/${r.id}`, { replace: true });
-    setCreated(r); setParts([]);
+    setCreated(r); setParts([]); setExtraValues({});
     // 连续建单时，项目和机房多半相同，保留下来
     set({ ...Object.fromEntries(TEXT.map((k) => [k, ''])), ...blank(), highRisk: false, projectId: v.projectId, siteId: v.siteId, tamId: v.tamId, l2Id: v.l2Id });
     document.getElementById('main')?.scrollTo(0, 0);
@@ -76,16 +88,26 @@ export function NewTicket() {
       <EmailPaste onFill={fill} />
       <Form submit="建单" busy={a.busy} error={a.error} onSubmit={() => save(false)} extra={<Button disabled={a.busy} onClick={(e) => { if (e.currentTarget.form?.reportValidity()) void save(true); }}>建单并继续下一张</Button>}>
         <section className="panel grid">
-          <Input label="厂商工单号（SR）" required maxLength={80} autoFocus {...bind('sr')} />
+          <Input label={`厂商工单号（${srLabel}）`} required maxLength={80} autoFocus {...bind('sr')} />
           <Input label="客户工单号" maxLength={80} {...bind('customerNo')} />
           <Input label="报修时间" type="datetime-local" required max={toInput(new Date(Date.now() + 300_000))} {...bind('reportedAt')} />
-          {dup && <div className="note warn wide" role="alert"><span>这个 SR 已经有工单 {dup.number}：{dup.title}（{STATUS[dup.status]}）。再次上门请在原工单里预约，不用重新建单。</span><Link className="btn" to={`/tickets/${dup.id}`}>打开原工单</Link></div>}
+          {dup && <div className="note warn wide" role="alert"><span>这个 {srLabel} 已经有工单 {dup.number}：{dup.title}（{STATUS[dup.status]}）。再次上门请在原工单里预约，不用重新建单。</span><Link className="btn" to={`/tickets/${dup.id}`}>打开原工单</Link></div>}
           <Select label="项目" required {...bind('projectId')}><option value="">请选择</option>{cat?.projects.filter((p: any) => p.active).map((p: any) => <option key={p.id} value={p.id}>{p.name}（{p.vendor}）</option>)}</Select>
           <Select label="机房" required {...bind('siteId')}><option value="">请选择</option>
             {near.length > 0 && <optgroup label={project.country}>{near.map((x: any) => <option key={x.id} value={x.id}>{x.name}</option>)}</optgroup>}
             {rest.length > 0 && <optgroup label={near.length ? '其他国家和地区' : '全部机房'}>{rest.map((x: any) => <option key={x.id} value={x.id}>{x.name}（{x.country}）</option>)}</optgroup>}</Select>
           <Select label="SLA" {...bind('slaPolicyId')} hint={v.slaPolicyId ? '手工指定，不受项目和优先级调整影响' : `当前将使用：${autoSlaLabel}`}><option value="">{autoSlaLabel}</option>{cat?.slaPolicies.map((p: any) => <option key={p.id} value={p.id}>{p.code}</option>)}</Select>
         </section>
+        {createFields.length > 0 && (
+          <section className="panel grid">
+            <div className="wide"><h2>{project?.vendor} 自定义字段</h2></div>
+            <ExtraFieldsInputs
+              defs={createFields}
+              values={extraValues}
+              onChange={(key, val) => setExtraValues((prev) => ({ ...prev, [key]: val }))}
+            />
+          </section>
+        )}
         <section className="panel grid">
           <Input label="标题" required maxLength={200} wide {...bind('title')} />
           <Area label="故障描述" rows={5} maxLength={10000} {...bind('description')} />

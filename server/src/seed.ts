@@ -1,10 +1,16 @@
 // 写入虚构的演示数据。人名、厂商、SR、SN 全部是编的。只能在没有工单的库上运行。
+import { randomUUID } from 'node:crypto';
+import { mkdir, writeFile } from 'node:fs/promises';
+import path from 'node:path';
 import * as act from './actions.ts';
 import { hashPassword } from './auth.ts';
+import { config } from './config.ts';
 import { insert, migrate, one, pool } from './db.ts';
 import type { User } from './permissions.ts';
 import { createTicket, getTicket } from './tickets.ts';
 import { checkSla } from './jobs.ts';
+
+const DEMO_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 
 const PASSWORD = 'demo-pass-2026';
 await migrate();
@@ -45,12 +51,54 @@ const my = await site('MY-01', '南洋二号机房', '马来西亚', { timezone:
 const free = await site('SG-02', '海湾备用机房', '新加坡', { timezone: 'Asia/Singapore', onsiteConfirmRequired: false });
 const project = async (code: string, name: string, vendor: string, country: string, slaCode: string | null, platforms: string[], endCustomerId: number) =>
   ((await insert(pool, 'projects', { code, name, vendor, country, slaPolicyId: slaCode ? sla[slaCode] : null, tamId: tam.id, closePlatforms: platforms, endCustomerId })) as any).id as number;
-const pa = await project('NOVA-SG', '新星服务器维保', '新星计算', '新加坡', null, ['客户甲平台', '客户乙门户'], custA.id);
-const pb = await project('LINK-MY', '联桥网络维保', '联桥网络', '马来西亚', '3D', [], custB.id);
-const pc = await project('NOVA-FAST', '新星重保', '新星计算', '新加坡', '7×24×4H', ['客户甲平台'], custA.id);
+const pa = await project('NOVA-SG', '示例甲服务器维保', '示例厂商甲', '新加坡', null, ['客户甲平台', '客户乙门户'], custA.id);
+const pb = await project('LINK-MY', '示例乙网络维保', '示例厂商乙', '马来西亚', '3D', ['客户乙门户'], custB.id);
+const pc = await project('NOVA-FAST', '示例甲重保', '示例厂商甲', '新加坡', '7×24×4H', ['客户甲平台'], custA.id);
+await insert(pool, 'vendors', {
+  name: '示例厂商甲',
+  srLabel: 'SR 号',
+  reviewRequired: true,
+  requiredPhotos: ['fault', 'onsite', 'part'],
+  requireNewSn: true,
+  requireBadSn: true,
+  closePlatforms: ['客户甲平台', '客户乙门户'],
+  extraFields: JSON.stringify([
+    { key: 'access_no', label: '入室单号', stage: 'create', type: 'text', required: true, options: [] },
+    { key: 'service_level', label: '服务级别', stage: 'create', type: 'select', required: false, options: ['标准', '加急', '重保'] },
+    { key: 'expected_date', label: '期望完成日期', stage: 'create', type: 'date', required: false, options: [] },
+    { key: 'handover_note', label: '现场交接单号', stage: 'finish', type: 'text', required: true, options: [] },
+  ]),
+});
+await insert(pool, 'vendors', {
+  name: '示例厂商乙',
+  srLabel: 'Case ID',
+  reviewRequired: false,
+  requiredPhotos: ['onsite'],
+  requireNewSn: true,
+  requireBadSn: false,
+  closePlatforms: ['客户乙门户'],
+  extraFields: JSON.stringify([
+    { key: 'access_no', label: '入室单号', stage: 'create', type: 'text', required: false, options: [] },
+    { key: 'site_badge', label: '门禁卡号', stage: 'finish', type: 'text', required: false, options: [] },
+  ]),
+});
+const extraByProject = new Map<number, (i: number) => Record<string, string>>([
+  [pa, (i) => ({ access_no: `AC-DEMO-${1000 + i}`, service_level: i % 3 === 0 ? '加急' : '标准' })],
+  [pc, (i) => ({ access_no: `AC-DEMO-${1000 + i}`, service_level: '重保' })],
+  [pb, (i) => ({ access_no: `AC-DEMO-${1000 + i}` })],
+]);
 await pool.query(`insert into holidays (country, day, name) values ('新加坡', '2027-01-01', '元旦'), ('马来西亚', '2027-01-01', '元旦')`);
 
-for (let i = 1; i <= 6; i++) await insert(pool, 'stock_items', { name: i % 2 ? '7.68T NVMe 硬盘' : '64G 内存', category: i % 2 ? '硬盘' : '内存', pn: i % 2 ? 'NV-768' : 'DM-064', sn: `DEMO-STK-${100 + i}`, vendor: '新星计算', warehouse: '星港备件仓' });
+for (let i = 1; i <= 6; i++) await insert(pool, 'stock_items', { name: i % 2 ? '7.68T NVMe 硬盘' : '64G 内存', category: i % 2 ? '硬盘' : '内存', pn: i % 2 ? 'NV-768' : 'DM-064', sn: `DEMO-STK-${100 + i}`, vendor: '示例厂商甲', warehouse: '星港备件仓' });
+
+await mkdir(config.uploadDir, { recursive: true });
+async function attachDemoPhoto(ticketId: number, visitId: number, kind: 'fault' | 'onsite' | 'part', who: User) {
+  const storedName = `${randomUUID()}.png`;
+  await writeFile(path.join(config.uploadDir, storedName), DEMO_PNG);
+  await insert(pool, 'attachments', {
+    ticketId, visitId, kind, filename: `${kind}-demo.png`, mime: 'image/png', size: DEMO_PNG.length, storedName, uploadedBy: who.id,
+  });
+}
 
 const HOUR = 3600_000;
 const ago = (h: number) => new Date(Date.now() - h * HOUR);
@@ -58,19 +106,40 @@ const ahead = (h: number) => new Date(Date.now() + h * HOUR);
 let n = 0;
 async function make(over: Record<string, any>): Promise<number> {
   n++;
+  const pid = (over.projectId as number | undefined) ?? pa;
+  const defaultExtra = extraByProject.get(pid)?.(n) ?? {};
   const t = await createTicket(tam, {
     sr: `SR-DEMO-${1000 + n}`, customerNo: `CUS-${500 + n}`, projectId: pa, siteId: sg, title: '硬盘故障更换', description: '巡检发现告警，需要到场更换。', faultTypes: ['硬盘故障'],
-    priority: 'P3', deviceSn: `DEMOSN${7000 + n}`, deviceModel: 'NX-4200', room: 'A3', rack: `R${10 + n}`, uPosition: '12-13', reportedAt: ago(6), l2Id: l2.id, ...over,
+    priority: 'P3', deviceSn: `DEMOSN${7000 + n}`, deviceModel: 'NX-4200', room: 'A3', rack: `R${10 + n}`, uPosition: '12-13', reportedAt: ago(6), l2Id: l2.id,
+    ...over,
+    extra: { ...defaultExtra, ...(over.extra ?? {}) },
   });
   return t.id;
 }
 const lastVisit = async (id: number) => (await getTicket(tam, id)).visits.at(-1)!.id as number;
 const plan = (id: number, engineer: User, at: Date, extra = {}) => act.addVisit(tam, id, { engineerId: engineer.id, supportId: l2.id, scheduledAt: at, onsiteConfirmed: true, ...extra });
 async function fix(id: number, who: User, approve = true) {
-  const v = await lastVisit(id);
+  const detail = await getTicket(tam, id);
+  const v = detail.visits.at(-1)!.id as number;
   await act.arrive(who, id, v);
-  await act.finish(who, id, v, { result: 'fixed', findings: '确认部件故障，日志已保存。', actionTaken: '更换部件后恢复正常，告警已消除。' });
-  if (approve) await act.review(l2, id, v, true, '演示数据，没有照片');
+  if (!detail.vendorConfig.reviewRequired) {
+    await attachDemoPhoto(id, v, 'onsite', who);
+    await act.finish(who, id, v, {
+      result: 'fixed', findings: '确认部件故障，日志已保存。', actionTaken: '更换部件后恢复正常，告警已消除。',
+      extra: { site_badge: `B-${100 + id}` },
+    });
+    return;
+  }
+  await act.finish(who, id, v, {
+    result: 'fixed', findings: '确认部件故障，日志已保存。', actionTaken: '更换部件后恢复正常，告警已消除。',
+    extra: { handover_note: `HO-${100 + id}` },
+  });
+  if (approve) {
+    const after = await getTicket(tam, id);
+    if (after.visits.at(-1)?.reviewStatus === 'pending') {
+      await act.review(l2, id, v, true, '演示数据，没有照片');
+    }
+  }
 }
 
 await make({ title: '服务器无法开机，需要排查', faultTypes: ['故障排查'], priority: 'P2' });
@@ -93,7 +162,8 @@ const again = await make({ title: '交换机板卡故障', faultTypes: ['板卡�
 await plan(again, l1b, ago(3));
 const av = await lastVisit(again);
 await act.arrive(l1b, again, av);
-await act.finish(l1b, again, av, { result: 'revisit', findings: '更换板卡后仍有丢包，怀疑背板。', nextPlan: '申请背板后再次上门' });
+await attachDemoPhoto(again, av, 'onsite', l1b);
+await act.finish(l1b, again, av, { result: 'revisit', findings: '更换板卡后仍有丢包，怀疑背板。', nextPlan: '申请背板后再次上门', extra: { site_badge: 'B-REVISIT' } });
 const pending = await make({ title: '智能网卡故障', faultTypes: ['智能网卡故障'], reportedAt: ago(20) });
 await plan(pending, l1, ago(2));
 await fix(pending, l1, false);

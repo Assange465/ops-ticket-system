@@ -27,7 +27,7 @@ export function Field() {
               <span className="row spread"><b>{r.scheduledAt ? (k === '过期未到场' ? fmt(r.scheduledAt) : fmtClock(r.scheduledAt)) : '待定'} {r.siteName}</b><Sla state={r.slaState} due={r.slaDueAt} /></span>
               <span>{r.title}</span>
               <span className="row"><small>{[r.room, r.rack && `机柜 ${r.rack}`, r.uPosition && `${r.uPosition}U`].filter(Boolean).join('，')}</small>
-                {r.highRisk && <span className="tag bad">高危操作</span>}{r.partsReady > 0 && <span className="tag ok">有 {r.partsReady} 项备件可取</span>}{r.partsWaiting > 0 && <span className="tag warn">备件未到</span>}{r.seq > 1 && <span className="tag">第 {r.seq} 次</span>}</span>
+                {r.highRisk && <span className="tag bad">高危操作</span>}{r.reviewRequired === false && <span className="tag ok">免审核</span>}{r.partsReady > 0 && <span className="tag ok">有 {r.partsReady} 项备件可取</span>}{r.partsWaiting > 0 && <span className="tag warn">备件未到</span>}{r.seq > 1 && <span className="tag">第 {r.seq} 次</span>}</span>
             </button>
             {open === r.id && <Job ticketId={r.ticketId} visitId={r.id} />}
           </article>))}</section>)}
@@ -40,10 +40,16 @@ function Job({ ticketId, visitId }: { ticketId: number; visitId: number }) {
   const [dialog, setDialog] = useState<ReactNode>(null);
   if (!t) return <Loading error={error} retry={refetch} />;
   const v = t.visits.find((x: any) => x.id === visitId);
+  const srLabel = t.vendorConfig?.srLabel || 'SR';
+  const labelMap = new Map<string, string>((t.vendorConfig?.extraFields ?? []).map((f: any) => [f.key, f.label]));
+  const extraEntries = t.extra && typeof t.extra === 'object'
+    ? Object.entries(t.extra).filter(([, val]) => val !== null && val !== undefined && String(val) !== '')
+    : [];
   const close = () => setDialog(null);
   return (
     <div className="stack">
-      <dl><Row k="SR"><span className="mono">{t.sr}</span></Row><Row k="设备 SN"><span className="mono">{t.deviceSn ?? '未填写'}</span></Row>
+      <dl><Row k={srLabel}><span className="mono">{t.sr}</span></Row><Row k="设备 SN"><span className="mono">{t.deviceSn ?? '未填写'}</span></Row>
+        {extraEntries.map(([k, val]) => <Row key={k} k={labelMap.get(k) ?? k}>{String(val)}</Row>)}
         {t.faultPosition && <Row k="故障部件">{t.faultPosition}</Row>}{t.siteAddress && <Row k="地址">{t.siteAddress}</Row>}{(t.contact || t.siteContact) && <Row k="联系人">{[t.contact, t.siteContact].filter(Boolean).join('；')}</Row>}
         {t.sopUrl && <Row k="SOP"><a href={t.sopUrl} target="_blank" rel="noreferrer noopener">打开操作手册</a></Row>}{t.description && <Row k="故障描述">{t.description}</Row>}</dl>
       {(t.parts.length > 0 || t.allowed.requestPart) && <Parts t={t} open={setDialog} close={close} />}

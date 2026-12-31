@@ -6,15 +6,140 @@ import { can, visibleSql, type User } from './permissions.ts';
 import { notify, roleIds } from './notify.ts';
 import { computeDue, slaState, slaStopTime, type SlaPolicy, type SlaSource, type SlaStopAt } from './sla.ts';
 import {
-  closeBlockers, currentVisit, deriveStatus, reviewChecks, steps, STATUS_LABEL, WAITING_ON, type TicketStatus,
+  closeBlockers, currentVisit, defaultVendorConfig, reviewChecks, deriveStatus, steps, STATUS_LABEL, WAITING_ON,
+  type ExtraFieldDef, type ExtraFieldStage, type RequiredPhotoKind, type TicketStatus, type VendorConfig,
 } from './workflow.ts';
+import { EXTRA_MAX_BYTES } from './schemas.ts';
 
-export interface Change { field: string; from: unknown; to: unknown }
+export interface Change { field: string; label?: string; from: unknown; to: unknown }
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 export function diff(before: Row, patch: Row): Change[] {
   return Object.keys(patch).filter((k) => patch[k] !== undefined && !same(before[k], patch[k]))
     .map((k) => ({ field: k, from: before[k] ?? null, to: patch[k] ?? null }));
+}
+
+export function mapVendorRow(r: Row): VendorConfig {
+  return {
+    id: r.id ?? null,
+    name: r.name,
+    configured: true,
+    srLabel: r.srLabel || 'SR',
+    reviewRequired: r.reviewRequired ?? true,
+    requiredPhotos: (Array.isArray(r.requiredPhotos) ? r.requiredPhotos : []) as RequiredPhotoKind[],
+    requireNewSn: r.requireNewSn ?? true,
+    requireBadSn: r.requireBadSn ?? true,
+    closePlatforms: Array.isArray(r.closePlatforms) ? r.closePlatforms : [],
+    extraFields: Array.isArray(r.extraFields) ? r.extraFields : [],
+  };
+}
+
+export async function loadVendorConfig(db: Db, vendorName: string): Promise<VendorConfig> {
+  const row = await one(db, 'select * from vendors where lower(name) = lower($1)', [vendorName.trim()]);
+  return row ? mapVendorRow(row) : defaultVendorConfig(vendorName);
+}
+
+export function normalizeExtraFields(fields: ExtraFieldDef[]): ExtraFieldDef[] {
+  const seen = new Set<string>();
+  return fields.map((f) => {
+    const key = f.key.trim();
+    if (seen.has(key)) throw badRequest(`自定义字段键名「${key}」重复`);
+    seen.add(key);
+    const out: ExtraFieldDef = {
+      key,
+      label: f.label.trim(),
+      stage: f.stage,
+      type: f.type,
+      required: !!f.required,
+      options: f.type === 'select' ? [...new Set((f.options ?? []).map((o) => o.trim()).filter(Boolean))] : [],
+    };
+    if (out.type === 'select' && out.options.length === 0) {
+      throw badRequest(`下拉字段「${out.label}」必须至少提供一个选项`);
+    }
+    if (f.active === false) out.active = false;
+    return out;
+  });
+}
+
+export interface ExtraChange { key: string; label: string; from: string | null; to: string | null }
+
+export function validateAndMergeExtra(opts: {
+  defs: ExtraFieldDef[];
+  stage: ExtraFieldStage;
+  current?: Record<string, unknown> | null;
+  incoming?: Record<string, unknown>;
+  checkRequired: boolean;
+}): { merged: Record<string, string>; changes: ExtraChange[] } {
+  const activeDefs = opts.defs.filter((f) => f.stage === opts.stage && f.active !== false);
+  const defByKey = new Map(activeDefs.map((f) => [f.key, f]));
+  const allDefByKey = new Map(opts.defs.map((f) => [f.key, f]));
+
+  const before: Record<string, string> = {};
+  if (opts.current && typeof opts.current === 'object' && !Array.isArray(opts.current)) {
+    for (const [k, v] of Object.entries(opts.current)) {
+      if (v !== null && v !== undefined && String(v) !== '') before[k] = String(v);
+    }
+  }
+  const merged: Record<string, string> = { ...before };
+
+  if (opts.incoming !== undefined) {
+    if (opts.incoming === null || typeof opts.incoming !== 'object' || Array.isArray(opts.incoming)) {
+      throw badRequest('自定义字段格式不对');
+    }
+    for (const [key, raw] of Object.entries(opts.incoming)) {
+      const def = defByKey.get(key);
+      if (!def) {
+        const cur = before[key];
+        const normRaw = raw === null || raw === undefined ? '' : typeof raw === 'string' ? raw.trim() : undefined;
+        if (cur !== undefined && normRaw === cur) continue;
+        throw badRequest(`自定义字段「${key}」不存在`);
+      }
+      if (raw === null || raw === undefined) {
+        delete merged[key];
+        continue;
+      }
+      if (typeof raw !== 'string') {
+        throw badRequest(`自定义字段「${def.label}」必须是文本`);
+      }
+      const val = raw.trim();
+      if (!val) {
+        delete merged[key];
+        continue;
+      }
+      if (def.type === 'text') {
+        if (val.length > 1000) throw badRequest(`自定义字段「${def.label}」最多 1000 个字`);
+      } else if (def.type === 'select') {
+        if (!def.options.includes(val)) throw badRequest(`自定义字段「${def.label}」的值不在可选项中`);
+      } else if (def.type === 'date') {
+        const dt = DateTime.fromISO(val, { zone: 'utc' });
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(val) || !dt.isValid || dt.toISODate() !== val) {
+          throw badRequest(`自定义字段「${def.label}」日期格式不对`);
+        }
+      }
+      merged[key] = val;
+    }
+  }
+
+  if (opts.checkRequired) {
+    const missing = activeDefs.filter((f) => f.required && !merged[f.key]).map((f) => f.label);
+    if (missing.length) throw badRequest(`请填写必填项：${missing.join('、')}`);
+  }
+
+  if (Buffer.byteLength(JSON.stringify(merged), 'utf8') > EXTRA_MAX_BYTES) {
+    throw badRequest('自定义字段内容过大');
+  }
+
+  const changes: ExtraChange[] = [];
+  const keys = new Set([...Object.keys(before), ...Object.keys(merged)]);
+  for (const key of keys) {
+    const from = before[key] ?? null;
+    const to = merged[key] ?? null;
+    if (from !== to) {
+      const def = allDefByKey.get(key);
+      changes.push({ key, label: def?.label ?? key, from, to });
+    }
+  }
+  return { merged, changes };
 }
 
 export interface Ctx {
@@ -27,6 +152,10 @@ export interface Ctx {
   site: Row;
   /** 修改工单本身的字段，并记入变更历史 */
   set(patch: Row): void;
+  /** 直接修改工单字段，不自动生成 diff（由调用方用 add 写精细记录） */
+  setSilent(patch: Row): void;
+  /** 设置本次审计记录的说明 */
+  setNote(note: string | null): void;
   /** 修改上门、备件等子记录，并记入变更历史 */
   setChild(table: 'visits' | 'parts' | 'closures', row: Row, patch: Row, label: string): Promise<void>;
   add(change: Change): void;
@@ -52,12 +181,19 @@ export async function mutate<T>(user: User, ticketId: number, action: string, fn
     const site = (await one(db, 'select * from sites where id = $1', [ticket.siteId]))!;
     const patch: Row = {};
     const changes: Change[] = [];
+    let auditNote = note || null;
     const ctx: Ctx = {
       db, user, ticket, site, ...(await loadChildren(db, ticketId)),
       set(p) {
         changes.push(...diff(ticket, p));
         Object.assign(patch, p);
         Object.assign(ticket, p);
+      },
+      setSilent(p) {
+        Object.assign(patch, p);
+      },
+      setNote(n) {
+        auditNote = n || null;
       },
       async setChild(table, row, p, label) {
         for (const c of diff(row, p)) changes.push({ ...c, field: `${label}.${c.field}` });
@@ -77,7 +213,7 @@ export async function mutate<T>(user: User, ticketId: number, action: string, fn
     }
     const version = ticket.version + 1;
     await update(db, 'tickets', ticketId, { ...patch, version, updatedAt: new Date() });
-    await insert(db, 'audit_log', { ticketId, ticketVersion: version, userId: user.id, action, note: note || null, changes: JSON.stringify(changes) });
+    await insert(db, 'audit_log', { ticketId, ticketVersion: version, userId: user.id, action, note: auditNote, changes: JSON.stringify(changes) });
     await db.query(`select pg_notify('ops', $1)`, [JSON.stringify({ type: 'ticket', id: ticketId })]);
     return result;
   });
@@ -201,6 +337,14 @@ export async function createTicket(user: User, input: Row): Promise<{ id: number
       const project = await one(db, 'select * from projects where id = $1 and active', [input.projectId]);
       if (!project) throw badRequest('项目不存在或已停用');
       if (input.reportedAt.getTime() > Date.now() + 5 * 60_000) throw badRequest('报修时间不能晚于现在');
+      const vendor = await loadVendorConfig(db, project.vendor);
+      const extraRes = validateAndMergeExtra({
+        defs: vendor.extraFields,
+        stage: 'create',
+        current: {},
+        incoming: input.extra,
+        checkRequired: true,
+      });
       const sla = await resolveSla(db, {
         manualPolicyId: input.slaPolicyId ?? null,
         projectId: input.projectId,
@@ -208,10 +352,11 @@ export async function createTicket(user: User, input: Row): Promise<{ id: number
         reportedAt: input.reportedAt,
         siteId: input.siteId,
       });
-      const { parts = [], ...fields } = input;
+      const { parts = [], extra: _extra, ...fields } = input;
       const blocked = parts.length > 0;
       const t = await insert(db, 'tickets', {
         ...fields, sr: normalizeSr(input.sr), number: await nextNumber(db),
+        extra: JSON.stringify(extraRes.merged),
         slaPolicyId: sla.slaPolicyId,
         slaSource: sla.slaSource,
         slaDueAt: sla.slaDueAt,
@@ -253,41 +398,77 @@ export async function editTicket(user: User, id: number, version: number, patch:
     await mutate(user, id, touchesSla ? '修改 SLA' : '编辑工单', async (ctx) => {
       const { db, ticket } = ctx;
       if (ticket.cancelledAt) throw conflict('cancelled', '工单已经取消');
+      const { extra: incomingExtra, ...regularPatch } = patch;
+      const currentExtra: Record<string, unknown> = ticket.extra && typeof ticket.extra === 'object' ? ticket.extra : {};
+      const normExtraVal = (val: unknown): string | null =>
+        val === null || val === undefined ? null : typeof val === 'string' ? (val.trim() || null) : String(val);
+
       if (version < ticket.version) {
         const rows = await many(db,
           `select a.changes, u.name from audit_log a left join users u on u.id = a.user_id where a.ticket_id = $1 and a.ticket_version > $2 order by a.id`, [id, version]);
-        const clash = new Map<string, { field: string; by: string; current: unknown }>();
+        const clash = new Map<string, { field: string; label?: string; by: string; current: unknown }>();
         for (const r of rows) for (const c of r.changes as Change[]) {
-          if (patch[c.field] !== undefined && !same(patch[c.field], ticket[c.field])) {
+          if (c.field.startsWith('extra.')) {
+            const key = c.field.slice(6);
+            if (incomingExtra && Object.prototype.hasOwnProperty.call(incomingExtra, key)) {
+              const cur = normExtraVal(currentExtra[key]);
+              if (normExtraVal(incomingExtra[key]) !== cur) {
+                clash.set(c.field, { field: c.field, label: c.label ?? key, by: r.name ?? '系统', current: cur });
+              }
+            }
+            continue;
+          }
+          if (regularPatch[c.field] !== undefined && !same(regularPatch[c.field], ticket[c.field])) {
             clash.set(c.field, { field: c.field, by: r.name ?? '系统', current: ticket[c.field] });
           }
         }
         if (clash.size) throw conflict('edit_conflict', '你编辑期间，别人改了同样的内容', { fields: [...clash.values()], version: ticket.version });
       }
-      if (patch.sr !== undefined) patch.sr = normalizeSr(patch.sr);
-      const changed = diff(ticket, patch).map((c) => c.field);
-      if (!changed.length) return;
+      if (regularPatch.sr !== undefined) regularPatch.sr = normalizeSr(regularPatch.sr);
+      const changed = diff(ticket, regularPatch).map((c) => c.field);
+      let extraRes: { merged: Record<string, string>; changes: ExtraChange[] } | null = null;
+      if (incomingExtra !== undefined) {
+        const targetProjectId = regularPatch.projectId ?? ticket.projectId;
+        const proj = await one<{ vendor: string }>(db, 'select vendor from projects where id = $1', [targetProjectId]);
+        if (!proj) throw badRequest('项目不存在');
+        const vendor = await loadVendorConfig(db, proj.vendor);
+        extraRes = validateAndMergeExtra({
+          defs: vendor.extraFields,
+          stage: 'create',
+          current: currentExtra,
+          incoming: incomingExtra,
+          checkRequired: true,
+        });
+      }
+      if (!changed.length && !extraRes?.changes.length) return;
       if (changed.includes('priority') && !can(user, 'editSla')) throw forbidden('修改优先级会影响 SLA，请找 TAM 处理');
       if (changed.some((f) => ['reportedAt', 'slaPolicyId', 'slaDueAt'].includes(f)) && !reason) {
         throw badRequest('修改报修时间或 SLA 需要写明原因');
       }
-      if (patch.slaExempt && !(patch.exemptReason ?? ticket.exemptReason)) throw badRequest('超时豁免需要写明原因');
-      if (patch.reportedAt && patch.reportedAt.getTime() > Date.now() + 5 * 60_000) throw badRequest('报修时间不能晚于现在');
+      if (regularPatch.slaExempt && !(regularPatch.exemptReason ?? ticket.exemptReason)) throw badRequest('超时豁免需要写明原因');
+      if (regularPatch.reportedAt && regularPatch.reportedAt.getTime() > Date.now() + 5 * 60_000) throw badRequest('报修时间不能晚于现在');
       const picked = changed.includes('slaPolicyId');
       // 没有规则却有截止时间：是从旧系统导入或手工填写的合同时间，只有明确改选规则时才重算
       const fixedDue = !ticket.slaPolicyId && !!ticket.slaDueAt && !picked;
       const recompute = !fixedDue && changed.some((f) => ['reportedAt', 'siteId', 'projectId', 'priority', 'slaPolicyId'].includes(f));
       // 选了具体规则就是手工指定；清空则回到按项目和客户自动选
-      const manualPolicyId = picked ? patch.slaPolicyId : ticket.slaSource === 'manual' ? ticket.slaPolicyId : null;
-      const { slaPolicyId: _picked, ...rest } = patch;
-      ctx.set(rest);
+      const manualPolicyId = picked ? regularPatch.slaPolicyId : ticket.slaSource === 'manual' ? ticket.slaPolicyId : null;
+      const { slaPolicyId: _picked, ...rest } = regularPatch;
+      if (Object.keys(rest).length) ctx.set(rest);
+      if (extraRes && extraRes.changes.length) {
+        ctx.setSilent({ extra: JSON.stringify(extraRes.merged) });
+        ticket.extra = extraRes.merged;
+        for (const c of extraRes.changes) {
+          ctx.add({ field: `extra.${c.key}`, label: c.label, from: c.from, to: c.to });
+        }
+      }
       if (recompute) {
         const { slaDueAt, ...sla } = await resolveSla(db, {
           manualPolicyId, projectId: ticket.projectId, priority: ticket.priority, reportedAt: ticket.reportedAt, siteId: ticket.siteId,
         });
-        ctx.set(patch.slaDueAt === undefined ? { ...sla, slaDueAt } : sla);
+        ctx.set(regularPatch.slaDueAt === undefined ? { ...sla, slaDueAt } : sla);
       }
-      if (changed.includes('slaDueAt') || (recompute && patch.slaDueAt === undefined)) ctx.set({ slaAlerted: null });
+      if (changed.includes('slaDueAt') || (recompute && regularPatch.slaDueAt === undefined)) ctx.set({ slaAlerted: null });
       const people = ['tamId', 'l2Id'].filter((f) => changed.includes(f)).map((f) => ticket[f]);
       await notify(db, people, id, `${ticket.number} 已指派给你跟进：${ticket.title}`, user.id);
     }, reason);
@@ -316,7 +497,7 @@ export async function getTicket(user: User, id: number): Promise<Row> {
       left join users fu on fu.id = t.follow_up_id left join users cb on cb.id = t.created_by left join users cl on cl.id = t.closed_by
     where t.id = $1 and ${visibleSql(user, '$2')} and $2::int is not null`, [id, user.id]);
   if (!t) throw notFound();
-  const [visits, parts, closures, attachments, comments, history, related] = await Promise.all([
+  const [visits, parts, closures, attachments, comments, history, related, vendorConfig] = await Promise.all([
     many(pool, `select v.*, e.name engineer_name, e.phone engineer_phone, su.name support_name, r.name reviewed_by_name
       from visits v left join users e on e.id = v.engineer_id left join users su on su.id = v.support_id left join users r on r.id = v.reviewed_by
       where v.ticket_id = $1 order by v.seq`, [id]),
@@ -335,6 +516,7 @@ export async function getTicket(user: User, id: number): Promise<Row> {
           where upper(t.device_sn) = upper($1) and t.id <> $2 and ${visibleSql(user, '$3')} and $3::int is not null
           order by t.reported_at desc limit 10`, [t.deviceSn, id, user.id])
       : [],
+    loadVendorConfig(pool, t.vendor),
   ]);
   const state = slaState(t as any);
   const late = state === 'overdue' || state === 'missed';
@@ -342,8 +524,8 @@ export async function getTicket(user: User, id: number): Promise<Row> {
   const cur = currentVisit(visits as any) as Row | undefined;
   for (const v of visits) {
     if (v.status !== 'finished') continue;
-    const photos = attachments.filter((a) => a.visitId === v.id).length;
-    v.checks = reviewChecks(v as any, v === cur ? (parts as any) : [], photos);
+    const photos = attachments.filter((a) => a.visitId === v.id);
+    v.checks = reviewChecks(v as any, v === cur ? (parts as any) : [], photos as { kind: string }[], vendorConfig);
   }
   let slaSourceLabel = '无';
   if (t.slaSource === 'manual') slaSourceLabel = '手工指定';
@@ -366,7 +548,8 @@ export async function getTicket(user: User, id: number): Promise<Row> {
   const own = !!cur && (cur.engineerId === user.id || cur.supportId === user.id);
   return {
     ...t, slaSourceLabel, slaState: state, slaStopAt: slaStopTime(t as any), waitingOn: WAITING_ON[status],
-    steps: steps(t as any, status, visits as any, parts as any),
+    vendorConfig, srLabel: vendorConfig.srLabel,
+    steps: steps(t as any, status, visits as any, parts as any, vendorConfig),
     blockers: open ? closeBlockers(t as any, visits as any, parts as any, closures as any, late) : [],
     visits, parts, closures, attachments, comments, history, related,
     allowed: {

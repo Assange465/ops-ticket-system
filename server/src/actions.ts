@@ -1,9 +1,9 @@
 // 工单流程里的每个动作。权限与前置条件在这里检查，状态由 mutate 统一重算。
-import { insert, one, type Row } from './db.ts';
+import { insert, many, one, update, type Row } from './db.ts';
 import { badRequest, conflict, forbidden, notFound } from './errors.ts';
 import { can, hasRole, type Action, type User } from './permissions.ts';
 import { notify, roleIds, sendWebhook, ticketLink } from './notify.ts';
-import { mutate, requireOpen, type Ctx } from './tickets.ts';
+import { loadVendorConfig, mutate, requireOpen, validateAndMergeExtra, type Ctx } from './tickets.ts';
 import { slaState } from './sla.ts';
 import { closeBlockers, partBlocks, reviewChecks } from './workflow.ts';
 
@@ -101,6 +101,7 @@ export function arrive(user: User, ticketId: number, visitId: number, at?: Date,
 
 export interface FinishInput {
   result: 'fixed' | 'revisit'; findings: string; actionTaken?: string; nextPlan?: string; at?: Date; note?: string;
+  extra?: Record<string, unknown>;
   parts?: { id: number; used: boolean; sn?: string; badSn?: string; badPn?: string; badReturn?: boolean }[];
 }
 
@@ -128,6 +129,15 @@ export function finish(user: User, ticketId: number, visitId: number, input: Fin
     }
     if (input.result === 'fixed' && !input.actionTaken?.trim()) throw badRequest('请填写解决方案');
     if (input.result === 'revisit' && !input.nextPlan?.trim()) throw badRequest('请填写下步计划');
+    const project = (await one(ctx.db, 'select vendor from projects where id = $1', [ctx.ticket.projectId]))!;
+    const vendor = await loadVendorConfig(ctx.db, project.vendor);
+    const extraRes = validateAndMergeExtra({
+      defs: vendor.extraFields,
+      stage: 'finish',
+      current: v.extra && typeof v.extra === 'object' ? v.extra : {},
+      incoming: input.extra,
+      checkRequired: true,
+    });
     await applyUsage(ctx, input);
     const open = ctx.parts.filter((p) => p.status === 'picked');
     if (input.result === 'fixed' && open.length) throw badRequest(`请登记备件是否使用：${open.map((p) => p.name).join('、')}`);
@@ -136,10 +146,53 @@ export function finish(user: User, ticketId: number, visitId: number, input: Fin
       leftAt = actualTime(input.at, input.note);
       if (leftAt < v.arrivedAt) throw badRequest('离场时间不能早于到场时间');
     }
+    const basePatch = {
+      status: 'finished', leftAt, result: input.result, findings: input.findings,
+      actionTaken: input.actionTaken || null, nextPlan: input.nextPlan || null,
+    };
+    const saveVisitExtra = async () => {
+      if (extraRes.changes.length) {
+        const updated = await update(ctx.db, 'visits', v.id, { extra: JSON.stringify(extraRes.merged) });
+        if (updated) v.extra = updated.extra;
+        for (const c of extraRes.changes) {
+          ctx.add({ field: `${visitLabel(v)}.extra.${c.key}`, label: c.label, from: c.from, to: c.to });
+        }
+      }
+    };
+
+    if (!vendor.reviewRequired) {
+      const visitPhotos = await many<{ kind: string }>(ctx.db, 'select kind from attachments where visit_id = $1', [v.id]);
+      const candidateParts = input.result === 'fixed' ? ctx.parts : ctx.parts.filter((p) => p.status !== 'picked');
+      const failed = reviewChecks(
+        { arrivedAt: v.arrivedAt, leftAt, findings: input.findings, actionTaken: input.actionTaken || null, result: input.result, nextPlan: input.nextPlan || null },
+        candidateParts as any,
+        visitPhotos,
+        vendor,
+      ).filter((c) => !c.ok).map((c) => c.label);
+      if (failed.length) {
+        throw badRequest(`按厂商设置免审核，提交前必须补齐：${failed.join('、')}`, { failed });
+      }
+      await ctx.setChild('visits', v, {
+        ...basePatch,
+        reviewStatus: 'approved', reviewNote: '按厂商设置免审核', reviewedBy: null, reviewedAt: new Date(),
+      }, visitLabel(v));
+      await saveVisitExtra();
+      ctx.setNote(input.note ? `${input.note}；按厂商设置免审核` : '按厂商设置免审核');
+      const isLast = !ctx.visits.some((x) => x.seq > v.seq && x.status !== 'cancelled');
+      if (input.result === 'fixed' && isLast && !ctx.ticket.closeRequestedAt) {
+        await requestClose(ctx, leftAt, input.actionTaken || null);
+        await notify(ctx.db, [ctx.ticket.tamId], ticketId, `${ctx.ticket.number} 已修好（按厂商设置免审核），请跟进客户关单`, user.id);
+      } else if (input.result === 'revisit') {
+        await notify(ctx.db, [ctx.ticket.tamId], ticketId, `${ctx.ticket.number} 需要再次上门：${input.nextPlan}`, user.id);
+      }
+      return;
+    }
+
     await ctx.setChild('visits', v, {
-      status: 'finished', leftAt, result: input.result, findings: input.findings, actionTaken: input.actionTaken || null, nextPlan: input.nextPlan || null,
+      ...basePatch,
       reviewStatus: 'pending', reviewNote: null, reviewedBy: null, reviewedAt: null,
     }, visitLabel(v));
+    await saveVisitExtra();
     const reviewers = ctx.ticket.l2Id ? [ctx.ticket.l2Id] : v.supportId ? [v.supportId] : await roleIds(ctx.db, 'l2');
     await notify(ctx.db, reviewers, ticketId, `${ctx.ticket.number} ${visitLabel(v)}等你审核`, user.id);
     if (input.result === 'revisit') await notify(ctx.db, [ctx.ticket.tamId], ticketId, `${ctx.ticket.number} 需要再次上门：${input.nextPlan}`, user.id);
@@ -155,9 +208,11 @@ export function review(user: User, ticketId: number, visitId: number, approve: b
     if (isOnVisit(user, v) && v.engineerId === user.id && !hasRole(user)) throw forbidden('不能审核自己的上门记录');
     if (!approve && !note?.trim()) throw badRequest('退回需要写明原因');
     if (approve) {
-      const photos = (await one(ctx.db, 'select count(*)::int n from attachments where visit_id = $1', [v.id]))!.n;
+      const project = (await one(ctx.db, 'select vendor from projects where id = $1', [ctx.ticket.projectId]))!;
+      const vendor = await loadVendorConfig(ctx.db, project.vendor);
+      const visitPhotos = await many<{ kind: string }>(ctx.db, 'select kind from attachments where visit_id = $1', [v.id]);
       const last = ctx.visits.filter((x) => x.status !== 'cancelled').at(-1)?.id === v.id;
-      const failed = reviewChecks(v as any, last ? (ctx.parts as any) : [], photos).filter((c) => !c.ok).map((c) => c.label);
+      const failed = reviewChecks(v as any, last ? (ctx.parts as any) : [], visitPhotos, vendor).filter((c) => !c.ok).map((c) => c.label);
       if (failed.length && !note?.trim()) throw badRequest(`有检查项不合格，通过需要写明原因：${failed.join('、')}`, { failed });
     }
     await ctx.setChild('visits', v, { reviewStatus: approve ? 'approved' : 'returned', reviewNote: note || null, reviewedBy: user.id, reviewedAt: new Date() }, visitLabel(v));

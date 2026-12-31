@@ -6,6 +6,8 @@ import { badRequest, conflict, notFound } from '../errors.ts';
 import { seesAllTickets } from '../permissions.ts';
 import * as s from '../schemas.ts';
 import { computeDue, type SlaPolicy } from '../sla.ts';
+import { mapVendorRow, normalizeExtraFields } from '../tickets.ts';
+import { defaultVendorConfig, type VendorConfig } from '../workflow.ts';
 
 const withId = z.object({ id: s.id });
 const explain = (err: any): never => {
@@ -132,12 +134,51 @@ async function assertActiveCustomer(db: Db, customerId: number | null | undefine
   if (!row || !row.active) throw badRequest('选择的客户不存在或已停用');
 }
 
+async function loadAllVendorProfiles(db: Db): Promise<(VendorConfig & { projectCount: number })[]> {
+  const [rows, counts, missing] = await Promise.all([
+    many(db, 'select * from vendors order by name'),
+    many<{ vendor: string; n: number }>(
+      db,
+      'select lower(trim(vendor)) vendor, count(*)::int n from projects where trim(vendor) <> \'\' group by lower(trim(vendor))',
+    ),
+    many<{ name: string; n: number }>(
+      db,
+      `select min(trim(p.vendor)) name, count(*)::int n
+       from projects p
+       where trim(p.vendor) <> ''
+         and not exists (select 1 from vendors v where lower(v.name) = lower(trim(p.vendor)))
+       group by lower(trim(p.vendor))
+       order by min(trim(p.vendor))`,
+    ),
+  ]);
+  const countMap = new Map(counts.map((c) => [c.vendor, c.n]));
+  const configured = rows.map((r) => ({
+    ...mapVendorRow(r),
+    projectCount: countMap.get(r.name.trim().toLowerCase()) ?? 0,
+  }));
+  const unconfigured = missing.map((m) => ({
+    ...defaultVendorConfig(m.name),
+    configured: false,
+    projectCount: m.n,
+  }));
+  return [...unconfigured, ...configured];
+}
+
+async function ensureVendor(db: Db, vendorName: string): Promise<string> {
+  const trimmed = vendorName.trim();
+  const existing = await one<{ name: string }>(db, 'select name from vendors where lower(name) = lower($1)', [trimmed]);
+  if (existing) return existing.name;
+  await db.query('insert into vendors (name) values ($1) on conflict (lower(name)) do nothing', [trimmed]);
+  const saved = await one<{ name: string }>(db, 'select name from vendors where lower(name) = lower($1)', [trimmed]);
+  return saved?.name ?? trimmed;
+}
+
 export default async function catalog(app: FastifyInstance) {
   // 建单、筛选用的基础资料。只有一线角色的人拿不到完整的客户和项目清单
   app.get('/catalog', async (req) => {
     const user = me(req);
-    if (!seesAllTickets(user)) return { projects: [], sites: [], slaPolicies: [], endCustomers: [], vendors: [], faultTypes: [] };
-    const [projects, sites, slaPolicies, endCustomers, faults] = await Promise.all([
+    if (!seesAllTickets(user)) return { projects: [], sites: [], slaPolicies: [], endCustomers: [], vendors: [], vendorProfiles: [], faultTypes: [] };
+    const [projects, sites, slaPolicies, endCustomers, vendorProfiles, faults] = await Promise.all([
       many(
         pool,
         `select p.*, ec.name end_customer, ec.active end_customer_active, sp.code sla_code, u.name tam_name
@@ -150,9 +191,75 @@ export default async function catalog(app: FastifyInstance) {
       many(pool, 'select * from sites order by active desc, name'),
       many(pool, 'select * from sla_policies order by id'),
       loadEndCustomers(pool),
+      loadAllVendorProfiles(pool),
       many(pool, 'select f name, count(*)::int n from tickets, unnest(fault_types) f group by f order by n desc limit 60'),
     ]);
-    return { projects, sites, slaPolicies, endCustomers, vendors: [...new Set(projects.map((p) => p.vendor))].sort(), faultTypes: faults.map((f) => f.name) };
+    const vendors = [...new Set([...vendorProfiles.map((v) => v.name), ...projects.map((p) => p.vendor)])].sort();
+    return { projects, sites, slaPolicies, endCustomers, vendors, vendorProfiles, faultTypes: faults.map((f) => f.name) };
+  });
+
+  // ---------- 厂商 ----------
+  app.get('/vendors', async (req) => {
+    need(req, 'manage');
+    return { rows: await loadAllVendorProfiles(pool) };
+  });
+
+  app.post('/vendors', async (req, reply) => {
+    need(req, 'manage');
+    const body = s.parse(s.vendor, req.body);
+    const extraFields = normalizeExtraFields(body.extraFields);
+    try {
+      const created = await tx(async (db) => {
+        const row = await insert(db, 'vendors', {
+          name: body.name,
+          srLabel: body.srLabel,
+          reviewRequired: body.reviewRequired,
+          requiredPhotos: body.requiredPhotos,
+          requireNewSn: body.requireNewSn,
+          requireBadSn: body.requireBadSn,
+          closePlatforms: body.closePlatforms,
+          extraFields: JSON.stringify(extraFields),
+        });
+        await db.query('update projects set vendor = $1 where lower(trim(vendor)) = lower($1) and vendor is distinct from $1', [body.name]);
+        return mapVendorRow(row);
+      });
+      reply.code(201);
+      return created;
+    } catch (err: any) {
+      if (err.code === '23505') throw conflict('duplicate', '厂商名称已经存在');
+      return explain(err);
+    }
+  });
+
+  app.patch('/vendors/:id', async (req) => {
+    need(req, 'manage');
+    const { id } = s.parse(withId, req.params);
+    const body = s.parse(s.vendorPatch, req.body);
+    try {
+      return await tx(async (db) => {
+        const existing = await one(db, 'select * from vendors where id = $1 for update', [id]);
+        if (!existing) throw notFound();
+        const patch: Row = { updatedAt: new Date() };
+        if (body.name !== undefined) patch.name = body.name;
+        if (body.srLabel !== undefined) patch.srLabel = body.srLabel;
+        if (body.reviewRequired !== undefined) patch.reviewRequired = body.reviewRequired;
+        if (body.requiredPhotos !== undefined) patch.requiredPhotos = body.requiredPhotos;
+        if (body.requireNewSn !== undefined) patch.requireNewSn = body.requireNewSn;
+        if (body.requireBadSn !== undefined) patch.requireBadSn = body.requireBadSn;
+        if (body.closePlatforms !== undefined) patch.closePlatforms = body.closePlatforms;
+        if (body.extraFields !== undefined) {
+          patch.extraFields = JSON.stringify(normalizeExtraFields(body.extraFields));
+        }
+        const row = await update(db, 'vendors', id, patch);
+        if (body.name !== undefined && body.name !== existing.name) {
+          await db.query('update projects set vendor = $1 where lower(vendor) = lower($2)', [body.name, existing.name]);
+        }
+        return mapVendorRow(row!);
+      });
+    } catch (err: any) {
+      if (err.code === '23505') throw conflict('duplicate', '厂商名称已经存在');
+      return explain(err);
+    }
   });
 
   // ---------- 最终客户 ----------
@@ -202,23 +309,40 @@ export default async function catalog(app: FastifyInstance) {
   app.post('/projects', async (req, reply) => {
     need(req, 'manage');
     const body = s.parse(s.project, { closePlatforms: [], badPartReturn: true, active: true, ...(req.body as object) });
-    await assertActiveCustomer(pool, body.endCustomerId);
-    reply.code(201);
-    return insert(pool, 'projects', body as any).catch(explain);
+    try {
+      const created = await tx(async (db) => {
+        await assertActiveCustomer(db, body.endCustomerId);
+        body.vendor = await ensureVendor(db, body.vendor);
+        return insert(db, 'projects', body as any);
+      });
+      reply.code(201);
+      return created;
+    } catch (err: any) {
+      return explain(err);
+    }
   });
 
   app.patch('/projects/:id', async (req) => {
     need(req, 'manage');
     const { id } = s.parse(withId, req.params);
     const body = s.parse(s.project.partial(), req.body);
-    const existing = await one<{ endCustomerId: number | null }>(pool, 'select end_customer_id from projects where id = $1', [id]);
-    if (!existing) throw notFound();
-    if (body.endCustomerId !== undefined) {
-      await assertActiveCustomer(pool, body.endCustomerId, existing.endCustomerId);
+    try {
+      return await tx(async (db) => {
+        const existing = await one<{ endCustomerId: number | null }>(db, 'select end_customer_id from projects where id = $1', [id]);
+        if (!existing) throw notFound();
+        if (body.endCustomerId !== undefined) {
+          await assertActiveCustomer(db, body.endCustomerId, existing.endCustomerId);
+        }
+        if (body.vendor !== undefined) {
+          body.vendor = await ensureVendor(db, body.vendor);
+        }
+        const row = await update(db, 'projects', id, body as any);
+        if (!row) throw notFound();
+        return row;
+      });
+    } catch (err: any) {
+      return explain(err);
     }
-    const row = await update(pool, 'projects', id, body as any).catch(explain);
-    if (!row) throw notFound();
-    return row;
   });
 
   // ---------- 机房 ----------
