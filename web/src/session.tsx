@@ -4,7 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 export interface Session {
   user: { id: number; username: string; name: string; roles: string[]; mustChangePassword: boolean };
   can: { create: boolean; import: boolean; manage: boolean; handlePart: boolean; review: boolean; schedule: boolean };
-  settings: { timezone: string; slaStop: string; slaRiskHours: number; overtimeCategories: string[] };
+  settings: { timezone: string; slaStop: string; slaRiskHours: number; overtimeCategories: string[]; sourceUrl: string };
 }
 export const SessionContext = createContext<Session | null>(null);
 export const useSession = () => useContext(SessionContext)!;

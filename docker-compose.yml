@@ -1,4 +1,21 @@
 services:
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_URL: postgres://ops:${DB_PASSWORD:-ops}@db:5432/ops
+      UPLOAD_DIR: /data/uploads
+      PORT: 3000
+    volumes:
+      - uploads:/data/uploads
+    ports:
+      - "${BIND:-127.0.0.1}:${PORT:-3000}:3000"
   db:
     image: postgres:17-alpine
     restart: unless-stopped
@@ -17,3 +34,4 @@ services:
       retries: 20
 volumes:
   db:
+  uploads:

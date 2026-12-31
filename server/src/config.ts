@@ -19,6 +19,8 @@ export const config = {
   webhookUrl: env.NOTIFY_WEBHOOK_URL ?? '',
   webhookSecret: env.NOTIFY_WEBHOOK_SECRET ?? '',
   publicUrl: (env.PUBLIC_URL ?? '').replace(/\/$/, ''),
+  /** AGPL 要求：改过代码再提供给别人使用时，这里要指向改过的源码 */
+  sourceUrl: env.SOURCE_URL || 'https://github.com/Assange465/ops-ticket-system',
   maxUploadBytes: 20 * 1024 * 1024,
   sessionDays: 14,
 };

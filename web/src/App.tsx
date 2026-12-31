@@ -127,6 +127,7 @@ function Account() {
         <div className="pop">
           <p className="dim">{s.user.roles.map((r) => ROLE[r]).join('、')}</p>
           <Link to="/password" onClick={() => setOpen(false)}>修改密码</Link>
+          <a href={s.settings.sourceUrl} target="_blank" rel="noreferrer noopener">源代码（AGPL-3.0）</a>
           <Button onClick={async () => { await api('POST', '/logout').catch(() => {}); qc.clear(); location.assign('/'); }}>退出登录</Button>
         </div>
       )}

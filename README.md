@@ -13,6 +13,22 @@
 - **SLA 可信**：按机房时区、工作日和当地节假日计算，由服务器预警，可发到飞书或企业微信群
 - **四种角色**：TAM、库管、二线支持、一线工程师，各有自己的工作页，权限由后端控制
 
-## 运行
+## 安装
 
-见 [AGENTS.md](AGENTS.md#本地运行)。模块分工见 [docs/modules](docs/modules/README.md)。
+```bash
+git clone https://github.com/Assange465/ops-ticket-system && cd ops-ticket-system
+cp .env.example .env        # 先改 DB_PASSWORD 和 ADMIN_PASSWORD
+docker compose up -d --build --wait
+```
+
+打开 http://localhost:3000 ，用 `admin` 登录。HTTPS、备份、恢复和升级见 [部署说明](docs/deploy.md)。
+
+想先看效果，可以在空库里写入虚构的演示数据：`docker compose exec app node server/src/seed.ts`。演示账号有公开的密码，不要在正式环境使用。
+
+## 开发
+
+本地运行和协作规则见 [AGENTS.md](AGENTS.md)，模块分工见 [docs/modules](docs/modules/README.md)。
+
+## 许可证
+
+[AGPL-3.0](LICENSE)。你可以自由使用、修改和分发。如果改了代码并通过网络提供给别人使用，需要向这些使用者公开改过的源码，并把 `SOURCE_URL` 改成对应的地址。

@@ -26,3 +26,20 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker compose up -d --build --wait --wait-timeout 180
+      - run: curl -fsS http://127.0.0.1:3000/api/health && curl -fsS http://127.0.0.1:3000/ | grep -q '<div id="root"'
+      - name: 备份后恢复，数据一致
+        run: |
+          docker compose exec -T app node server/src/seed.ts
+          count() { docker compose exec -T db psql -U ops -d ops -Atc 'select count(*), max(updated_at) from tickets'; }
+          before=$(count)
+          sh scripts/backup.sh
+          docker compose exec -T db psql -U ops -d ops -qc 'delete from tickets'
+          sh scripts/restore.sh backups/* --yes
+          test "$before" = "$(count)"
+      - if: failure()
+        run: docker compose logs

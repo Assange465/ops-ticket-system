@@ -1,0 +1,76 @@
+# 部署、备份和升级
+
+需要一台能运行 Docker 的 Linux 服务器，2 核 2 GB 内存就够小团队使用。
+
+## 第一次安装
+
+```bash
+git clone https://github.com/Assange465/ops-ticket-system   # Git 需要 2.42 以上
+cd ops-ticket-system
+cp .env.example .env
+```
+
+打开 `.env`，至少改这几项：
+
+| 名称 | 填什么 |
+|---|---|
+| `DB_PASSWORD` | 随机的字母和数字，例如 `openssl rand -hex 24` 的结果。第一次启动后再改就不会生效 |
+| `ADMIN_PASSWORD` | 管理员初始密码，至少 10 位。留空会随机生成 |
+| `COOKIE_SECURE` | 用 HTTPS 访问时改成 `true` |
+| `TRUST_PROXY` | 前面有反向代理时改成 `true` |
+| `PUBLIC_URL` | 对外网址，群通知里的工单链接会用到 |
+
+```bash
+docker compose up -d --build --wait
+docker compose logs app | grep 初始密码      # ADMIN_PASSWORD 留空时看这里
+```
+
+用 `admin` 登录，然后在“设置”里依次添加账号、机房、项目，检查 SLA 规则，填好各国节假日。
+
+## HTTPS
+
+服务默认只监听本机。用 Caddy 时两行就够，证书会自动申请：
+
+```
+ops.example.com
+reverse_proxy 127.0.0.1:3000
+```
+
+Nginx 需要关掉缓冲，否则页面不会实时更新：
+
+```nginx
+location / {
+  proxy_pass http://127.0.0.1:3000;
+  proxy_set_header Host $host;
+  proxy_set_header X-Forwarded-For $remote_addr;
+  proxy_set_header X-Forwarded-Proto $scheme;
+  proxy_buffering off;
+  proxy_read_timeout 1h;
+  client_max_body_size 25m;
+}
+```
+
+## 备份和恢复
+
+```bash
+sh scripts/backup.sh                              # 数据库和附件，保留最近 30 天
+sh scripts/restore.sh backups/20261231-020000     # 会覆盖现有数据，需要输入 yes 确认
+```
+
+每天凌晨 2 点自动备份，在 `crontab -e` 里加一行：
+
+```
+0 2 * * * cd /opt/ops-ticket-system && sh scripts/backup.sh >> backups/backup.log 2>&1
+```
+
+备份在同一台服务器上，请再复制一份到别的地方。上线前实际做一次恢复，确认备份能用。
+
+## 升级
+
+```bash
+sh scripts/backup.sh
+git pull
+docker compose up -d --build --wait
+```
+
+数据库结构会自动升级。升级前看一眼 [更新记录](../CHANGELOG.md)。
