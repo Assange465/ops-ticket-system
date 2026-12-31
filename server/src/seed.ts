@@ -16,6 +16,7 @@ import { createContact } from './contacts.ts';
 import { createTemplate as createMessageTemplate } from './messages.ts';
 import { createTicket, getTicket } from './tickets.ts';
 import { createCase, createSop } from './knowledge/store.ts';
+import { checkManualTodos, create as createTodo, finish as finishTodo } from './manual-todos.ts';
 import { checkSla } from './jobs.ts';
 
 const DEMO_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
@@ -272,6 +273,16 @@ const crewIds = (await pool.query('select id from access_people where request_id
 await setStatus(tam, { people: crewIds.slice(0, 3), status: 'approved' });
 await setStatus(tam, { people: crewIds.slice(3), status: 'rejected', reason: '名单里的公司写错了，要重新提交' });
 await createAccess(tam, { siteId: my, projectId: pb, ticketId: null, reason: '季度巡检', plannedIn: at(26), plannedOut: at(32), note: '走货运通道', people: crew(['李青禾', '赵北辰'], '示例服务公司') }, true);
+// 手工待办：自己记的、别人交办的、已经过期的
+const keeperToday = await createTodo(tam, { title: '核对上个月的返还清单', note: '重点看没有签收的批次。', ownerId: keeper.id, dueAt: at(20) });
+await createTodo(tam, { title: '给机房发下周的进场名单', ownerId: tam.id, dueAt: at(5) });
+await createTodo(l2, { title: '找客户要完整日志', ownerId: tam.id, ticketId: analysed ?? null, dueAt: at(48) });
+await createTodo(tam, { title: '整理周会材料', ownerId: tam.id });
+await createTodo(l1, { title: '补交上周的工具清点表', ownerId: l1.id, dueAt: at(26) });
+await finishTodo(keeper, keeperToday.id, true);
+const missed = await createTodo(tam, { title: '确认新机房的联系人', ownerId: l2.id, dueAt: at(1) });
+await pool.query(`update manual_todos set due_at = now() - interval '3 hours', created_at = now() - interval '2 days' where id = $1`, [missed.id]);
 await checkSla();
+await checkManualTodos();
 console.log(`演示数据已写入。账号：${Object.keys(users).join('、')}，密码都是 ${PASSWORD}`);
 await pool.end();

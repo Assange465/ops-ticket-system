@@ -19,6 +19,7 @@ import access from './routes/access.ts';
 import analysis from './routes/analysis.ts';
 import checklists from './routes/checklists.ts';
 import contacts from './routes/contacts.ts';
+import manualTodos from './routes/manual-todos.ts';
 import messages from './routes/messages.ts';
 import corrections from './routes/corrections.ts';
 import events from './routes/events.ts';
@@ -84,7 +85,7 @@ export async function buildApp(opts: { logger?: boolean } = {}): Promise<Fastify
 
   await app.register(async (api) => {
     api.get('/health', async () => { await pool.query('select 1'); return { ok: true }; });
-    for (const routes of [auth, tickets, corrections, files, parts, catalog, events, stats, exchange, intake, returns, todo, checklists, analysis, contacts, messages, templates, roster, bulk, knowledge, access, views]) await api.register(routes);
+    for (const routes of [auth, tickets, corrections, files, parts, catalog, events, stats, exchange, intake, returns, todo, manualTodos, checklists, analysis, contacts, messages, templates, roster, bulk, knowledge, access, views]) await api.register(routes);
   }, { prefix: '/api' });
 
   const web = fileURLToPath(new URL('../../web/dist', import.meta.url));

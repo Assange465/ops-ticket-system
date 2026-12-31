@@ -25,8 +25,10 @@
 | Q 工单页顺序和连续处理 | 已合并 | Claude | [Q-ticket-flow.md](Q-ticket-flow.md) |
 | R 保存视图、更多筛选和快速查找（迁移 017） | 已合并 | Claude | [R-views-search.md](R-views-search.md) |
 | S 建单模板和常用语（迁移 018） | 已合并 | Claude | [S-templates.md](S-templates.md) |
+| I 补充：证件号码、签证和电话（迁移 019） | 已合并 | Claude | [I-site-access.md](I-site-access.md) |
+| T 手工待办（迁移 020） | 已合并 | Claude | [T-manual-todos.md](T-manual-todos.md) |
 
-A 到 S 都已合并。以后加模块时，迁移编号从 020 开始。
+A 到 T 都已合并。以后加模块时，迁移编号从 021 开始。
 
 这些模块都会在 `app.ts`、`App.tsx`、`permissions.ts`、`jobs.ts` 里加几行。只加自己的，不要调整别人的顺序和格式，合并时的冲突由 Claude 处理。
 

@@ -146,7 +146,7 @@ function Notices() {
           {!data?.rows.length && <p className="dim">还没有通知</p>}
           <ul>{data?.rows.map((n: any) => (
             <li key={n.id} className={n.readAt ? '' : 'unread'}>
-              <button type="button" onClick={() => { void read(); setOpen(false); if (n.ticketId) go(`/tickets/${n.ticketId}`); }}>{n.body}<small>{fmt(n.createdAt)}</small></button>
+              <button type="button" onClick={() => { void read(); setOpen(false); if (n.ticketId) go(`/tickets/${n.ticketId}`); else if (n.body.includes('待办')) go('/'); }}>{n.body}<small>{fmt(n.createdAt)}</small></button>
             </li>))}</ul>
         </div>
       )}

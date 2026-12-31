@@ -315,3 +315,9 @@ aside .find-btn { justify-content: space-between; border-color: #ffffff33; color
 .crew .row { align-items: end; } .crew .field { min-width: 110px; } .crew .field label { font-size: var(--s); color: var(--dim); }
 .plan-time { display: grid; grid-template-columns: minmax(0, 1fr) 92px; gap: 8px; align-items: start; }
 .member { display: block; } .member .member { display: inline; } .member a { white-space: nowrap; } .carried { color: var(--warn); font-weight: 600; }
+
+/* 手工待办。工单页右边一栏窄，每件都竖着排 */
+.head.todo-head { align-items: center; } .todo-list .info + .pre { display: block; margin-top: 2px; }
+.ticket-todos .todo-list { border: 0; background: none; border-radius: 0; } .ticket-todos .todo-list > li { grid-template-columns: minmax(0, 1fr); padding: 10px 0; } .ticket-todos .todo-list > li:first-child { padding-top: 0; }
+.ticket-todos .todo-list .due { display: flex; gap: 8px; align-items: center; } .ticket-todos .todo-list .acts { justify-content: flex-start; } .ticket-todos .menu { left: 0; right: auto; }
+@media (max-width: 720px) { .todo-list .menu { left: 0; right: auto; } main > .tabs button { padding-inline: 8px; } }
