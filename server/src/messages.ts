@@ -279,7 +279,7 @@ const REDACTED = '（略）';
 /** 由人自由填写的内容，里面可能夹着敏感内容 */
 const FREE_TEXT = new Set(['标题', '项目', '机房', '机房地址', '位置', '设备型号', '故障类型', '故障情况', '解决方案', '下步计划', '备件']);
 
-function makeRedact(secrets: (string | null | undefined)[]): (text: string) => string {
+export function makeRedact(secrets: (string | null | undefined)[]): (text: string) => string {
   const words = new Set<string>();
   for (const s of secrets) for (const w of (s ?? '').split(/[\r\n、,，;；]+/)) {
     const t = w.trim();
