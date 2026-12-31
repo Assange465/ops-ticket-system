@@ -20,6 +20,7 @@ import auth from './routes/auth.ts';
 import bulk from './routes/bulk.ts';
 import catalog from './routes/catalog.ts';
 import access from './routes/access.ts';
+import siteEntries from './routes/site-entries.ts';
 import analysis from './routes/analysis.ts';
 import checklists from './routes/checklists.ts';
 import contacts from './routes/contacts.ts';
@@ -115,7 +116,7 @@ export async function buildApp(opts: { logger?: boolean } = {}): Promise<Fastify
 
   await app.register(async (api) => {
     api.get('/health', async () => { await pool.query('select 1'); return { ok: true }; });
-    for (const routes of [auth, tickets, corrections, files, parts, catalog, events, stats, exchange, intake, returns, todo, manualTodos, checklists, analysis, contacts, messages, templates, roster, bulk, knowledge, access, views, security, apiKeys]) await api.register(routes);
+    for (const routes of [auth, tickets, corrections, files, parts, catalog, events, stats, exchange, intake, returns, todo, manualTodos, checklists, analysis, contacts, messages, templates, roster, bulk, knowledge, access, siteEntries, views, security, apiKeys]) await api.register(routes);
   }, { prefix: '/api' });
   if (config.apiAccess !== 'off') await app.register(open);
 

@@ -32,11 +32,12 @@ async function theirs() {
   const todo = id({ body: await ok('tam', 'POST', '/manual-todos', { title: SECRET, note: SECRET, ownerId: ids.tam, ticketId: t.id, dueAt: at(1) }) });
   const access = id({ body: await ok('tam', 'POST', '/access', { siteId: ids.freeSite, ticketId: t.id, reason: SECRET, note: SECRET, plannedIn: at(1), plannedOut: at(3), people: [{ name: `${SECRET}工人`, idNo: 'E-7Q-556677', phone: '80007788' }] }) });
   const person = (await pool.query('select id from access_people where request_id = $1', [access])).rows[0].id;
+  const entry = id({ body: await ok('tam', 'POST', '/site-entries', { siteIds: [ids.site], room: SECRET, people: [`${SECRET}工人`], permitted: SECRET, contact: SECRET, validFrom: at(0).slice(0, 10), validTo: at(240).slice(0, 10) }) });
   const kase = id({ body: await ok('tam', 'POST', '/knowledge/cases', { title: '公开案例', symptom: '示例现象', sourceTicketId: t.id }) });
   await ok('tam', 'POST', `${u}/knowledge`, { caseId: kase });
   const closure = id({ body: await insert(pool, 'closures', { ticketId: t.id, platform: '平台甲' }) });
   const { parts } = await ok('admin', 'GET', u);
-  return { mine: mine.id as number, ticket: t.id as number, number: t.number as string, visit, comment, attachment, analysis, analysisFile, todo, access, person, kase, part: parts[0].id as number, closure };
+  return { mine: mine.id as number, ticket: t.id as number, number: t.number as string, visit, comment, attachment, analysis, analysisFile, todo, access, person, entry, kase, part: parts[0].id as number, closure };
 }
 type Theirs = Awaited<ReturnType<typeof theirs>>;
 let x: Theirs;
@@ -50,7 +51,7 @@ const snapshot = async () => {
 
 /** 把网址里的编号换成别人那张工单的 */
 const fill = (url: string) => {
-  const own: Record<string, number> = { tickets: x.ticket, attachments: x.attachment, 'analysis-files': x.analysisFile, access: x.access, 'manual-todos': x.todo, cases: x.kase, visits: x.visit, parts: x.part, closures: x.closure, comments: x.comment, analyses: x.analysis };
+  const own: Record<string, number> = { tickets: x.ticket, attachments: x.attachment, 'analysis-files': x.analysisFile, access: x.access, 'site-entries': x.entry, 'manual-todos': x.todo, cases: x.kase, visits: x.visit, parts: x.part, closures: x.closure, comments: x.comment, analyses: x.analysis };
   return url.replace('/api', '').replace(/\/([\w-]+)\/:\w+/g, (_, kind) => `/${kind}/${own[kind] ?? 1}`).replace(/:\w+/g, '1');
 };
 
@@ -176,13 +177,14 @@ const WHO: [string, string][] = [
     GET/POST /api-keys | GET /api-keys/:id/calls | POST /api-keys/:id/revoke | GET /access | GET /access/export | POST /access/status | GET /analyses/waiting | GET /catalog | GET /export | GET /holidays | GET /knowledge/cases | GET /knowledge/cases/:id |
     GET /knowledge/export/cases | GET /knowledge/export/sops | GET /knowledge/files/:id | GET /knowledge/sops | GET /knowledge/sops/:id | GET/POST /manual-todos | GET /me |
     GET /my-visits | GET /notifications | POST /notifications/read | POST /password | GET/POST /phrases | DELETE/PATCH /phrases/:id | GET /roster | GET /roster/logs |
-    GET /roster/shift-types | GET /schedule | GET /tickets | GET /todo | GET/POST /views | DELETE/PATCH /views/:id | GET /views/counts | GET /views/names | PUT /views/prefs |
+    GET /roster/shift-types | GET /schedule | GET /site-entries | GET /site-entries/:id | GET /site-entries/:id/files/:fileId | GET /tickets | GET /todo | GET/POST /views | DELETE/PATCH /views/:id | GET /views/counts | GET /views/names | PUT /views/prefs |
     GET /workbench`],
   ['tam l2 keeper', `
     GET /contacts | GET /contacts/options | GET /message-templates | GET /people | GET /stats | GET /stats/export`],
   ['tam l2', `
     POST /access/import | GET /daily-report | POST /intake/parse | POST /knowledge/cases | POST /knowledge/cases/:id/active | GET /knowledge/draft | POST /knowledge/files |
-    POST /knowledge/import | POST /knowledge/sops | POST /knowledge/sops/:id/active | GET/POST /templates | PATCH /templates/:id | POST /tickets | GET /tickets/by-sn |
+    POST /knowledge/import | POST /knowledge/sops | POST /knowledge/sops/:id/active | GET/POST /templates | PATCH /templates/:id | POST /tickets | GET /tickets/by-sn | POST /site-entries |
+    DELETE/PUT /site-entries/:id | POST /site-entries/:id/files | DELETE /site-entries/:id/files/:fileId |
     GET /tickets/by-sr`],
   ['tam', `
     POST /contacts | DELETE/PATCH /contacts/:id | POST /contacts/import/commit | POST /contacts/import/preview | POST /import | GET /import/batches | POST /import/compare |
