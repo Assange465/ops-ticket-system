@@ -33,6 +33,14 @@ export function Next({ t, plan, open, close, nav }: P & { nav: ReturnType<typeof
   const done = useStepDone(t, nav.batch?.kinds);
   // 从上一张过来时，焦点放在这里，按 Tab 就到按钮。不直接放在按钮上，免得没看就点了
   useEffect(() => { if ((loc.state as any)?.step) box.current?.focus({ preventScroll: true }); }, []);
+  // 办完一步，刚才点的按钮没有了，焦点会掉回页面最上面。放回这里，只用键盘也能接着做；人已经在别处操作时不抢
+  const seenVersion = useRef(t.version);
+  useEffect(() => {
+    if (seenVersion.current === t.version) return;
+    seenVersion.current = t.version;
+    const timer = setTimeout(() => { const at = document.activeElement; if ((!at || at === document.body) && !document.querySelector('dialog[open]')) box.current?.focus({ preventScroll: true }); }, 100);
+    return () => clearTimeout(timer);
+  }, [t.version]);
 
   const send = async (id: string, text: string, [method, url, body]: Send, undo?: Undo) => {
     setBusy(id); setMark(null);
