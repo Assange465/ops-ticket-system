@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { after, before, test } from 'node:test';
 import { app, call, get, ids, newTicket, ok, pool, setup, teardown, upload } from './helper.ts';
 
@@ -156,6 +157,62 @@ test('两人同时抢同一件库存，只有一人成功；取消申请后库�
   const [win, part] = r[0].status === 200 ? [a.id, pa] : [b.id, pb];
   await ok('keeper', 'PATCH', `/tickets/${win}/parts/${part}`, { status: 'cancelled' });
   assert.equal((await pool.query('select status from stock_items where id = $1', [item.id])).rows[0].status, 'in_stock');
+});
+
+test('取消工单：没领走的库存放回，厂商发来的和领走的由库管退回，在途的提醒库管', async () => {
+  const stock = (sn: string) => ok('keeper', 'POST', '/stock', { name: '电源', pn: 'C1', sn, warehouse: '示例仓' }).then((r) => r.id as number);
+  const [kept, taken] = [await stock('CXL-1'), await stock('CXL-2')];
+  const { id } = await newTicket({ parts: ['没领走', '领走了', '厂商发来', '在途', '直接送机房', '待确认'].map((name) => ({ name })) });
+  const part = async (name: string) => (await get(id)).parts.find((p: any) => p.name === name);
+  const patch = async (name: string, body: object) => ok('keeper', 'PATCH', `/tickets/${id}/parts/${(await part(name)).id}`, body);
+  await ok('tam', 'POST', `/tickets/${id}/visits`, { scheduledAt: later(1), engineerId: ids.l1a });
+  await patch('没领走', { stockItemId: kept }); await patch('领走了', { stockItemId: taken });
+  await patch('厂商发来', { status: 'arrived', sn: 'VND-1', rmaNo: 'RMA-1' });
+  await patch('在途', { status: 'in_transit' }); await patch('直接送机房', { status: 'in_transit', deliverTo: 'site' });
+  await ok('l1a', 'POST', `/tickets/${id}/parts/${(await part('领走了')).id}/pick`, {});
+  await ok('tam', 'POST', `/tickets/${id}/cancel`, { reason: '客户撤单' });
+  const states = Object.fromEntries((await get(id)).parts.map((p: any) => [p.name, p.status]));
+  assert.deepEqual(states, { 没领走: 'cancelled', 领走了: 'unused', 厂商发来: 'unused', 在途: 'cancelled', 直接送机房: 'cancelled', 待确认: 'cancelled' });
+  const status = async (x: number) => (await pool.query('select status from stock_items where id = $1', [x])).rows[0].status;
+  assert.deepEqual([await status(kept), await status(taken)], ['in_stock', 'out']);
+  const again = await newTicket({ parts: [{ name: '电源' }] });
+  await ok('keeper', 'PATCH', `/tickets/${again.id}/parts/${(await get(again.id)).parts[0].id}`, { stockItemId: kept });
+  const told = async (who: string) => (await pool.query('select body from notifications where user_id = $1 and ticket_id = $2 and body like $3 order by id', [ids[who], id, '%已取消，%'])).rows.map((r) => r.body.replace(/^\S+ /, ''));
+  assert.deepEqual(await told('keeper'), ['已取消，备件「在途」、「直接送机房」还在路上，请联系发货方', '已取消，备件「领走了」、「厂商发来」没有用上，请登记退回']);
+  assert.deepEqual(await told('l1a'), ['已取消，请把领走的备件「领走了」交回仓库']);
+  // 库管的待办里有这两件，登记以后就没有了
+  const todo = async () => (await ok('keeper', 'GET', '/todo')).rows.filter((r: any) => r.ticketId === id).flatMap((r: any) => r.items.map((i: any) => i.kind));
+  assert.deepEqual(await todo(), ['part_return', 'part_return']);
+  await ok('keeper', 'POST', `/tickets/${id}/parts/${(await part('领走了')).id}/return`, { to: 'warehouse' });
+  await ok('keeper', 'POST', `/tickets/${id}/parts/${(await part('厂商发来')).id}/return`, { to: 'vendor' });
+  assert.equal(await status(taken), 'in_stock');
+  assert.deepEqual(await todo(), []);
+});
+
+test('结单时没有登记使用情况的备件，库管可以登记退回', async () => {
+  const item = (await ok('keeper', 'POST', '/stock', { name: '风扇', pn: 'F1', sn: 'CLS-1', warehouse: '示例仓' })).id;
+  const { id } = await newTicket({ parts: [{ name: '风扇' }] });
+  const p = (await get(id)).parts[0].id;
+  await ok('keeper', 'PATCH', `/tickets/${id}/parts/${p}`, { stockItemId: item });
+  assert.equal((await call('keeper', 'POST', `/tickets/${id}/parts/${p}/return`, { to: 'warehouse' })).status, 409, '没有结单时要走正常流程');
+  await ok('l2', 'POST', `/tickets/${id}/resolve-remote`, { resolution: '重启后恢复' });
+  await ok('tam', 'POST', `/tickets/${id}/close`, { overrideReason: '客户已确认' });
+  await ok('keeper', 'POST', `/tickets/${id}/parts/${p}/return`, { to: 'warehouse' });
+  assert.equal((await pool.query('select status from stock_items where id = $1', [item])).rows[0].status, 'in_stock');
+  assert.equal((await get(id)).parts[0].status, 'unused');
+});
+
+test('以前取消时卡住的库存，升级后放回', async () => {
+  const item = (await ok('keeper', 'POST', '/stock', { name: '网卡', pn: 'N1', sn: 'OLD-1', warehouse: '示例仓' })).id;
+  const { id } = await newTicket({ parts: [{ name: '网卡' }, { name: '厂商发来' }] });
+  await pool.query(`update stock_items set status = 'reserved' where id = $1`, [item]);
+  await pool.query(`update parts set status = 'arrived', stock_item_id = case when name = '网卡' then $2::int end where ticket_id = $1`, [id, item]);
+  await pool.query('update tickets set cancelled_at = now() where id = $1', [id]);
+  const open = await newTicket({ parts: [{ name: '网卡' }] });
+  await pool.query(await readFile(new URL('../migrations/021_release_cancelled_parts.sql', import.meta.url), 'utf8'));
+  assert.equal((await pool.query('select status from stock_items where id = $1', [item])).rows[0].status, 'in_stock');
+  assert.deepEqual((await get(id)).parts.map((p: any) => p.status), ['cancelled', 'unused']);
+  assert.equal((await get(open.id)).parts[0].status, 'requested');
 });
 
 test('送到机房的在途备件不挡住上门', async () => {

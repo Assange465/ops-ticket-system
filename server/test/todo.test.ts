@@ -209,12 +209,12 @@ test('卡单：没到时间放进已挂起，到时间回到负责人手上', as
   assert.deepEqual(await kinds('tam', b.id), ['not_arrived']);
 });
 
-test('取消的工单不出现；取消前没归还的件也不催', async () => {
+test('取消的工单不出现；没归还的件实物还在，库管仍要登记', async () => {
   const { id } = await newTicket({ parts: [{ name: '示例风扇', qty: 1, deliverTo: 'warehouse' }] });
   await sql(`update parts set status = 'unused' where ticket_id = $1`, id);
   assert.deepEqual(await kinds('keeper', id), ['part_return']);
   await ok('tam', 'POST', `/tickets/${id}/cancel`, { reason: '重复报修' });
-  assert.deepEqual([await kinds('keeper', id), await kinds('tam', id), await kinds('admin', id)], [[], [], []]);
+  assert.deepEqual([await kinds('keeper', id), await kinds('tam', id), await kinds('admin', id)], [['part_return'], [], ['part_return']]);
 });
 
 test('分组：先处理、今天、以后，按系统时区分“今天”；豁免的不看 SLA', async () => {

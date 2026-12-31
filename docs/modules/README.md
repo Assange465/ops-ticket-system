@@ -27,7 +27,7 @@
 | S 建单模板和常用语（迁移 018） | 已合并 | Claude | [S-templates.md](S-templates.md) |
 | I 补充：证件号码、签证和电话（迁移 019） | 已合并 | Claude | [I-site-access.md](I-site-access.md) |
 | T 手工待办（迁移 020） | 已合并 | Claude | [T-manual-todos.md](T-manual-todos.md) |
-| 上线安全加固（迁移 023） | `claude/project-thread-fq8uf0` | Claude | [security.md](../security.md) |
+| 上线安全加固（迁移 023） | 已合并 | Claude | [security.md](../security.md) |
 
 A 到 T 都已合并。以后加模块时，迁移编号从 024 开始。
 

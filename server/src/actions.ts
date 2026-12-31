@@ -8,7 +8,7 @@ import { notify, roleIds, sendWebhook, ticketLink } from './notify.ts';
 import { splitSns } from './schemas.ts';
 import { canChangeBad, loadVendorConfig, mutate, partRow, requireOpen, validateAndMergeExtra, type Ctx } from './tickets.ts';
 import { slaState } from './sla.ts';
-import { closeBlockers, defaultBadTo, partBlocks, reviewChecks, type BadTo } from './workflow.ts';
+import { closeBlockers, defaultBadTo, reviewChecks, type BadTo } from './workflow.ts';
 
 const need = (user: User, action: Action) => { if (!can(user, action)) throw forbidden(); };
 const pick = (rows: Row[], id: number, what: string): Row => {
@@ -384,7 +384,7 @@ export function cancelTicket(user: User, ticketId: number, reason: string) {
       await ctx.setChild('visits', v, { status: 'cancelled', cancelReason: reason }, visitLabel(v));
       people.push(...everyone(v));
     }
-    for (const p of ctx.parts.filter((x) => partBlocks(x as any))) await releasePart(ctx, p);
+    await settleParts(ctx);
     ctx.set({ cancelledAt: new Date(), cancelReason: reason });
     await notify(ctx.db, people, ticketId, `${ctx.ticket.number} 已取消：${reason}`, user.id);
   }, reason);
@@ -427,6 +427,30 @@ async function freeStock(ctx: Ctx, p: Row) {
 async function releasePart(ctx: Ctx, p: Row) {
   await freeStock(ctx, p);
   await ctx.setChild('parts', p, { status: 'cancelled', stockItemId: null }, partLabel(p));
+}
+
+/**
+ * 工单取消时处理还没有用掉的备件。没到货的取消；从库存分配、还没领走的放回库存；
+ * 厂商发来已经到货的，和已经领走的，实物还在手里，转成“未使用”，由库管登记放回库存还是还厂商。
+ */
+async function settleParts(ctx: Ctx) {
+  const back: Row[] = [], coming: Row[] = [];
+  for (const p of ctx.parts) {
+    if (p.status === 'picked' || (p.status === 'arrived' && !p.stockItemId)) {
+      await ctx.setChild('parts', p, { status: 'unused' }, partLabel(p));
+      await update(ctx.db, 'parts', p.id, { waitingSince: new Date() });
+      back.push(p);
+    } else if (['requested', 'shortage', 'in_transit', 'arrived'].includes(p.status)) {
+      if (p.status === 'in_transit') coming.push(p);
+      await releasePart(ctx, p);
+    }
+  }
+  const { number, id } = ctx.ticket;
+  const names = (list: Row[]) => list.map((p) => `「${p.name}」`).join('、');
+  const keepers = await roleIds(ctx.db, 'keeper');
+  if (coming.length) await notify(ctx.db, keepers, id, `${number} 已取消，备件${names(coming)}还在路上，请联系发货方`, ctx.user.id);
+  if (back.length) await notify(ctx.db, keepers, id, `${number} 已取消，备件${names(back)}没有用上，请登记退回`, ctx.user.id);
+  for (const who of new Set(back.map((p) => p.pickedBy).filter(Boolean))) await notify(ctx.db, [who], id, `${number} 已取消，请把领走的备件${names(back.filter((p) => p.pickedBy === who))}交回仓库`, ctx.user.id);
 }
 
 const NEXT: Record<string, string[]> = {
@@ -535,13 +559,14 @@ export function returnPart(user: User, ticketId: number, partId: number, input: 
       await notInBatch(ctx, p);
       await ctx.setChild('parts', p, { badStatus: stay ? 'in_warehouse' : 'returned', badSn, rmaNo, returnedAt: stay ? null : new Date(), returnNote }, partLabel(p));
       await update(ctx.db, 'parts', p.id, { waitingSince: stay ? new Date() : null });
-    } else if (p.status === 'unused' && !p.returnedAt) {
+    } else if ((p.status === 'unused' && !p.returnedAt) || (ctx.ticket.closedAt && ['arrived', 'picked'].includes(p.status))) {
       // 从自有库存拿的默认放回去；厂商按 RMA 发来的默认要还
       const vendor = input.to ? input.to === 'vendor' : !p.stockItemId && !!rmaNo;
       if (p.stockItemId && !vendor) await ctx.db.query(`update stock_items set status = 'in_stock' where id = $1`, [p.stockItemId]);
       // 要还厂商的件一直是“已出库”，不会再被分配，库管系统那边也不会变回在库
       if (p.stockItemId && vendor) await ctx.db.query(`update stock_items set status = 'out' where id = $1`, [p.stockItemId]);
-      await ctx.setChild('parts', p, { returnedAt: new Date(), returnTo: vendor ? 'vendor' : 'stock', rmaNo, returnNote }, partLabel(p));
+      // 结单时还没有登记使用情况的，也当作没用上
+      await ctx.setChild('parts', p, { status: 'unused', returnedAt: new Date(), returnTo: vendor ? 'vendor' : 'stock', rmaNo, returnNote }, partLabel(p));
       await update(ctx.db, 'parts', p.id, { waitingSince: vendor ? new Date() : null });
     } else throw conflict('part_state', '没有需要归还的件');
   }, input.note);

@@ -166,14 +166,14 @@ export function ticketTodos(t: Facts, people: Map<number, Person>, now: Date): T
   return out;
 }
 
-/** 坏件和没用上的新件。结单以后也要归还，所以单独查。 */
+/** 坏件和没用上的新件。结单或取消以后也要归还，所以单独查。 */
 const partReturns: TodoSource = {
   async load(db, user, ticketId) {
     const rows = await many(db, `
       select x.id, x.ticket_id, x.name, x.qty, x.bad_status, coalesce(x.waiting_since, x.picked_at, x.requested_at) since
       from parts x join tickets t on t.id = x.ticket_id
       where (x.bad_status = 'pending_return' or (x.status = 'unused' and x.returned_at is null))
-        and $1::int is not null and ${visibleSql(user, '$1')} and ($2::int is null or t.id = $2) and t.cancelled_at is null`, [user.id, ticketId ?? null]);
+        and $1::int is not null and ${visibleSql(user, '$1')} and ($2::int is null or t.id = $2)`, [user.id, ticketId ?? null]);
     return rows.map((p) => ({
       key: `part_return:${p.id}`, kind: 'part_return', ticketId: p.ticketId, visitId: null, partId: p.id, owners: [], role: 'keeper', action: 'handlePart', aside: true,
       ownDeadline: null, since: p.since, text: `${p.badStatus === 'pending_return' ? '坏件待归还' : '没用上的新件待退回'}：${partName(p)}`,
