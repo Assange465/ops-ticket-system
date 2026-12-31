@@ -595,7 +595,7 @@ async function buildChecklistView(
   );
 
   // 一项都没做、现在的模板又和当时不一样时，才需要重新生成
-  const canRegenerate = open && rows.every((r) => r.status === 'pending')
+  const canRegenerate = open && ['planned', 'in_progress'].includes(visit.status) && rows.every((r) => r.status === 'pending')
     && (await resolveVisitItems(db, ticketId)).map((i) => i.itemKey).join() !== rows.map((r) => r.itemKey).join();
   return {
     ticketId,

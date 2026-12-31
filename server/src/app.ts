@@ -14,6 +14,7 @@ import { AppError } from './errors.ts';
 import { idempotency } from './idempotency.ts';
 import auth from './routes/auth.ts';
 import catalog from './routes/catalog.ts';
+import analysis from './routes/analysis.ts';
 import checklists from './routes/checklists.ts';
 import corrections from './routes/corrections.ts';
 import events from './routes/events.ts';
@@ -75,7 +76,7 @@ export async function buildApp(opts: { logger?: boolean } = {}): Promise<Fastify
 
   await app.register(async (api) => {
     api.get('/health', async () => { await pool.query('select 1'); return { ok: true }; });
-    for (const routes of [auth, tickets, corrections, files, parts, catalog, events, stats, exchange, intake, returns, todo, checklists]) await api.register(routes);
+    for (const routes of [auth, tickets, corrections, files, parts, catalog, events, stats, exchange, intake, returns, todo, checklists, analysis]) await api.register(routes);
   }, { prefix: '/api' });
 
   const web = fileURLToPath(new URL('../../web/dist', import.meta.url));

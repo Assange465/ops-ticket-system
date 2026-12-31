@@ -1,5 +1,6 @@
 // 待办：每个人现在要做的事。不存数据库，每次从工单、上门、备件的现状算出来，所以不会和工单对不上。
 import { DateTime } from 'luxon';
+import { analysisTodos } from './analysis.ts';
 import { checklistTodos } from './checklists.ts';
 import { config } from './config.ts';
 import { many, one, pool, type Db, type Row } from './db.ts';
@@ -37,7 +38,8 @@ export interface TodoItem {
   aside?: boolean;
   /** 还没有人跟，每个有这个角色的人都能看到 */
   unowned?: boolean;
-  closures?: { id: number; platform: string }[];
+  /** submit：平台上的结单信息还没有提交 */
+  closures?: { id: number; platform: string; submit: boolean }[];
 }
 
 /** 新模块的待办写成一个来源，加进下面的 sources。传了 ticketId 时只算这一张工单。 */
@@ -59,6 +61,8 @@ export function when(d: Date, now = new Date()): string {
 const on = (d: Date, now: Date) => when(d, now).replace(/^(?=\d)/, ' ');
 const span = (ms: number) => (ms < 60 * MIN ? `${Math.round(ms / MIN)} 分钟` : ms < 48 * HOUR ? `${Math.floor(ms / HOUR)} 小时` : `${Math.floor(ms / 24 / HOUR)} 天`);
 const short = (s: string | null | undefined, n = 60) => { const v = (s ?? '').trim().replace(/\s+/g, ' '); return v.length > n ? `${v.slice(0, n)}…` : v; };
+/** 平台只叫“客户”时，没有要填的外部平台 */
+const needsSubmit = (c: Row) => !c.submittedAt && c.platform !== '客户';
 const partName = (p: Row) => `${p.name}${p.qty > 1 ? ` × ${p.qty}` : ''}`;
 
 const OPEN = 't.closed_at is null and t.cancelled_at is null';
@@ -80,7 +84,7 @@ async function loadFacts(db: Db, user: User, ticketId?: number): Promise<Map<num
     select x.id, x.ticket_id, x.name, x.qty, x.status, x.deliver_to, x.eta, x.requested_at
     from parts x join tickets t on t.id = x.ticket_id where ${where} and x.status in ('requested','shortage','in_transit') order by x.id`, args));
   put('closures', await many(db, `
-    select c.id, c.ticket_id, c.platform, c.status from closures c join tickets t on t.id = c.ticket_id
+    select c.id, c.ticket_id, c.platform, c.status, c.submitted_at from closures c join tickets t on t.id = c.ticket_id
     where ${where} and t.close_requested_at is not null order by c.id`, args));
   for (const t of map.values()) t.cur = currentVisit(t.visits as any) as Row | undefined;
   return map;
@@ -131,7 +135,8 @@ export function ticketTodos(t: Facts, people: Map<number, Person>, now: Date): T
   if (t.closeRequestedAt) {
     const open = t.closures.filter((c) => c.status === 'pending');
     const base = { ...tam, pausable: true, since: t.closeRequestedAt };
-    if (open.length) add('customer_close', t.id, { ...base, action: 'customerClose', closures: open.map((c) => ({ id: c.id, platform: c.platform })), text: `等客户关单：${open.map((c) => c.platform).join('、')}` });
+    if (open.length) add('customer_close', t.id, { ...base, action: 'customerClose', closures: open.map((c) => ({ id: c.id, platform: c.platform, submit: needsSubmit(c) })),
+      text: [['还没提交结单信息', open.filter(needsSubmit)] as const, ['等客户关单', open.filter((c) => !needsSubmit(c))] as const].filter(([, l]) => l.length).map(([w, l]) => `${w}：${l.map((c) => c.platform).join('、')}`).join('；') });
     else add('close', t.id, { ...base, action: 'close', text: '客户都已关单，可以结单' });
   }
   if (t.stuck && !paused(t, now)) {
@@ -172,7 +177,7 @@ const partReturns: TodoSource = {
     }));
   },
 };
-const sources: TodoSource[] = [partReturns, checklistTodos];
+const sources: TodoSource[] = [partReturns, checklistTodos, analysisTodos];
 
 async function loadBoard(db: Db, user: User, ticketId?: number): Promise<Board> {
   const now = new Date();

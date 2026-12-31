@@ -8,6 +8,7 @@ import { config } from './config.ts';
 import { insert, migrate, one, pool } from './db.ts';
 import { createBatch, returnDayPatch, shipBatch } from './part-returns.ts';
 import type { User } from './permissions.ts';
+import { answerAnalysis, createAnalysis } from './analysis.ts';
 import { createTemplate } from './checklists.ts';
 import { createTicket, getTicket } from './tickets.ts';
 import { checkSla } from './jobs.ts';
@@ -203,6 +204,12 @@ for (let i = 0; i < 7; i++) {
 }
 const batch = await createBatch(keeper, { vendor: '示例厂商甲', partIds: inBatch });
 await shipBatch(batch.id, { trackingNo: 'EXP-DEMO-0001' });
+// 厂商分析：一次还在等回复，前一次要求补日志
+const analysed = (await pool.query(`select t.id from tickets t join visits v on v.ticket_id = t.id where v.status = 'in_progress' order by t.id limit 1`)).rows[0]?.id as number | undefined;
+if (analysed) {
+  const a = await createAnalysis(l2, analysed, { problem: '更换后仍然报错，请厂商看日志。', vendorCaseNo: 'CASE-DEMO-01', submittedAt: ago(6) });
+  await answerAnalysis(l2, analysed, a.id, { conclusion: '日志不完整，需要完整的带外日志。', nextStep: 'more_logs', answeredAt: ago(5) });
+}
 // 检查清单：以后的上门都会用到，已经到场的不受影响
 const step = (title: string, stage: 'before' | 'onsite' | 'leave', o = {}) => ({ title, note: null, stage, actor: 'field' as const, required: true, needPhoto: false, needResult: false, blocking: false, ...o });
 await createTemplate(tam, { name: '更换硬件', vendor: '示例厂商甲', siteIds: [], active: true, items: [

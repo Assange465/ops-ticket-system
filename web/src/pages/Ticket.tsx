@@ -4,13 +4,14 @@ import { useAction, useApi } from '../api.ts';
 import { Comments } from '../Comments.tsx';
 import { ArriveDialog, BadToDialog, CloseDialog, CopyButton, EditDialog, FIELD, FinishDialog, HandleDialog, PartDialog, PickDialog, pickupText, ReturnDialog, ReviewDialog, SlaDialog, StuckDialog, TimesDialog, VisitDialog } from '../dialogs.tsx';
 import {
-  computeVisitMissing, DEFAULT_VENDOR_CONFIG, PHOTO_KIND_LABEL, ReasonDialog, type ExtraFieldDef, type RequiredPhotoKind, type VendorConfig,
+  computeVisitMissing, DEFAULT_VENDOR_CONFIG, Form, PHOTO_KIND_LABEL, ReasonDialog, timeOr, useFields, type ExtraFieldDef, type RequiredPhotoKind, type VendorConfig,
 } from '../form.tsx';
 import { BAD, fmt, goodState, inline, PART, ROLE, since, STATUS } from '../format.ts';
 import { Gallery, Upload } from '../Photos.tsx';
 import { useSession } from '../session.tsx';
+import { VendorAnalysis } from '../VendorAnalysis.tsx';
 import { VisitChecklist } from '../VisitChecklist.tsx';
-import { Button, ErrorNote, Loading, Sla, Status } from '../ui.tsx';
+import { Button, Dialog, ErrorNote, Input, Loading, Sla, Status } from '../ui.tsx';
 
 type Open = (d: ReactNode) => void;
 const RESULT: Record<string, string> = { fixed: '已修好', revisit: '需要再次上门' };
@@ -31,7 +32,8 @@ export function Ticket() {
         <div className="stack">
           <Visits t={t} open={setDialog} close={close} />
           <Parts t={t} open={setDialog} close={close} />
-          <Closures t={t} />
+          <VendorAnalysis t={t} />
+          <Closures t={t} open={setDialog} close={close} />
           <Comments t={t} />
           <Files t={t} />
           <History t={t} />
@@ -206,14 +208,31 @@ export function Parts({ t, open, close }: P) {
   );
 }
 
-function Closures({ t }: { t: any }) {
+/** 各平台走到哪一步：我方提交结单信息，然后等客户关单。平台只叫“客户”时没有要填的外部平台 */
+function Closures({ t, open, close }: P) {
   const a = useAction();
   if (!t.closures.length) return null;
   return (
     <section className="panel"><header><h2>客户关单</h2>{t.allowed.customerClose && <Upload ticketId={t.id} kind="closure" label="上传关单凭证" />}</header>
       <ErrorNote error={a.error} />
-      <ul className="lines">{t.closures.map((c: any) => <li key={c.id}><div><b>{c.platform}</b> <span className={`tag ${c.status === 'closed' ? 'ok' : 'warn'}`}>{c.status === 'closed' ? '已关单' : '等客户关单'}</span>{c.closedAt && <div><small>{fmt(c.closedAt)}，{c.updatedByName}登记</small></div>}</div>
-        {t.allowed.customerClose && <Button busy={a.busy} onClick={() => a.run('POST', `/tickets/${t.id}/closures/${c.id}`, { closed: c.status !== 'closed' })}>{c.status === 'closed' ? '撤销' : '客户已关单'}</Button>}</li>)}</ul></section>
+      <ul className="lines">{t.closures.map((c: any) => <li key={c.id}><div><b>{c.platform}</b> <span className={`tag ${c.status === 'closed' ? 'ok' : 'warn'}`}>{c.status === 'closed' ? '已关单' : c.submittedAt || c.platform === '客户' ? '等客户关单' : '还没提交结单信息'}</span>
+          <div><small>{[c.submittedAt && `${fmt(c.submittedAt)} 我方提交${c.submitNote ? `（${c.submitNote}）` : ''}`, c.closedAt && `${fmt(c.closedAt)} 客户关单，${c.updatedByName}登记`].filter(Boolean).join('；')}</small></div></div>
+        {t.allowed.customerClose && t.closeRequestedAt && <div className="row">
+          {c.status !== 'closed' && c.platform !== '客户' && (c.submittedAt ? <Button kind="quiet" busy={a.busy} onClick={() => a.run('POST', `/tickets/${t.id}/closures/${c.id}/submit`, { submitted: false })}>撤销提交</Button>
+            : <><Button kind="quiet" onClick={() => open(<SubmitDialog t={t} c={c} onClose={close} />)}>补登提交</Button><Button busy={a.busy} onClick={() => a.run('POST', `/tickets/${t.id}/closures/${c.id}/submit`, { submitted: true })}>我方已提交</Button></>)}
+          <Button busy={a.busy} onClick={() => a.run('POST', `/tickets/${t.id}/closures/${c.id}`, { closed: c.status !== 'closed' })}>{c.status === 'closed' ? '撤销' : '客户已关单'}</Button></div>}</li>)}</ul></section>
+  );
+}
+
+function SubmitDialog({ t, c, onClose }: { t: any; c: any; onClose: () => void }) {
+  const a = useAction('已登记');
+  const { v, bind } = useFields({ at: '', note: '' });
+  return (
+    <Dialog title={`补登${c.platform}的提交`} onClose={onClose}>
+      <Form submit="保存" busy={a.busy} error={a.error} onSubmit={async () => { if (await a.run('POST', `/tickets/${t.id}/closures/${c.id}/submit`, { submitted: true, at: timeOr(v.at), note: v.note })) onClose(); }}>
+        <Input label="提交时间" type="datetime-local" hint="不填就是现在" {...bind('at')} /><Input label="说明" maxLength={500} {...bind('note')} />
+      </Form>
+    </Dialog>
   );
 }
 
@@ -229,7 +248,7 @@ function History({ t }: { t: any }) {
   const names = new Map<number, string>();
   for (const v of t.visits) { if (v.engineerId) names.set(v.engineerId, v.engineerName); if (v.supportId) names.set(v.supportId, v.supportName); }
   for (const k of ['tam', 'l2', 'followUp']) if (t[`${k}Id`]) names.set(t[`${k}Id`], t[`${k}Name`]);
-  const WORD: Record<string, string> = { ...STATUS, ...PART, ...RESULT, pending: '待审核', approved: '通过', returned: '已退回', pending_return: '待归还', not_required: '不用归还', warehouse: '备件仓', site: '机房', planned: '已安排', finished: '已离场', stuck: '卡单', transferred: '转单', at_risk: '快超时', overdue: '已超时', manual: '手工指定', project: '项目规则', customer: '客户规则', none: '无' };
+  const WORD: Record<string, string> = { ...STATUS, ...PART, ...RESULT, pending: '待审核', approved: '通过', returned: '已退回', pending_return: '待归还', not_required: '不用归还', warehouse: '备件仓', site: '机房', planned: '已安排', finished: '已离场', stuck: '卡单', transferred: '转单', at_risk: '快超时', overdue: '已超时', manual: '手工指定', project: '项目规则', customer: '客户规则', none: '无', waiting: '等厂商回复', answered: '厂商已回复', recovered: '已恢复', retry: '按意见重新处理', need_part: '需要补备件', more_logs: '还要更多日志' };
   const vendor: VendorConfig = t.vendorConfig ?? DEFAULT_VENDOR_CONFIG;
   const extraLabelMap = new Map(vendor.extraFields.map((f) => [f.key, f.label]));
   const srLabel = vendor.srLabel || 'SR';
@@ -251,7 +270,7 @@ function History({ t }: { t: any }) {
     return WORD[v] ?? String(v);
   };
   // 内部记录用，对看历史的人没有意义
-  const hide = ['reviewedAt', 'reviewedBy', 'slaAlerted', 'pickedBy', 'closedBy', 'updatedBy', 'pickedByExternal', 'pickRecordedBy'];
+  const hide = ['reviewedAt', 'reviewedBy', 'slaAlerted', 'pickedBy', 'closedBy', 'updatedBy', 'pickedByExternal', 'pickRecordedBy', 'submittedBy', 'submitRemindedAt', 'closeRemindedAt'];
   return (
     <details className="panel"><summary><b>修改记录</b>（{t.history.length}）</summary>
       <ul className="lines">{t.history.map((h: any) => <li key={h.id}><div><small>{h.userName ?? '系统'} {fmt(h.createdAt)}</small><p><b>{h.action}</b>{h.note && `：${h.note}`}</p>

@@ -126,7 +126,7 @@ function TodoRow({ l, tab, done, setDone, open }: { l: Line; tab: string; done: 
       case 'part_late': return [move(i, true)];
       case 'not_arrived': return [phone, move(i, true)];
       case 'stay_long': return [phone, goTo];
-      case 'customer_close': return (i.closures ?? []).map((c) => B(`closure:${c.id}`, `${c.platform}已关单`, () => act(`closure:${c.id}`, i.key, `${c.platform}已关单`, ['POST', `${base}/closures/${c.id}`, { closed: true }], () => ['POST', `${base}/closures/${c.id}`, { closed: false }])));
+      case 'customer_close': return (i.closures ?? []).flatMap((c) => [c.submit && B(`submit:${c.id}`, `已在${c.platform}提交`, () => act(`submit:${c.id}`, undefined, `已在${c.platform}提交`, ['POST', `${base}/closures/${c.id}/submit`, { submitted: true }], () => ['POST', `${base}/closures/${c.id}/submit`, { submitted: false }])), B(`closure:${c.id}`, `${c.platform}已关单`, () => act(`closure:${c.id}`, i.key, `${c.platform}已关单`, ['POST', `${base}/closures/${c.id}`, { closed: true }], () => ['POST', `${base}/closures/${c.id}`, { closed: false }]))]);
       case 'close': return [B(i.key, '确认结单', () => show(i.key, i, (x, close) => <CloseDialog t={x} onClose={close} />), true)];
       case 'follow_up': return [unstick(`unstick:${t.id}`, i.key), stuck(i.key, i)];
       case 'review': return [<Link key="go" className="btn primary" to={base}>审核</Link>];

@@ -6,7 +6,11 @@ import { Button, ErrorNote, toast } from './ui.tsx';
 
 export const KIND: Record<string, string> = { fault: '故障现场', pickup: '取件', onsite: '维修过程', part: '备件标签', closure: '关单凭证', handover: '坏件签收', other: '其他' };
 
-export function Upload({ ticketId, visitId, kind, label = '上传照片', onDone }: { ticketId: number; visitId?: number; kind: string; label?: string; onDone?: (ids: number[]) => void }) {
+export const Upload = ({ ticketId, visitId, kind, label = '上传照片', onDone }: { ticketId: number; visitId?: number; kind: string; label?: string; onDone?: (ids: number[]) => void }) => (
+  <UploadFiles url={`/tickets/${ticketId}/attachments?kind=${kind}${visitId ? `&visitId=${visitId}` : ''}`} accept="image/jpeg,image/png,image/webp,image/heic,application/pdf" label={label} onDone={onDone} />
+);
+
+export function UploadFiles({ url, accept, label, onDone }: { url: string; accept: string; label: string; onDone?: (ids: number[]) => void }) {
   const qc = useQueryClient();
   const ref = useRef<HTMLInputElement>(null);
   const [left, setLeft] = useState(0);
@@ -19,7 +23,7 @@ export function Upload({ ticketId, visitId, kind, label = '上传照片', onDone
       setLeft(files.length - i);
       const f = new FormData();
       f.append('file', files[i]!);
-      try { ids.push((await api('POST', `/tickets/${ticketId}/attachments?kind=${kind}${visitId ? `&visitId=${visitId}` : ''}`, f)).id); } catch (e) { bad.push(files[i]!); error = e; }
+      try { ids.push((await api('POST', url, f)).id); } catch (e) { bad.push(files[i]!); error = e; }
     }
     setLeft(0);
     if (ids.length) onDone?.(ids);
@@ -28,7 +32,7 @@ export function Upload({ ticketId, visitId, kind, label = '上传照片', onDone
   };
   return (
     <div className="stack tight">
-      <input ref={ref} type="file" hidden multiple accept="image/jpeg,image/png,image/webp,image/heic,application/pdf" onChange={(e) => { const fs = [...(e.target.files ?? [])]; e.target.value = ''; if (fs.length) void send(fs); }} />
+      <input ref={ref} type="file" hidden multiple accept={accept} onChange={(e) => { const fs = [...(e.target.files ?? [])]; e.target.value = ''; if (fs.length) void send(fs); }} />
       <Button busy={left > 0} onClick={() => ref.current!.click()}>{left ? `正在上传，还剩 ${left} 个` : label}</Button>
       {failed && <><ErrorNote error={failed.error} /><Button onClick={() => send(failed.files)}>重传没成功的 {failed.files.length} 个</Button></>}
     </div>
