@@ -13,6 +13,7 @@ import { Checklists } from './pages/Checklists.tsx';
 import { Contacts } from './pages/Contacts.tsx';
 import { Field } from './pages/Field.tsx';
 import { ImportPage } from './pages/Import.tsx';
+import { Knowledge } from './pages/Knowledge.tsx';
 import { Login, ChangePassword } from './pages/Login.tsx';
 import { Messages } from './pages/Messages.tsx';
 import { NewTicket } from './pages/NewTicket.tsx';
@@ -78,6 +79,7 @@ function Shell() {
     ['/parts', '备件', s.can.handlePart],
     ['/reviews', '审核日报', s.can.review],
     ['/templates', s.can.create ? '模板和常用语' : '常用语', true],
+    ['/knowledge', 'SOP 和故障库', true],
     ['/reports', '统计', office],
     ['/import', '导入', s.can.import],
     ['/contacts', '负责人', office],
@@ -108,6 +110,7 @@ function Shell() {
           <Route path="/parts/returns/:id" element={<Returns />} />
           <Route path="/reviews" element={<Reviews />} />
           <Route path="/templates/*" element={<Templates />} />
+          <Route path="/knowledge/*" element={<Knowledge />} />
           <Route path="/reports" element={<Reports />} />
           <Route path="/import" element={<ImportPage />} />
           <Route path="/checklists" element={<Checklists />} />

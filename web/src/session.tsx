@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 
 export interface Session {
   user: { id: number; username: string; name: string; roles: string[]; mustChangePassword: boolean };
-  can: { create: boolean; edit: boolean; stuck: boolean; import: boolean; manage: boolean; handlePart: boolean; review: boolean; schedule: boolean; templates: boolean };
+  can: { create: boolean; edit: boolean; stuck: boolean; knowledge: boolean; import: boolean; manage: boolean; handlePart: boolean; review: boolean; schedule: boolean; templates: boolean };
   settings: { timezone: string; slaStop: string; slaRiskHours: number; overtimeCategories: string[]; sourceUrl: string };
 }
 export const SessionContext = createContext<Session | null>(null);

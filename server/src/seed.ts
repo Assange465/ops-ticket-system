@@ -13,6 +13,7 @@ import { createTemplate } from './checklists.ts';
 import { createContact } from './contacts.ts';
 import { createTemplate as createMessageTemplate } from './messages.ts';
 import { createTicket, getTicket } from './tickets.ts';
+import { createCase, createSop } from './knowledge/store.ts';
 import { checkSla } from './jobs.ts';
 
 const DEMO_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
@@ -252,6 +253,11 @@ await createTemplate(tam, { name: '更换硬件', vendor: '示例厂商甲', sit
   step('和驻场核对设备 SN', 'onsite', { needResult: true, blocking: true, note: '核对机柜、U 位和 SN，填写谁确认的' }), step('更换前拍照', 'onsite', { needPhoto: true }), step('确认业务已经停止', 'onsite'),
   step('清点工具，锁好机柜', 'leave'), step('打扫现场', 'leave', { required: false }),
 ] });
+// SOP 和故障案例：按型号和故障类型推荐到工单
+const doc = { summary: null, body: '', url: null, vendors: [], models: [], faultTypes: [], files: [] };
+await createSop(l2, { ...doc, title: '更换硬盘', kind: '操作手册', summary: '适用于热插拔硬盘，不用关机。', faultTypes: ['硬盘故障'], body: '1. 点亮定位灯，和驻场核对槽位和旧盘 SN。\n2. 按下卡扣，等 30 秒再拔出。\n3. 插入新盘，确认指示灯变绿。\n4. 查看重建进度，拍照留存。' });
+await createSop(l2, { ...doc, title: 'NX-4200 主板更换', kind: '操作手册', vendors: ['示例厂商甲'], models: ['NX-4200'], faultTypes: ['主板故障'], body: '更换前导出带外配置。\n更换后写回序列号，再核对固件版本。' });
+await createCase(l2, { title: '更换电源后仍然报警', symptom: '更换电源模块后，带外仍显示电源告警。', cause: '背板接口积灰，接触不良。', solution: '断电清洁背板接口后恢复。', level: 'P2', state: 'solved', vendors: ['示例厂商甲'], models: ['NX-4200'], faultTypes: ['电源故障'], files: [] });
 await checkSla();
 console.log(`演示数据已写入。账号：${Object.keys(users).join('、')}，密码都是 ${PASSWORD}`);
 await pool.end();
