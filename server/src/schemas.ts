@@ -1,14 +1,20 @@
 import { z } from 'zod';
 import { DEMO_PASSWORD } from './auth.ts';
 import { badRequest } from './errors.ts';
+import { labelOf, messageOf, withLabel } from './field-labels.ts';
 import { ROLES } from './permissions.ts';
 import { BAD_TO } from './workflow.ts';
 
-export function parse<T extends z.ZodType>(schema: T, data: unknown): z.output<T> {
+/**
+ * 检查输入，不对就返回 400。提示用页面上的中文名称，details.issues 里保留原来的字段名给程序用。
+ * 同一个字段在不同表单里叫法不同时，用 labels 指定
+ */
+export function parse<T extends z.ZodType>(schema: T, data: unknown, labels?: Record<string, string>): z.output<T> {
   const r = schema.safeParse(data ?? {});
   if (r.success) return r.data;
-  const issues = r.error.issues.map((i) => ({ field: i.path.join('.'), message: i.message }));
-  throw badRequest(`填写有误：${issues.map((i) => `${i.field ? i.field + ' ' : ''}${i.message}`).join('；')}`, { issues });
+  const issues = r.error.issues.map((i) => ({ field: i.path.join('.'), message: messageOf(i, data) }));
+  const lines = r.error.issues.map((i, n) => withLabel(labelOf(i.path, labels), issues[n]!.message));
+  throw badRequest(`填写有误：${[...new Set(lines)].join('；')}`, { issues });
 }
 
 export const id = z.coerce.number().int().positive().max(2147483647);
@@ -16,9 +22,9 @@ export const text = (max: number) => z.string().trim().min(1, '不能为空').ma
 /** 可清空的文本：空字符串存为 null */
 export const optText = (max: number) => z.string().trim().max(max, `最多 ${max} 个字`).transform((s) => s || null).nullish();
 /** 必须带时区的 ISO 时间，例如 2026-01-02T03:04:00Z */
-export const time = z.iso.datetime({ offset: true, message: '时间格式不对' }).transform((s) => new Date(s))
+export const time = z.iso.datetime({ offset: true, message: '格式不对' }).transform((s) => new Date(s))
   .refine((d) => d.getUTCFullYear() >= 2000 && d.getUTCFullYear() < 2100, '年份不对');
-export const day = z.iso.date('日期格式不对');
+export const day = z.iso.date('格式不对');
 /** 只接受 http 和 https，挡住 javascript: 之类的脚本链接 */
 export const httpUrl = z.string().trim().max(1000).refine((s) => {
   if (!s) return true;
@@ -50,10 +56,10 @@ const ticketFields = {
 export const EXTRA_MAX_BYTES = 16_384;
 export const extraMap = z.record(z.string().max(80), z.unknown()).refine(
   (o) => Buffer.byteLength(JSON.stringify(o), 'utf8') <= EXTRA_MAX_BYTES,
-  '自定义字段内容过大',
+  '内容过大',
 );
 export const photoKind = z.enum(['fault', 'onsite', 'part']);
-export const extraFieldKey = z.string().trim().regex(/^[a-z0-9_]{1,40}$/, '键名只能用小写字母、数字和下划线，最多 40 位');
+export const extraFieldKey = z.string().trim().regex(/^[a-z0-9_]{1,40}$/, '只能用小写字母、数字和下划线，最多 40 位');
 export const extraField = z.strictObject({
   key: extraFieldKey,
   label: text(50),
@@ -64,7 +70,7 @@ export const extraField = z.strictObject({
   active: z.boolean().optional(),
 }).superRefine((f, ctx) => {
   if (f.type === 'select' && f.options.length === 0) {
-    ctx.addIssue({ code: 'custom', path: ['options'], message: '下拉选择必须至少提供一个选项' });
+    ctx.addIssue({ code: 'custom', path: ['options'], message: '不能为空，下拉选择至少要有一个' });
   }
 });
 /** 每月几号把坏件还给厂商。最大 28，保证每个月都有这一天 */
@@ -77,7 +83,7 @@ export const vendor = z.strictObject({
   requireNewSn: z.boolean().default(true),
   requireBadSn: z.boolean().default(true),
   closePlatforms: tags.default([]),
-  extraFields: z.array(extraField).max(20, '最多 20 个自定义字段').default([]),
+  extraFields: z.array(extraField).max(20, '最多 20 个').default([]),
   returnDay: returnDay.default(null),
 });
 export const vendorPatch = z.strictObject({
@@ -88,7 +94,7 @@ export const vendorPatch = z.strictObject({
   requireNewSn: z.boolean(),
   requireBadSn: z.boolean(),
   closePlatforms: tags,
-  extraFields: z.array(extraField).max(20, '最多 20 个自定义字段'),
+  extraFields: z.array(extraField).max(20, '最多 20 个'),
   returnDay,
 }).partial();
 
@@ -110,9 +116,9 @@ export const ticketEdit = z.strictObject({
 const visitFields = {
   scheduledAt: orNull(time), engineerId: orNull(id), supportId: orNull(id), externalPeople: optText(200),
   onsiteConfirmed: z.boolean(), workerCount: z.number().int().min(0).max(99), workerConfirmed: z.boolean(), workerNote: optText(500),
-  plannedMinutes: orNull(z.number().int().min(1, '预计工时要大于 0').max(43200, '预计工时最多 30 天')),
+  plannedMinutes: orNull(z.number().int().min(1, '要大于 0').max(43200, '最多 30 天')),
   /** 派多个人时用。写了就代替 engineerId 和 supportId */
-  crew: z.array(z.strictObject({ userId: id, role: z.enum(['lead', 'engineer', 'support']) })).max(30, '一次上门最多 30 人'),
+  crew: z.array(z.strictObject({ userId: id, role: z.enum(['lead', 'engineer', 'support']) })).max(30, '一次最多 30 人'),
 };
 const crewMinutes = z.array(z.strictObject({ userId: id, minutes: z.number().int().min(0).max(4320, '一个人最多 72 小时') })).max(30);
 export const visitHours = z.strictObject({ crew: crewMinutes.min(1), reason: text(500) });
@@ -162,14 +168,14 @@ export const returnSign = z.strictObject({
   missing: z.array(z.strictObject({ itemId: id, reason: text(500) })).max(500).default([]),
 });
 
-export const password = z.string().min(10, '至少 10 位').max(200).refine((p) => p !== DEMO_PASSWORD, '这是演示账号公开的密码，请换一个');
+export const password = z.string().min(10, '至少 10 位').max(200).refine((p) => p !== DEMO_PASSWORD, '不能用演示账号公开的密码，请换一个');
 export const username = z.string().trim().regex(/^[A-Za-z0-9_.@-]{2,60}$/, '只能用字母、数字和 _ . @ -，2 到 60 位');
 export const userFields = z.strictObject({
-  username, name: text(80), roles: z.array(z.enum(ROLES as [string, ...string[]])).min(1, '至少选一个角色').transform((a) => [...new Set(a)]),
+  username, name: text(80), roles: z.array(z.enum(ROLES as [string, ...string[]])).min(1, '至少选一个').transform((a) => [...new Set(a)]),
   region: optText(50), phone: optText(50), active: z.boolean(),
 });
 const country = text(50);
-const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d(:\d\d)?$/, '时间格式应为 18:00');
+const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d(:\d\d)?$/, '格式应为 18:00');
 const slaKind = z.enum(['none', 'hours', 'calendar_days', 'business_days', 'business_hours']);
 const slaStopAt = z.enum(['closed', 'resolved']);
 const priorityEnum = z.enum(['P1', 'P2', 'P3', 'P4']);
@@ -191,7 +197,7 @@ export const project = z.strictObject({
 });
 export const site = z.strictObject({
   code: text(50), name: text(100), country, address: optText(300), contact: optText(200), onsiteConfirmRequired: z.boolean(),
-  timezone: z.string().refine((tz) => { try { new Intl.DateTimeFormat('en', { timeZone: tz }); return true; } catch { return false; } }, '时区不存在'),
+  timezone: z.string().refine((tz) => { try { new Intl.DateTimeFormat('en', { timeZone: tz }); return true; } catch { return false; } }, '不存在，请从列表里选'),
   workerChannel: optText(200), workerContact: optText(200), active: z.boolean(),
 });
 export const slaPolicy = z.strictObject({

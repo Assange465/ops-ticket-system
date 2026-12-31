@@ -52,7 +52,7 @@ function Requests({ rows, open, close }: P) {
             <td><Link {...link(p.ticketId)}>{p.title}</Link><div><small>{p.siteName} <span className="mono">{p.sr}</span></small></div></td>
             <td><span className={`tag ${p.status === 'shortage' ? 'bad' : ['requested', 'in_transit'].includes(p.status) ? 'warn' : ''}`}>{PART[p.status]}</span>{p.badStatus && <span className={`tag ${BAD[p.badStatus]![1]}`}>{BAD[p.badStatus]![0]}</span>}{good && <span className={`tag ${good[1]}`}>{good[0]}</span>}
               {waiting && p.eta && Date.parse(p.eta) < Date.now() && <span className="tag bad">过了预计到货时间</span>}
-              {p.waitingSince && <div><small>已经 {since(p.waitingSince)}</small></div>}</td>
+              {p.waitingSince && <div><small className="nowrap">已经 {since(p.waitingSince)}</small></div>}</td>
             <td data-l="上门">{p.scheduledAt ? <>{fmt(p.scheduledAt)}<div><small>{p.engineerName}</small></div></> : <small>未预约</small>}</td>
             <td><small>{[p.deliverTo === 'site' && '直接送机房', p.eta && waiting && `预计 ${fmt(p.eta)}`, p.warehouse, p.rmaNo && `RMA ${p.rmaNo}`, p.sn && `新件 ${inline(p.sn)}`, p.badSn && `坏件 ${inline(p.badSn)}`, p.pickedByName && `${p.pickedByName} 取走`, p.handoverTo && `交给 ${p.handoverTo}`,
               p.batchNumber && `在批次 ${p.batchNumber} 里`, `${p.requestedByName ?? '系统'}申请`, p.note].filter(Boolean).join('，')}</small></td>

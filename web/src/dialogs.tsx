@@ -105,7 +105,7 @@ export function EditDialog({ t, onClose }: Props) {
           <Select label="机房" required {...bind('siteId')}>{cat?.sites.filter((p: any) => p.active || p.id === t.siteId).map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}</Select>
           <Area label="故障描述" rows={5} maxLength={10000} {...bind('description')} />
           <Input label="故障类型" hint="多个用逗号分开" {...bind('faultTypes')} />
-          <Select label="优先级" {...bind('priority')} disabled={!t.allowed.editSla} hint={t.allowed.editSla ? '改优先级可能会重算 SLA' : '会影响 SLA，需要改时请找 TAM'}>{['P1', 'P2', 'P3', 'P4'].map((p) => <option key={p}>{p}</option>)}</Select><Check label="高危操作" {...check('highRisk')} />
+          <Select label="优先级" {...bind('priority')} disabled={!t.allowed.editSla} hint={t.allowed.editSla ? (t.slaDueAt && (t.slaDueFixed || !t.slaPolicyId) ? 'SLA 截止时间是手工填写或导入的，改优先级不会动它' : '改优先级可能会重算 SLA 截止时间') : '会影响 SLA，需要改时请找 TAM'}>{['P1', 'P2', 'P3', 'P4'].map((p) => <option key={p}>{p}</option>)}</Select><Check label="高危操作" {...check('highRisk')} />
           {['deviceSn', 'deviceModel', 'room', 'rack', 'uPosition', 'faultPosition', 'contact'].map((k) => <Input key={k} label={FIELD[k]!} maxLength={k === 'contact' ? 200 : k.startsWith('device') || k === 'faultPosition' ? 100 : 50} {...bind(k)} />)}
           <Input label="SOP 链接" type="url" maxLength={1000} {...bind('sopUrl')} />
           <PersonSelect label="TAM" role="tam" people={people} {...bind('tamId')} /><PersonSelect label="二线支持" role="l2" people={people} {...bind('l2Id')} />
@@ -152,7 +152,7 @@ export function SlaDialog({ t, onClose }: Props) {
       <Form submit="保存" busy={a.busy} error={a.error} onSubmit={save}>
         <Input label="报修时间" type="datetime-local" required {...bind('reportedAt')} />
         <Select label="SLA 规则" {...bind('slaPolicyId')} hint="选了具体规则后，改项目或优先级不会换掉它"><option value="">{t.slaPolicyId ? '自动：按项目或客户的规则' : '没有使用规则'}</option>{cat?.slaPolicies.map((p: any) => <option key={p.id} value={p.id}>{p.code}{p.note && `：${p.note}`}</option>)}</Select>
-        <Input label="SLA 截止" type="datetime-local" {...bind('slaDueAt')} hint="只改报修时间或规则时，截止时间会自动重算。在这里填写则以填写的为准。" />
+        <Input label="SLA 截止" type="datetime-local" {...bind('slaDueAt')} hint={t.slaDueAt && (t.slaDueFixed || !t.slaPolicyId) ? '现在的时间是手工填写或导入的，改优先级、报修时间不会动它。改选规则或清空这里，就重新按规则计算' : '改报修时间、优先级或规则时会自动重算。在这里填写后，就一直用填写的'} />
         {needReason && <Area label="修改原因" required maxLength={500} {...bind('reason')} />}
         <Select label="超时原因" {...bind('overtimeCategory')}><option value="">未填写</option>{s.settings.overtimeCategories.map((c) => <option key={c}>{c}</option>)}</Select>
         <Area label="超时说明" maxLength={1000} {...bind('overtimeReason')} />

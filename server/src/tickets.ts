@@ -462,9 +462,13 @@ export async function editTicket(user: User, id: number, version: number, patch:
       if (regularPatch.slaExempt && !(regularPatch.exemptReason ?? ticket.exemptReason)) throw badRequest('超时豁免需要写明原因');
       if (regularPatch.reportedAt && regularPatch.reportedAt.getTime() > Date.now() + 5 * 60_000) throw badRequest('报修时间不能晚于现在');
       const picked = changed.includes('slaPolicyId');
-      // 没有规则却有截止时间：是从旧系统导入或手工填写的合同时间，只有明确改选规则时才重算
-      const fixedDue = !ticket.slaPolicyId && !!ticket.slaDueAt && !picked;
-      const recompute = !fixedDue && changed.some((f) => ['reportedAt', 'siteId', 'projectId', 'priority', 'slaPolicyId'].includes(f));
+      // 清空截止时间，就是不要手工填的，回到按规则算
+      const cleared = changed.includes('slaDueAt') && !regularPatch.slaDueAt;
+      const typed = changed.includes('slaDueAt') && !cleared;
+      if (cleared) delete regularPatch.slaDueAt;
+      // 截止时间是手工填写的，或者是从旧系统导入的合同时间（没有规则却有截止时间），只有改选规则或清空它时才重算
+      const fixedDue = !!ticket.slaDueAt && (ticket.slaDueFixed || !ticket.slaPolicyId) && !picked && !cleared;
+      const recompute = cleared || (!fixedDue && changed.some((f) => ['reportedAt', 'siteId', 'projectId', 'priority', 'slaPolicyId'].includes(f)));
       // 选了具体规则就是手工指定；清空则回到按项目和客户自动选
       const manualPolicyId = picked ? regularPatch.slaPolicyId : ticket.slaSource === 'manual' ? ticket.slaPolicyId : null;
       const { slaPolicyId: _picked, ...rest } = regularPatch;
@@ -482,6 +486,8 @@ export async function editTicket(user: User, id: number, version: number, patch:
         });
         ctx.set(regularPatch.slaDueAt === undefined ? { ...sla, slaDueAt } : sla);
       }
+      if (typed) ctx.setSilent({ slaDueFixed: true });
+      else if (recompute && regularPatch.slaDueAt === undefined) ctx.setSilent({ slaDueFixed: false });
       if (changed.includes('slaDueAt') || (recompute && regularPatch.slaDueAt === undefined)) ctx.set({ slaAlerted: null });
       const people = ['tamId', 'l2Id'].filter((f) => changed.includes(f)).map((f) => ticket[f]);
       await notify(db, people, id, `${ticket.number} 已指派给你跟进：${ticket.title}`, user.id);

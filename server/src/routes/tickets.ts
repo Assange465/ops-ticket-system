@@ -138,7 +138,7 @@ export default async function tickets(app: FastifyInstance) {
   app.post('/tickets', async (req, reply) => {
     const user = need(req, 'create');
     reply.code(201);
-    return createTicket(user, s.parse(s.ticketCreate, req.body));
+    return createTicket(user, s.parse(s.ticketCreate, req.body, { name: '备件名称' }));
   });
   const tid = (req: { params: unknown }) => s.parse(z.object({ id: s.id }), req.params).id;
   const sub = (req: { params: unknown }) => s.parse(z.object({ id: s.id, sub: s.id }), req.params);
@@ -200,7 +200,7 @@ export default async function tickets(app: FastifyInstance) {
     return { ok: true };
   });
 
-  app.post('/tickets/:id/parts', (req) => act.requestPart(me(req), tid(req), s.parse(s.partRequest, req.body)));
+  app.post('/tickets/:id/parts', (req) => act.requestPart(me(req), tid(req), s.parse(s.partRequest, req.body, { name: '备件名称' })));
   app.patch('/tickets/:id/parts/:sub', async (req) => {
     const { id, sub: p } = sub(req);
     await act.handlePart(me(req), id, p, s.parse(s.partHandle, req.body));

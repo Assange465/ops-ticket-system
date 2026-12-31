@@ -24,7 +24,7 @@ export function TicketTable({ rows, status = true, from = '工单列表', pick }
               <div className="row tight"><small className="mono">{t.sr}</small>{t.priority !== 'P3' && <span className={`tag ${t.priority === 'P1' ? 'bad' : ''}`}>{t.priority}</span>}{t.highRisk && <span className="tag bad">高危</span>}{t.stuck && <span className="tag warn" title={t.stuckReason}>{t.stuck === 'stuck' ? '卡单' : '转单'}</span>}</div>
             </td>
             <td>{t.siteName}{t.rack && ` ${t.rack}`}<div><small>{t.projectName}{t.deviceSn && <> <span className="mono">{t.deviceSn}</span></>}</small></div></td>
-            {status && <td><Status value={t.status} /><div><small>{since(t.statusSince)}</small></div></td>}
+            {status && <td><Status value={t.status} /><div><small className="nowrap">{since(t.statusSince)}</small></div></td>}
             <td><Sla state={t.slaState} due={t.slaDueAt} />{t.slaDueAt && <div><small>截止 <When at={t.slaDueAt} /></small></div>}</td>
             <td data-l="上门">{t.scheduledAt ? <><When at={t.scheduledAt} /><div><small>{t.engineerName ?? '未派人'}{t.visitSeq > 1 && `，第 ${t.visitSeq} 次`}</small></div></> : <small>{t.partsWaiting ? `等 ${t.partsWaiting} 项备件` : '未预约'}</small>}</td>
             <td data-l="TAM">{t.tamName ?? <small>未指定</small>}</td>
