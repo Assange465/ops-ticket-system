@@ -3,7 +3,7 @@ import { NavLink, useLocation } from 'react-router';
 import { Button } from './ui.tsx';
 
 /** 每天用的，按这个顺序排。手机上只直接显示前 3 个 */
-const DAILY = ['/workbench', '/field', '/tickets', '/parts', '/reviews', '/schedule'];
+const DAILY = ['/workbench', '/field', '/tickets', '/parts', '/reviews', '/schedule', '/roster'];
 const MANAGE = ['/reports', '/import', '/checklists', '/admin'];
 /** 没有写在上面的都放“资料” */
 const TITLES = ['', '资料', '管理'];
