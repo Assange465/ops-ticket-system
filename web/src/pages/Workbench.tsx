@@ -79,7 +79,7 @@ function ByStatus() {
         <section key={g.status} className="stack tight">
           <div className="head"><h2>{STATUS[g.status]} <span className="dim num">{g.rows[0].groupTotal}</span></h2>
             <small>{isMine(g.who) ? '等你处理' : `等${ROLE[g.who]}处理`}{g.rows[0].groupTotal > SHOW && <>，<Link to={`/tickets?status=${g.status}${m}`}>查看全部</Link></>}</small></div>
-          <TicketTable rows={g.rows.slice(0, SHOW)} status={false} pick={pick} />
+          <TicketTable rows={g.rows.slice(0, SHOW)} status={false} from={STATUS[g.status]} pick={pick} />
         </section>))}
       <BulkBar pick={pick} />
     </>

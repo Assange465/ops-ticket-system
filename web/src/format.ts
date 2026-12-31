@@ -5,16 +5,17 @@ const partsOf = (d: Date, zone = tz) => {
   const p = new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(d);
   return Object.fromEntries(p.map((x) => [x.type, x.value])) as Record<string, string>;
 };
-export const dayOf = (v: string | Date) => { const p = partsOf(new Date(v)); return `${p.year}-${p.month}-${p.day}`; };
+/** 不填 zone 就是系统时区；机房当地的日期传机房时区 */
+export const dayOf = (v: string | Date, zone?: string) => { const p = partsOf(new Date(v), zone); return `${p.year}-${p.month}-${p.day}`; };
 export const today = () => dayOf(new Date());
 export const addDays = (day: string, n: number) => new Date(Date.parse(day + 'T00:00:00Z') + n * 86400_000).toISOString().slice(0, 10);
 export const weekday = (day: string) => '周' + '日一二三四五六'[new Date(day + 'T00:00:00Z').getUTCDay()];
 
 /** 12-31 14:05；不是今年时带年份 */
-export function fmt(v: string | Date | null | undefined): string {
+export function fmt(v: string | Date | null | undefined, zone?: string): string {
   if (!v) return '';
-  const p = partsOf(new Date(v));
-  const y = p.year === partsOf(new Date()).year ? '' : p.year + '-';
+  const p = partsOf(new Date(v), zone);
+  const y = p.year === partsOf(new Date(), zone).year ? '' : p.year + '-';
   return `${y}${p.month}-${p.day} ${p.hour}:${p.minute}`;
 }
 /** 机房当地的时间，例如“当地 12-31 09:00”。和系统时间一样时返回空，不用重复显示。 */
@@ -24,7 +25,7 @@ export function siteTime(v: string | Date | null | undefined, zone: string | nul
   if (['year', 'month', 'day', 'hour', 'minute'].every((k) => a[k] === b[k])) return '';
   return `当地 ${b.month}-${b.day} ${b.hour}:${b.minute}`;
 }
-export const fmtClock = (v: string) => { const p = partsOf(new Date(v)); return `${p.hour}:${p.minute}`; };
+export const fmtClock = (v: string, zone?: string) => { const p = partsOf(new Date(v), zone); return `${p.hour}:${p.minute}`; };
 
 /** 时间输入框一律按系统时区填写，不受电脑时区影响 */
 export const toInput = (v: string | Date | null | undefined) => {

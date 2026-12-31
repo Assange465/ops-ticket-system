@@ -248,3 +248,37 @@ aside nav { gap: 14px; overflow-y: auto; align-content: start; } .nav-group { di
 input.pick { float: left; width: 20px; height: 20px; margin: 1px 10px 6px 0; accent-color: var(--brand); cursor: pointer; } tr.picked { background: color-mix(in srgb, var(--brand) 9%, var(--surface)); }
 .bulk { position: sticky; bottom: 0; z-index: 3; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; background: var(--surface); border: 1px solid var(--brand); border-radius: var(--radius); padding: 10px 14px; box-shadow: 0 -4px 16px #0002; } .bulk b { margin-inline-end: 8px; }
 @media (max-width: 720px) { input.pick { width: 24px; height: 24px; margin: 0 12px 12px 0; } .bulk { padding: 8px 10px; gap: 6px; } .bulk .btn { padding: 0 10px; } }
+
+/* 工单页：下一步、连续处理、更多菜单、进展 */
+.head.keep { flex-wrap: nowrap; align-items: flex-start; } .head.keep > .row { flex: none; flex-wrap: nowrap; }
+.batch { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; font-size: var(--s); } .batch .btn { min-height: 34px; padding: 4px 12px; font-size: var(--s); } .batch .grow { flex: 1 1 auto; }
+.next { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-items: start; justify-content: stretch; } .next:focus { outline: none; } .next > .note { justify-content: start; }
+.next .step { display: grid; gap: 10px; } .next .split { grid-template-columns: minmax(0, 1fr) auto; align-items: center; } .next .also { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; padding-top: 10px; border-top: 1px dashed var(--line); }
+.next .step.split .acts { justify-content: flex-end; } .next .stack.tight > .btn { justify-self: start; }
+.done-step { display: grid; gap: 8px; padding: 10px 14px; border-radius: var(--radius); background: var(--ok-bg); color: var(--ok); } .done-step.row { display: flex; } .done-step .btn.quiet { color: inherit; text-decoration: underline; }
+.menu { position: absolute; top: calc(100% + 4px); right: 0; z-index: 6; min-width: 180px; display: grid; gap: 2px; padding: 6px; background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--radius); box-shadow: 0 8px 24px #0004; } .menu.up { top: auto; bottom: calc(100% + 4px); }
+.menu .btn { justify-content: flex-start; border-color: transparent; background: transparent; white-space: nowrap; } .menu .btn:hover:not(:disabled) { background: var(--sunken); border-color: transparent; } .menu-back { position: fixed; inset: 0; z-index: 5; }
+.flow > .stack > :empty { display: none; } details.panel > summary h2 { display: inline; } details.panel > summary { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; padding: 0; } details.panel > summary::before { content: "▸"; color: var(--dim); } details.panel[open] > summary::before { content: "▾"; }
+details.panel[open] > summary { margin-bottom: 12px; } #visit > .visit { padding: 0; border: 0; background: none; } #visit:focus, #analysis:focus { outline: none; }
+details.panel > dl + .btn { margin-top: 12px; } .progress > .event { padding: 6px 0; } .progress > li { border-bottom-style: dashed; }
+.toasts { pointer-events: none; }
+@media (max-width: 1000px) {
+  .cols.flow { display: flex; flex-direction: column; align-items: stretch; } .flow > .stack { display: contents; }
+  .o1 { order: 1; } .o2 { order: 2; } .o3 { order: 3; } .o4 { order: 4; } .o5 { order: 5; } .o6 { order: 6; } .o7 { order: 7; } .o8 { order: 8; } .o9 { order: 9; } .o10 { order: 10; } .o11 { order: 11; } .o12 { order: 12; } .o13 { order: 13; }
+}
+@media (min-width: 721px) { .wide-only { display: inline; } }
+@media (max-width: 720px) {
+  .wide-only { display: none; } .batch .btn { min-height: 44px; }
+  .next .split { grid-template-columns: minmax(0, 1fr); } .next .step.split .acts { justify-content: flex-start; } .next > .step > .acts { position: sticky; bottom: 0; background: var(--surface); padding: 8px 0; margin: -8px 0; z-index: 1; }
+  .next .acts > .primary { flex: 1 1 auto; }
+}
+
+/* 我的上门：展开后当前的按钮一直在屏幕下边 */
+.job-card { display: grid; gap: 12px; scroll-margin-top: 8px; } .next-hint { font-size: var(--s); color: var(--dim); } .job .next-hint { color: var(--brand); }
+.job-card .lines > li { padding: 8px 0; } .job-card .visit { background: none; }
+.job-bar { position: sticky; bottom: 0; z-index: 2; display: grid; gap: 8px; margin: 0 -16px -16px; padding: 10px 16px 12px; background: var(--surface); border-top: 1px solid var(--line); border-radius: 0 0 var(--radius) var(--radius); box-shadow: 0 -6px 12px -8px #0003; }
+/* 主区域下面的留白挪到内容里，吸在下边的按钮才能贴住屏幕 */
+main:has(.field-page), main:has(.flow) { padding-bottom: 0; } .field-page, .cols.flow { padding-bottom: 64px; }
+/* 提示放上面，不挡吸在下边的按钮 */
+body:has(.job-bar) .toasts { bottom: auto; top: 108px; }
+.job-main { display: grid; gap: 8px; } .job-main .btn { width: 100%; min-height: 48px; } .job-bar > .row > .btn, .job-bar > .row > .stack > .btn { flex: 1 1 auto; } .job-bar .pop-host { margin-left: auto; }

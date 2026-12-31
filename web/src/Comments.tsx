@@ -5,20 +5,19 @@ import { Phrases } from './Phrases.tsx';
 import { useSession } from './session.tsx';
 import { Button, ErrorNote } from './ui.tsx';
 
-/** 处理记录。每条单独保存，不会互相覆盖；本人可以修改或撤回。 */
-export function Comments({ t }: { t: any }) {
+/** 写一条处理记录。每条单独保存，不会互相覆盖 */
+export function CommentForm({ t }: { t: any }) {
   const a = useAction();
   const [body, setBody] = useState('');
   return (
-    <section className="panel"><header><h2>处理记录</h2></header>
-      <ul className="lines">{t.comments.map((c: any) => <Comment key={c.id} ticketId={t.id} c={c} />)}</ul>
-      <form className="stack tight" onSubmit={async (e) => { e.preventDefault(); if (body.trim() && (await a.run('POST', `/tickets/${t.id}/comments`, { body }))) setBody(''); }}>
-        <Phrases use="comment" t={t} value={body} onChange={setBody}><textarea aria-label="处理记录" rows={2} maxLength={5000} placeholder="写下进展，其他人马上能看到" value={body} onChange={(e) => setBody(e.target.value)} /></Phrases>
-        <ErrorNote error={a.error} /><div className="row"><Button type="submit" busy={a.busy} disabled={!body.trim()}>添加记录</Button></div></form></section>
+    <form className="stack tight" onSubmit={async (e) => { e.preventDefault(); if (body.trim() && (await a.run('POST', `/tickets/${t.id}/comments`, { body }))) setBody(''); }}>
+      <Phrases use="comment" t={t} value={body} onChange={setBody}><textarea name="comment" aria-label="处理记录" rows={2} maxLength={5000} placeholder="写下进展，其他人马上能看到" value={body} onChange={(e) => setBody(e.target.value)} /></Phrases>
+      <ErrorNote error={a.error} /><div className="row"><Button type="submit" busy={a.busy} disabled={!body.trim()}>添加记录</Button></div></form>
   );
 }
 
-function Comment({ ticketId, c }: { ticketId: number; c: any }) {
+/** 本人可以修改或撤回 */
+export function Comment({ ticketId, c }: { ticketId: number; c: any }) {
   const s = useSession();
   const a = useAction();
   const [mode, setMode] = useState<'edit' | 'withdraw' | null>(null);
@@ -29,7 +28,7 @@ function Comment({ ticketId, c }: { ticketId: number; c: any }) {
     <li><div><small>{c.userName ?? '系统'} {fmt(c.createdAt)}{c.editedAt && !c.withdrawnAt && `，${fmt(c.editedAt)} 改过`}</small>
       {c.withdrawnAt ? <p className="dim">这条记录已撤回，原文在修改记录里。</p> : mode === 'edit' ? (
         <form className="stack tight" onSubmit={async (e) => { e.preventDefault(); if (text.trim() && (await a.run('PATCH', url, { body: text }))) setMode(null); }}>
-          <textarea aria-label="修改处理记录" rows={3} maxLength={5000} autoFocus value={text} onChange={(e) => setText(e.target.value)} />
+          <textarea name="edit" aria-label="修改处理记录" rows={3} maxLength={5000} autoFocus value={text} onChange={(e) => setText(e.target.value)} />
           <div className="row"><Button type="submit" kind="primary" busy={a.busy} disabled={!text.trim()}>保存</Button><Button onClick={() => setMode(null)}>不改了</Button></div></form>
       ) : <p className="pre">{c.body}</p>}
       <ErrorNote error={a.error} /></div>

@@ -4,6 +4,7 @@ import { api, useAction, useApi, type ApiError } from '../api.ts';
 import { CopyButton, HandleDialog, PickDialog, pickupText, ReturnDialog } from '../dialogs.tsx';
 import { Form, useFields } from '../form.tsx';
 import { BAD, fmt, goodState, inline, PART, since } from '../format.ts';
+import { useBatchLinks } from '../ticket/batch.ts';
 import { Button, Dialog, Empty, ErrorNote, Input, Loading, Pager } from '../ui.tsx';
 
 const TABS: [string, string][] = [['todo', '待处理'], ['transit', '在途'], ['arrived', '待取件'], ['picked', '已取走'], ['return', '坏件在工程师手里'], ['warehouse', '等着还厂商'], ['done', '已完成'], ['stock', '库存']];
@@ -39,6 +40,7 @@ export function Parts() {
 type P = { rows: any[]; open: (d: ReactNode) => void; close: () => void };
 
 function Requests({ rows, open, close }: P) {
+  const link = useBatchLinks('备件', rows.map((p) => p.ticketId));
   return (
     <div className="table"><table className="cards"><thead><tr><th>备件</th><th>工单</th><th>状态</th><th>上门</th><th>说明</th><th /></tr></thead>
       <tbody>{rows.map((p) => {
@@ -47,7 +49,7 @@ function Requests({ rows, open, close }: P) {
         const waiting = ['requested', 'shortage', 'in_transit'].includes(p.status);
         return (
           <tr key={p.id}><td><b>{p.name}</b>{p.qty > 1 && ` × ${p.qty}`}<div><small className="mono">{p.pn}</small></div></td>
-            <td><Link to={`/tickets/${p.ticketId}`}>{p.title}</Link><div><small>{p.siteName} <span className="mono">{p.sr}</span></small></div></td>
+            <td><Link {...link(p.ticketId)}>{p.title}</Link><div><small>{p.siteName} <span className="mono">{p.sr}</span></small></div></td>
             <td><span className={`tag ${p.status === 'shortage' ? 'bad' : ['requested', 'in_transit'].includes(p.status) ? 'warn' : ''}`}>{PART[p.status]}</span>{p.badStatus && <span className={`tag ${BAD[p.badStatus]![1]}`}>{BAD[p.badStatus]![0]}</span>}{good && <span className={`tag ${good[1]}`}>{good[0]}</span>}
               {waiting && p.eta && Date.parse(p.eta) < Date.now() && <span className="tag bad">过了预计到货时间</span>}
               {p.waitingSince && <div><small>已经 {since(p.waitingSince)}</small></div>}</td>

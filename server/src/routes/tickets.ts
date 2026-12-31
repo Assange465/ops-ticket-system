@@ -9,6 +9,7 @@ import { can, visibleSql, type User } from '../permissions.ts';
 import * as s from '../schemas.ts';
 import { slaStateSql } from '../sla.ts';
 import { createTicket, editTicket, findBySr, getTicket, mutate } from '../tickets.ts';
+import { ticketNext } from '../todo.ts';
 import { defaultVendorConfig, reviewChecks, type RequiredPhotoKind, type VendorConfig } from '../workflow.ts';
 
 const csvList = z.string().max(300).transform((v) => v.split(',').filter(Boolean));
@@ -100,7 +101,10 @@ export default async function tickets(app: FastifyInstance) {
   const tid = (req: { params: unknown }) => s.parse(z.object({ id: s.id }), req.params).id;
   const sub = (req: { params: unknown }) => s.parse(z.object({ id: s.id, sub: s.id }), req.params);
 
-  app.get('/tickets/:id', (req) => getTicket(me(req), tid(req)));
+  app.get('/tickets/:id', async (req) => {
+    const [t, next] = await Promise.all([getTicket(me(req), tid(req)), ticketNext(me(req), tid(req))]);
+    return { ...t, next };
+  });
   app.patch('/tickets/:id', async (req) => {
     const b = s.parse(s.ticketEdit, req.body);
     await editTicket(me(req), tid(req), b.version, b.patch, b.reason);
@@ -181,7 +185,7 @@ export default async function tickets(app: FastifyInstance) {
     return { rows: await many(pool, `
       select v.id, v.ticket_id, v.seq, v.scheduled_at, v.status, v.arrived_at, v.review_status, v.review_note, v.onsite_confirmed,
         t.number, t.sr, t.title, t.priority, t.high_risk, t.status ticket_status, t.sla_due_at, ${slaStateSql} sla_state, t.room, t.rack, t.u_position, t.device_sn,
-        s.name site_name, s.address site_address, e.name engineer_name,
+        s.name site_name, s.address site_address, s.timezone site_timezone, e.name engineer_name,
         coalesce(vd.sr_label, 'SR') sr_label, coalesce(vd.review_required, true) review_required,
         (select count(*)::int from parts x where x.ticket_id = t.id and x.status = 'arrived') parts_ready,
         (select count(*)::int from parts x where x.ticket_id = t.id and x.status in ('requested','shortage','in_transit')) parts_waiting
@@ -199,7 +203,7 @@ export default async function tickets(app: FastifyInstance) {
     const { date } = s.parse(z.object({ date: s.day }), req.query);
     return { rows: await many(pool, `
       select v.id, v.ticket_id, v.seq, v.scheduled_at, v.status, v.engineer_id, v.arrived_at, v.left_at, v.worker_count, v.worker_confirmed, v.onsite_confirmed,
-        t.number, t.sr, t.title, t.status ticket_status, t.priority, t.sla_due_at, ${slaStateSql} sla_state, s.name site_name, s.country, e.name engineer_name, su.name support_name,
+        t.number, t.sr, t.title, t.status ticket_status, t.priority, t.sla_due_at, ${slaStateSql} sla_state, s.name site_name, s.country, s.timezone site_timezone, e.name engineer_name, su.name support_name,
         (select count(*)::int from parts x where x.ticket_id = t.id and x.status in ('requested','shortage','in_transit')) parts_waiting
       from visits v join tickets t on t.id = v.ticket_id join sites s on s.id = t.site_id
         left join users e on e.id = v.engineer_id left join users su on su.id = v.support_id

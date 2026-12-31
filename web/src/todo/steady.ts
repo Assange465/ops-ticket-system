@@ -1,10 +1,8 @@
 import { useState } from 'react';
 import { useApi } from '../api.ts';
+import type { Item } from './item.ts';
 
-export interface Item {
-  key: string; kind: string; text: string; visitId: number | null; partId: number | null; closures?: { id: number; platform: string; submit: boolean }[];
-  unowned: boolean; mine: boolean; who: string | null; can: boolean;
-}
+export type { Item };
 export interface Row {
   ticketId: number; deadline: string | null; since: string; group?: 'now' | 'today' | 'later'; items?: Item[]; text?: string; nudge?: boolean; can?: boolean; ticket: any;
 }
