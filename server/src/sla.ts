@@ -1,0 +1,73 @@
+import { DateTime } from 'luxon';
+import { config } from './config.ts';
+
+export interface SlaPolicy {
+  kind: 'none' | 'hours' | 'calendar_days' | 'business_days';
+  amount: number;
+  cutoff: string | null;
+  workdays: number[];
+}
+
+/**
+ * 计算 SLA 截止时间，按机房当地时区。
+ * - hours：报修时间加 N 小时，全天候计时
+ * - calendar_days：报修后第 N 个自然日
+ * - business_days：报修后第 N 个工作日，跳过非工作日和当地节假日
+ */
+export function computeDue(policy: SlaPolicy | null | undefined, reportedAt: Date, timezone: string, holidays: Set<string>): Date | null {
+  if (!policy || policy.kind === 'none') return null;
+  const start = DateTime.fromJSDate(reportedAt, { zone: timezone });
+  if (!start.isValid) throw new Error(`无法识别的时区：${timezone}`);
+  if (policy.kind === 'hours') return start.plus({ hours: policy.amount }).toJSDate();
+
+  let day = start;
+  if (policy.kind === 'calendar_days') {
+    day = start.plus({ days: policy.amount });
+  } else {
+    if (!policy.workdays.length) throw new Error('SLA 规则没有设置工作日');
+    let left = policy.amount;
+    for (let guard = 0; left > 0; guard++) {
+      if (guard > 1000) throw new Error('SLA 工作日计算超出范围，请检查节假日设置');
+      day = day.plus({ days: 1 });
+      if (policy.workdays.includes(day.weekday) && !holidays.has(day.toISODate()!)) left--;
+    }
+  }
+  if (policy.cutoff) {
+    const [hour, minute] = policy.cutoff.split(':').map(Number);
+    day = day.set({ hour, minute, second: 0, millisecond: 0 });
+  }
+  return day.toJSDate();
+}
+
+export type SlaState = 'none' | 'exempt' | 'on_track' | 'at_risk' | 'overdue' | 'met' | 'missed';
+
+export interface SlaTicket {
+  slaDueAt: Date | null;
+  slaExempt: boolean;
+  closedAt: Date | null;
+  completedAt: Date | null;
+}
+
+export const slaStopTime = (t: SlaTicket) => (config.slaStop === 'resolved' ? t.completedAt : t.closedAt);
+
+export function slaState(t: SlaTicket, now = new Date()): SlaState {
+  if (!t.slaDueAt) return 'none';
+  if (t.slaExempt) return 'exempt';
+  const stop = slaStopTime(t);
+  if (stop) return stop <= t.slaDueAt ? 'met' : 'missed';
+  const left = t.slaDueAt.getTime() - now.getTime();
+  if (left < 0) return 'overdue';
+  return left <= config.slaRiskHours * 3600_000 ? 'at_risk' : 'on_track';
+}
+
+/** 与 slaState 相同的判断，用在 SQL 查询里。t 是 tickets 的别名。 */
+export const slaStateSql = (() => {
+  const stop = config.slaStop === 'resolved' ? 't.completed_at' : 't.closed_at';
+  return `(case
+    when t.sla_due_at is null then 'none'
+    when t.sla_exempt then 'exempt'
+    when ${stop} is not null then case when ${stop} <= t.sla_due_at then 'met' else 'missed' end
+    when now() > t.sla_due_at then 'overdue'
+    when t.sla_due_at - now() <= interval '${Number(config.slaRiskHours)} hours' then 'at_risk'
+    else 'on_track' end)`;
+})();

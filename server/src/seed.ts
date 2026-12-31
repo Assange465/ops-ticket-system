@@ -1,0 +1,100 @@
+// 写入虚构的演示数据。人名、厂商、SR、SN 全部是编的。只能在没有工单的库上运行。
+import * as act from './actions.ts';
+import { hashPassword } from './auth.ts';
+import { insert, migrate, one, pool } from './db.ts';
+import type { User } from './permissions.ts';
+import { createTicket, getTicket } from './tickets.ts';
+import { checkSla } from './jobs.ts';
+
+const PASSWORD = 'demo-pass-2026';
+await migrate();
+if (await one(pool, 'select 1 from tickets limit 1')) {
+  console.error('库里已经有工单，不写入演示数据');
+  process.exit(1);
+}
+
+const passwordHash = await hashPassword(PASSWORD);
+const users: Record<string, User> = {};
+for (const [username, name, roles, region] of [
+  ['demo.admin', '演示管理员', ['admin'], null], ['demo.tam', '林知远', ['tam'], '新加坡'], ['demo.keeper', '周满仓', ['keeper'], '新加坡'],
+  ['demo.l2', '沈二川', ['l2'], '新加坡'], ['demo.l1', '江小北', ['l1'], '新加坡'], ['demo.l1b', '陆南舟', ['l1'], '马来西亚'],
+] as const) users[username] = await insert<User>(pool, 'users', { username, name, roles, region, passwordHash, phone: '000-0000-0000' });
+const { 'demo.tam': tam, 'demo.keeper': keeper, 'demo.l2': l2, 'demo.l1': l1, 'demo.l1b': l1b } = users;
+
+const sla = Object.fromEntries((await pool.query('select code, id from sla_policies')).rows.map((r) => [r.code, r.id]));
+const site = async (code: string, name: string, country: string, extra = {}) => ((await insert(pool, 'sites', { code, name, country, ...extra })) as any).id as number;
+const sg = await site('SG-01', '星港一号机房', '新加坡', { timezone: 'Asia/Singapore', address: '示例路 1 号', contact: '驻场值班台' });
+const my = await site('MY-01', '南洋二号机房', '马来西亚', { timezone: 'Asia/Kuala_Lumpur', address: '示例街 2 号', workerChannel: '本地劳务群', workerContact: '调度台' });
+const free = await site('SG-02', '海湾备用机房', '新加坡', { timezone: 'Asia/Singapore', onsiteConfirmRequired: false });
+const project = async (code: string, name: string, vendor: string, country: string, slaCode: string, platforms: string[]) =>
+  ((await insert(pool, 'projects', { code, name, vendor, country, slaPolicyId: sla[slaCode], tamId: tam.id, closePlatforms: platforms, endCustomer: '虚构客户' })) as any).id as number;
+const pa = await project('NOVA-SG', '新星服务器维保', '新星计算', '新加坡', '5BD', ['客户甲平台', '客户乙门户']);
+const pb = await project('LINK-MY', '联桥网络维保', '联桥网络', '马来西亚', '3D', []);
+const pc = await project('NOVA-FAST', '新星重保', '新星计算', '新加坡', '7×24×4H', ['客户甲平台']);
+await pool.query(`insert into holidays (country, day, name) values ('新加坡', '2027-01-01', '元旦'), ('马来西亚', '2027-01-01', '元旦')`);
+
+for (let i = 1; i <= 6; i++) await insert(pool, 'stock_items', { name: i % 2 ? '7.68T NVMe 硬盘' : '64G 内存', category: i % 2 ? '硬盘' : '内存', pn: i % 2 ? 'NV-768' : 'DM-064', sn: `DEMO-STK-${100 + i}`, vendor: '新星计算', warehouse: '星港备件仓' });
+
+const HOUR = 3600_000;
+const ago = (h: number) => new Date(Date.now() - h * HOUR);
+const ahead = (h: number) => new Date(Date.now() + h * HOUR);
+let n = 0;
+async function make(over: Record<string, any>): Promise<number> {
+  n++;
+  const t = await createTicket(tam, {
+    sr: `SR-DEMO-${1000 + n}`, customerNo: `CUS-${500 + n}`, projectId: pa, siteId: sg, title: '硬盘故障更换', description: '巡检发现告警，需要到场更换。', faultTypes: ['硬盘故障'],
+    priority: 'P3', deviceSn: `DEMOSN${7000 + n}`, deviceModel: 'NX-4200', room: 'A3', rack: `R${10 + n}`, uPosition: '12-13', reportedAt: ago(6), l2Id: l2.id, ...over,
+  });
+  return t.id;
+}
+const lastVisit = async (id: number) => (await getTicket(tam, id)).visits.at(-1)!.id as number;
+const plan = (id: number, engineer: User, at: Date, extra = {}) => act.addVisit(tam, id, { engineerId: engineer.id, supportId: l2.id, scheduledAt: at, onsiteConfirmed: true, ...extra });
+async function fix(id: number, who: User, approve = true) {
+  const v = await lastVisit(id);
+  await act.arrive(who, id, v);
+  await act.finish(who, id, v, { result: 'fixed', findings: '确认部件故障，日志已保存。', actionTaken: '更换部件后恢复正常，告警已消除。' });
+  if (approve) await act.review(l2, id, v, true, '演示数据，没有照片');
+}
+
+await make({ title: '服务器无法开机，需要排查', faultTypes: ['故障排查'], priority: 'P2' });
+await make({ title: '电源模块告警', faultTypes: ['电源故障'], siteId: my, projectId: pb });
+const waiting = await make({ title: '内存报错，等待备件', faultTypes: ['内存故障'], parts: [{ name: '64G 内存', pn: 'DM-064', qty: 1 }] });
+const transit = await make({ title: 'GPU 掉卡，备件在途', faultTypes: ['GPU故障'], priority: 'P1', highRisk: true, parts: [{ name: 'GPU 模组', pn: 'GX-80', qty: 1 }] });
+await act.handlePart(keeper, transit, (await getTicket(tam, transit)).parts[0].id, { status: 'in_transit', eta: ahead(20) });
+void waiting;
+const today1 = await make({ title: '硬盘故障更换', parts: [{ name: '7.68T NVMe 硬盘', pn: 'NV-768', qty: 1 }], sopUrl: 'https://example.com/sop/disk' });
+const stock = await one(pool, `select id from stock_items where pn = 'NV-768' and status = 'in_stock' limit 1`);
+await act.handlePart(keeper, today1, (await getTicket(tam, today1)).parts[0].id, { stockItemId: stock!.id });
+await plan(today1, l1, ahead(1));
+await plan(await make({ title: '风扇异响检查', faultTypes: ['风扇故障'], siteId: free }), l1, ahead(3));
+await plan(await make({ title: '网卡更换', faultTypes: ['网卡故障'] }), l1, ahead(26), { onsiteConfirmed: false });
+await plan(await make({ title: '整机更换，需要搬运工人', faultTypes: ['整机更换'], siteId: my, projectId: pb }), l1b, ahead(24), { workerCount: 3 });
+const onsite = await make({ title: '主板故障更换', faultTypes: ['主板故障'], priority: 'P2', projectId: pc, reportedAt: ago(2) });
+await plan(onsite, l1, ago(0.5));
+await act.arrive(l1, onsite, await lastVisit(onsite));
+const again = await make({ title: '交换机板卡故障', faultTypes: ['板卡故障'], siteId: my, projectId: pb, reportedAt: ago(30) });
+await plan(again, l1b, ago(3));
+const av = await lastVisit(again);
+await act.arrive(l1b, again, av);
+await act.finish(l1b, again, av, { result: 'revisit', findings: '更换板卡后仍有丢包，怀疑背板。', nextPlan: '申请背板后再次上门' });
+const pending = await make({ title: '智能网卡故障', faultTypes: ['智能网卡故障'], reportedAt: ago(20) });
+await plan(pending, l1, ago(2));
+await fix(pending, l1, false);
+const customer = await make({ title: 'RAID 卡电池更换', faultTypes: ['RAID卡故障'], reportedAt: ago(200) });
+await plan(customer, l1, ago(4));
+await fix(customer, l1);
+await act.setStuck(l2, customer, { stuck: 'stuck', reason: '客户平台显示处理中，等待对方值班同事确认', followUpId: tam.id, nextFollowUpAt: ahead(4) });
+for (let i = 0; i < 14; i++) {
+  const late = i % 5 === 0;
+  const id = await make({
+    title: ['硬盘故障更换', '电源故障更换', '内存故障更换', '线缆重新整理'][i % 4], faultTypes: [['硬盘故障', '电源故障', '内存故障', '线缆故障'][i % 4]],
+    projectId: i % 3 ? pa : pb, siteId: i % 3 ? sg : my, reportedAt: ago(late ? 24 * 14 + i : 24 + i * 2),
+  });
+  if (i % 7 === 6) await act.resolveRemote(l2, id, '远程重置后恢复。');
+  else { await plan(id, i % 3 ? l1 : l1b, ago(1)); await fix(id, i % 3 ? l1 : l1b); }
+  for (const c of (await getTicket(tam, id)).closures) await act.setClosure(tam, id, c.id, true);
+  await act.closeTicket(tam, id, late ? { overtimeCategory: i % 2 ? '疑难工单' : '无备件', overtimeReason: '演示数据' } : {});
+}
+await checkSla();
+console.log(`演示数据已写入。账号：${Object.keys(users).join('、')}，密码都是 ${PASSWORD}`);
+await pool.end();

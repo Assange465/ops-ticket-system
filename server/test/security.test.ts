@@ -1,0 +1,86 @@
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+import { app, call, get, ids, newTicket, ok, pool, setup, teardown, upload } from './helper.ts';
+
+before(setup);
+after(teardown);
+
+test('不登录时，除登录和健康检查外的所有接口都返回 401', async () => {
+  const { id } = await newTicket();
+  const urls = ['/me', '/tickets', `/tickets/${id}`, '/workbench', '/my-visits', '/schedule?date=2026-01-01', '/people', '/reviews', '/daily-report?date=2026-01-01', '/parts', '/stock', '/catalog', '/users', '/holidays', '/notifications', '/events', '/attachments/1'];
+  for (const u of urls) assert.equal((await call(null, 'GET', u)).status, 401, u);
+  assert.equal((await call(null, 'POST', '/tickets', {})).status, 401);
+});
+
+test('一线只能看到派给自己的工单', async () => {
+  const mine = await newTicket();
+  const other = await newTicket();
+  await ok('tam', 'POST', `/tickets/${mine.id}/visits`, { engineerId: ids.l1a });
+  const list = await ok('l1a', 'GET', '/tickets');
+  assert.deepEqual(list.rows.map((r: any) => r.id), [mine.id]);
+  assert.equal((await call('l1a', 'GET', `/tickets/${other.id}`)).status, 404);
+  assert.equal((await call('l1a', 'POST', `/tickets/${other.id}/comments`, { body: 'x' })).status, 403);
+  const file = (await upload('tam', other.id, 'kind=other')).body.id;
+  assert.equal((await call('l1a', 'GET', `/attachments/${file}`)).status, 404);
+  assert.equal((await call('tam', 'GET', `/attachments/${file}`)).status, 200);
+  assert.deepEqual((await ok('l1a', 'GET', '/catalog')).projects, []);
+});
+
+test('角色权限由服务器检查', async () => {
+  const { id } = await newTicket({ parts: [{ name: '电源' }] });
+  const { id: v } = await ok('tam', 'POST', `/tickets/${id}/visits`, { engineerId: ids.l1a });
+  const part = (await get(id)).parts[0].id;
+  const denied: [string, string, string, unknown][] = [
+    ['keeper', 'POST', `/tickets/${id}/close`, {}],
+    ['keeper', 'POST', `/tickets/${id}/cancel`, { reason: 'x' }],
+    ['keeper', 'PATCH', `/tickets/${id}`, { version: 1, patch: { title: 'x' } }],
+    ['l1a', 'PATCH', `/tickets/${id}/visits/${v}`, { engineerId: null }],
+    ['l1a', 'PATCH', `/tickets/${id}/parts/${part}`, { status: 'arrived' }],
+    ['l1a', 'POST', `/tickets/${id}/visits/${v}/review`, { approve: true }],
+    ['l2', 'PATCH', `/tickets/${id}`, { version: 99, patch: { slaExempt: true }, reason: 'x' }],
+    ['keeper', 'POST', `/tickets/${id}/visits/${v}/arrive`, {}],
+    ['tam', 'POST', '/users', {}], ['tam', 'GET', '/users', undefined], ['tam', 'POST', '/projects', {}], ['l1a', 'GET', '/parts', undefined], ['l1a', 'POST', '/tickets', {}],
+  ];
+  for (const [who, method, url, body] of denied) assert.equal((await call(who, method, url, body)).status, 403, `${who} ${method} ${url}`);
+});
+
+test('一线不能审核自己；补登时间必须写原因', async () => {
+  await pool.query(`update users set roles = '{l1,l2}' where id = $1`, [ids.l1b]);
+  const { id } = await newTicket();
+  const { id: v } = await ok('tam', 'POST', `/tickets/${id}/visits`, { engineerId: ids.l1b });
+  const past = new Date(Date.now() - 2 * 3600_000).toISOString();
+  assert.equal((await call('l1b', 'POST', `/tickets/${id}/visits/${v}/arrive`, { at: past })).status, 400);
+  await ok('l1b', 'POST', `/tickets/${id}/visits/${v}/arrive`, { at: past, note: '机房没有信号' });
+  await ok('l1b', 'POST', `/tickets/${id}/visits/${v}/finish`, { result: 'fixed', findings: 'x', actionTaken: 'y' });
+  assert.equal((await call('l1b', 'POST', `/tickets/${id}/visits/${v}/review`, { approve: true, note: 'ok' })).status, 403);
+});
+
+test('拒绝脚本链接、伪装文件、多余字段和跨站请求', async () => {
+  const base = { projectId: ids.project, siteId: ids.site, title: 'x', reportedAt: new Date().toISOString() };
+  assert.equal((await call('tam', 'POST', '/tickets', { ...base, sr: 'S1', sopUrl: 'javascript:alert(1)' })).status, 400);
+  assert.equal((await call('tam', 'POST', '/tickets', { ...base, sr: 'S1', status: 'closed' })).status, 400);
+  assert.equal((await call('tam', 'POST', '/tickets', { ...base, sr: 'S1' }, { 'x-requested-with': '' })).status, 403);
+  const { id } = await newTicket();
+  assert.equal((await upload('tam', id, 'kind=other', Buffer.from('<script>alert(1)</script>'), 'a.png')).status, 400);
+});
+
+test('登录、限流、改密码后旧登录失效、停用账号', async () => {
+  const wrong = await call(null, 'POST', '/login', { username: 'tam', password: 'nope' });
+  assert.equal(wrong.status, 401);
+  const res = await call(null, 'POST', '/login', { username: 'TAM', password: 'correct-horse-1' });
+  assert.equal(res.status, 200);
+  assert.match(String(res.headers['set-cookie']), /HttpOnly.*SameSite=Lax/);
+  const { id } = await ok('admin', 'POST', '/users', { username: 'new.user', name: '新人', roles: ['l1'], password: 'initial-pass-1' });
+  const login = await app.inject({ method: 'POST', url: '/api/login', headers: { 'x-requested-with': 'ops' }, payload: { username: 'new.user', password: 'initial-pass-1' } });
+  const cookie = login.cookies[0].value;
+  const as = (method: any, url: string, payload?: any) => app.inject({ method, url: `/api${url}`, payload, headers: { 'x-requested-with': 'ops' }, cookies: { ops_session: cookie } });
+  assert.equal((await as('GET', '/tickets')).json().error, 'password_change_required');
+  assert.equal((await as('POST', '/password', { current: 'initial-pass-1', next: 'short' })).statusCode, 400);
+  assert.equal((await as('POST', '/password', { current: 'initial-pass-1', next: 'second-pass-22' })).statusCode, 200);
+  assert.equal((await as('GET', '/me')).statusCode, 401, '旧登录失效');
+  await ok('admin', 'PATCH', `/users/${id}`, { active: false });
+  assert.equal((await call(null, 'POST', '/login', { username: 'new.user', password: 'second-pass-22' })).status, 401);
+  let last = 0;
+  for (let i = 0; i < 12; i++) last = (await call(null, 'POST', '/login', { username: 'x', password: 'y' })).status;
+  assert.equal(last, 429);
+});

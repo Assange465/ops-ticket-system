@@ -1,0 +1,83 @@
+import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import compress from '@fastify/compress';
+import cookie from '@fastify/cookie';
+import helmet from '@fastify/helmet';
+import multipart from '@fastify/multipart';
+import rateLimit from '@fastify/rate-limit';
+import fastifyStatic from '@fastify/static';
+import Fastify, { type FastifyInstance } from 'fastify';
+import { userFromRequest } from './auth.ts';
+import { config } from './config.ts';
+import { pool } from './db.ts';
+import { AppError } from './errors.ts';
+import auth from './routes/auth.ts';
+import catalog from './routes/catalog.ts';
+import events from './routes/events.ts';
+import exchange from './routes/exchange.ts';
+import files from './routes/files.ts';
+import intake from './routes/intake.ts';
+import parts from './routes/parts.ts';
+import stats from './routes/stats.ts';
+import tickets from './routes/tickets.ts';
+
+const PUBLIC = new Set(['/api/login', '/api/logout', '/api/health']);
+const BEFORE_PASSWORD_CHANGE = new Set(['/api/me', '/api/password']);
+
+export async function buildApp(opts: { logger?: boolean } = {}): Promise<FastifyInstance> {
+  const app = Fastify({ logger: opts.logger ?? false, trustProxy: config.trustProxy, bodyLimit: 1024 * 1024 });
+
+  await app.register(helmet, {
+    contentSecurityPolicy: { directives: {
+      defaultSrc: ["'self'"], scriptSrc: ["'self'"], styleSrc: ["'self'", "'unsafe-inline'"], imgSrc: ["'self'", 'data:', 'blob:'],
+      connectSrc: ["'self'"], objectSrc: ["'none'"], frameAncestors: ["'none'"], upgradeInsecureRequests: null,
+    } },
+    hsts: config.cookieSecure,
+  });
+  await app.register(compress);
+  await app.register(cookie);
+  await app.register(rateLimit, { max: 600, timeWindow: '1 minute', errorResponseBuilder: () => new AppError(429, 'rate_limited', '操作太频繁，请稍后再试') });
+  await app.register(multipart, { limits: { fileSize: config.maxUploadBytes, files: 1, fields: 5 } });
+
+  app.setErrorHandler((err: any, req, reply) => {
+    if (err instanceof AppError) return reply.code(err.status).send({ error: err.code, message: err.message, details: err.details });
+    if (err.statusCode === 413) return reply.code(413).send({ error: 'too_large', message: '文件太大，最多 20 MB' });
+    if (err.statusCode && err.statusCode < 500) return reply.code(err.statusCode).send({ error: 'bad_request', message: '请求格式不对' });
+    console.error(req.method, req.url.split('?')[0], err);
+    return reply.code(500).send({ error: 'internal', message: '服务器出错了，请稍后再试' });
+  });
+
+  app.decorateRequest('user', null);
+  // 默认所有接口都要登录，只有 PUBLIC 里的例外
+  app.addHook('onRequest', async (req) => {
+    const path = req.url.split('?')[0];
+    if (!path.startsWith('/api/')) return;
+    // 浏览器跨站请求带不上自定义请求头，用来防止 CSRF
+    if (!['GET', 'HEAD'].includes(req.method) && req.headers['x-requested-with'] !== 'ops') throw new AppError(403, 'csrf', '请求来源不对，请刷新页面');
+    if (PUBLIC.has(path)) return;
+    req.user = await userFromRequest(req);
+    if (!req.user) throw new AppError(401, 'unauthorized', '请先登录');
+    if (req.user.mustChangePassword && !BEFORE_PASSWORD_CHANGE.has(path)) throw new AppError(403, 'password_change_required', '请先修改初始密码');
+  });
+  app.addHook('onSend', async (req, reply) => {
+    if (req.url.startsWith('/api/') && !reply.hasHeader('cache-control')) reply.header('cache-control', 'no-store');
+  });
+
+  await app.register(async (api) => {
+    api.get('/health', async () => { await pool.query('select 1'); return { ok: true }; });
+    for (const routes of [auth, tickets, files, parts, catalog, events, stats, exchange, intake]) await api.register(routes);
+  }, { prefix: '/api' });
+
+  const web = fileURLToPath(new URL('../../web/dist', import.meta.url));
+  if (existsSync(web)) {
+    await app.register(fastifyStatic, {
+      root: web, cacheControl: false,
+      setHeaders: (res, file) => { res.header('cache-control', /[\\/]assets[\\/]/.test(file) ? 'public, max-age=31536000, immutable' : 'no-cache'); },
+    });
+  }
+  app.setNotFoundHandler((req, reply) => {
+    if (req.url.startsWith('/api/') || req.method !== 'GET' || !existsSync(web)) return reply.code(404).send({ error: 'not_found', message: '没有这个地址' });
+    return reply.sendFile('index.html');
+  });
+  return app;
+}

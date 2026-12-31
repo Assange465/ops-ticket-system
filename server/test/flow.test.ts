@@ -1,0 +1,190 @@
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+import { app, call, get, ids, newTicket, ok, pool, setup, teardown, upload } from './helper.ts';
+
+before(setup);
+after(teardown);
+const later = (h: number) => new Date(Date.now() + h * 3600_000).toISOString();
+
+test('完整流程：备件 → 驻场 → 工人 → 上门 → 二次上门 → 审核 → 客户关单 → 结单', async () => {
+  const { id } = await newTicket({ siteId: ids.site, parts: [{ name: '硬盘', pn: 'HD-1' }] });
+  let t = await get(id);
+  assert.equal(t.status, 'waiting_parts');
+  const part = t.parts[0].id;
+
+  const v1 = (await ok('tam', 'POST', `/tickets/${id}/visits`, { scheduledAt: later(2), engineerId: ids.l1a, workerCount: 2 })).id;
+  assert.equal((await get(id)).status, 'waiting_parts');
+  await ok('keeper', 'PATCH', `/tickets/${id}/parts/${part}`, { status: 'in_transit', eta: later(1) });
+  await ok('keeper', 'PATCH', `/tickets/${id}/parts/${part}`, { status: 'arrived', sn: 'NEW-1' });
+  assert.equal((await get(id)).status, 'waiting_onsite');
+  await ok('tam', 'PATCH', `/tickets/${id}/visits/${v1}`, { onsiteConfirmed: true });
+  assert.equal((await get(id)).status, 'waiting_worker');
+  await ok('tam', 'PATCH', `/tickets/${id}/visits/${v1}`, { workerConfirmed: true });
+  assert.equal((await get(id)).status, 'scheduled');
+
+  await ok('l1a', 'POST', `/tickets/${id}/parts/${part}/pick`);
+  await ok('l1a', 'POST', `/tickets/${id}/visits/${v1}/arrive`, {});
+  t = await get(id);
+  assert.equal(t.status, 'in_progress');
+  assert.ok(Math.abs(new Date(t.visits[0].arrivedAt).getTime() - Date.now()) < 5000, '到场时间是实际时间，不是预约时间');
+
+  // 第一次没修好：上一次的记录保留，新开一次上门
+  assert.equal((await call('l1a', 'POST', `/tickets/${id}/visits/${v1}/finish`, { result: 'revisit', findings: '背板也坏了' })).status, 400);
+  await ok('l1a', 'POST', `/tickets/${id}/visits/${v1}/finish`, { result: 'revisit', findings: '背板也坏了', nextPlan: '换背板' });
+  assert.equal((await get(id)).status, 'waiting_revisit');
+  assert.equal((await call('tam', 'POST', `/tickets/${id}/visits`, { scheduledAt: later(24), engineerId: ids.l1b })).status, 400, '再次上门必须写原因');
+  const v2 = (await ok('tam', 'POST', `/tickets/${id}/visits`, { scheduledAt: later(24), engineerId: ids.l1b, onsiteConfirmed: true, reason: '换背板' })).id;
+  t = await get(id);
+  assert.equal(t.visits.length, 2);
+  assert.equal(t.visits[0].engineerId, ids.l1a);
+  assert.ok(t.visits[0].leftAt);
+
+  await ok('l1b', 'POST', `/tickets/${id}/visits/${v2}/arrive`, {});
+  assert.equal((await call('l1b', 'POST', `/tickets/${id}/visits/${v2}/finish`, { result: 'fixed', findings: '背板', actionTaken: '已更换' })).status, 400, '取走的备件必须登记使用情况');
+  await ok('l1b', 'POST', `/tickets/${id}/visits/${v2}/finish`, { result: 'fixed', findings: '背板', actionTaken: '已更换', parts: [{ id: part, used: true, badSn: 'OLD-1' }] });
+  assert.equal((await get(id)).status, 'pending_review');
+
+  // 审核：没有照片时必须写说明；退回后可以重新提交，离场时间不变
+  const bad = await call('l2', 'POST', `/tickets/${id}/visits/${v2}/review`, { approve: true });
+  assert.equal(bad.status, 400);
+  assert.deepEqual(bad.body.details.failed, ['现场照片']);
+  await ok('l2', 'POST', `/tickets/${id}/visits/${v2}/review`, { approve: false, note: '补照片' });
+  t = await get(id);
+  assert.equal(t.status, 'rework');
+  const left = t.visits[1].leftAt;
+  assert.equal((await upload('l1b', id, `kind=onsite&visitId=${v2}`)).status, 201);
+  await ok('l1b', 'POST', `/tickets/${id}/visits/${v2}/finish`, { result: 'fixed', findings: '背板', actionTaken: '已更换背板' });
+  assert.equal((await get(id)).visits[1].leftAt, left);
+  await ok('l2', 'POST', `/tickets/${id}/visits/${v2}/review`, { approve: true });
+  await ok('l2', 'POST', `/tickets/${id}/visits/${v1}/review`, { approve: true, note: '首次未拍照' });
+
+  // 客户没有全部关单时不能直接结单
+  t = await get(id);
+  assert.equal(t.status, 'waiting_customer');
+  assert.deepEqual(t.closures.map((c: any) => c.platform), ['平台甲', '平台乙']);
+  await ok('tam', 'POST', `/tickets/${id}/closures/${t.closures[0].id}`, { closed: true });
+  const blocked = await call('tam', 'POST', `/tickets/${id}/close`, {});
+  assert.equal(blocked.status, 409);
+  assert.equal(blocked.body.error, 'needs_reason');
+  await ok('tam', 'POST', `/tickets/${id}/closures/${t.closures[1].id}`, { closed: true });
+  await ok('tam', 'POST', `/tickets/${id}/close`, {});
+  t = await get(id);
+  assert.equal(t.status, 'closed');
+  assert.equal(t.slaState, 'met');
+  assert.ok(t.steps.every((s: any) => ['done', 'skipped'].includes(s.state)));
+
+  // 结单后仍可登记坏件归还；其他修改被拒绝
+  await ok('keeper', 'POST', `/tickets/${id}/parts/${part}/return`, {});
+  assert.equal((await get(id)).parts[0].badStatus, 'returned');
+  assert.equal((await call('tam', 'POST', `/tickets/${id}/visits`, { scheduledAt: later(1) })).status, 409);
+  assert.ok((await get(id)).history.every((h: any) => h.userName), '每条历史都有操作人');
+});
+
+test('没派人的工单不能结单', async () => {
+  const { id } = await newTicket();
+  const r = await call('tam', 'POST', `/tickets/${id}/close`, { overrideReason: '强行结单' });
+  assert.equal(r.status, 409);
+  assert.equal(r.body.details.blockers[0].code, 'not_requested');
+});
+
+test('改约不会改变报修时间和 SLA，并保留记录、作废驻场确认', async () => {
+  const { id } = await newTicket({ siteId: ids.site });
+  const first = await get(id);
+  const v = (await ok('tam', 'POST', `/tickets/${id}/visits`, { scheduledAt: later(2), engineerId: ids.l1a, onsiteConfirmed: true })).id;
+  await ok('tam', 'PATCH', `/tickets/${id}/visits/${v}`, { scheduledAt: later(72), changeNote: '客户要求改期' });
+  const t = await get(id);
+  assert.equal(t.reportedAt, first.reportedAt);
+  assert.equal(t.slaDueAt, first.slaDueAt);
+  assert.equal(t.visits[0].onsiteConfirmed, false);
+  const h = t.history.find((x: any) => x.note === '客户要求改期');
+  assert.ok(h.changes.some((c: any) => c.field === '第 1 次上门.scheduledAt' && c.from && c.to));
+});
+
+test('超时工单必须写超时原因，且记为未达成', async () => {
+  const { id } = await newTicket({ reportedAt: new Date(Date.now() - 30 * 86400_000).toISOString() });
+  await ok('l2', 'POST', `/tickets/${id}/resolve-remote`, { resolution: '重启恢复' });
+  for (const c of (await get(id)).closures) await ok('tam', 'POST', `/tickets/${id}/closures/${c.id}`, { closed: true });
+  assert.equal((await call('tam', 'POST', `/tickets/${id}/close`, {})).status, 409);
+  await ok('tam', 'POST', `/tickets/${id}/close`, { overtimeCategory: '疑难工单' });
+  assert.equal((await get(id)).slaState, 'missed');
+  await ok('tam', 'POST', `/tickets/${id}/reopen`, { reason: '客户反馈复发' });
+  const t = await get(id);
+  assert.equal(t.status, 'new');
+  assert.equal(t.closedAt, null);
+});
+
+test('同时编辑：不同字段都保留，同一字段提示冲突', async () => {
+  const { id } = await newTicket();
+  const { version } = await get(id);
+  await Promise.all([
+    ok('tam', 'PATCH', `/tickets/${id}`, { version, patch: { title: '新标题' } }),
+    ok('l2', 'PATCH', `/tickets/${id}`, { version, patch: { priority: 'P1' } }),
+  ]);
+  const t = await get(id);
+  assert.equal(t.title, '新标题');
+  assert.equal(t.priority, 'P1');
+  const r = await call('l2', 'PATCH', `/tickets/${id}`, { version, patch: { title: '另一个标题' } });
+  assert.equal(r.status, 409);
+  assert.equal(r.body.details.fields[0].current, '新标题');
+  assert.equal((await get(id)).title, '新标题');
+});
+
+test('20 人同时建单和写记录，单号不重复，记录不丢失', async () => {
+  const made = await Promise.all(Array.from({ length: 20 }, () => newTicket()));
+  assert.equal(new Set(made.map((m) => m.number)).size, 20);
+  const id = made[0].id;
+  await Promise.all(Array.from({ length: 20 }, (_, i) => ok(i % 2 ? 'tam' : 'keeper', 'POST', `/tickets/${id}/comments`, { body: `记录 ${i}` })));
+  const t = await get(id);
+  assert.equal(t.comments.length, 20);
+  assert.ok(t.comments.every((c: any) => c.userName));
+});
+
+test('同一个 SR 不能重复建单，返回原工单；取消后可以重建', async () => {
+  const a = await newTicket({ sr: 'SR-DUP-1' });
+  const results = await Promise.all([1, 2, 3].map(() => call('tam', 'POST', '/tickets', { sr: ' sr-dup-1 ', projectId: ids.project, siteId: ids.site, title: 'x', reportedAt: later(-1) })));
+  for (const r of results) { assert.equal(r.status, 409); assert.equal(r.body.details.ticket.id, a.id); }
+  await ok('tam', 'POST', `/tickets/${a.id}/cancel`, { reason: '建错了' });
+  assert.notEqual((await newTicket({ sr: 'SR-DUP-1' })).id, a.id);
+});
+
+test('两人同时抢同一件库存，只有一人成功；取消申请后库存放回', async () => {
+  const item = await ok('keeper', 'POST', '/stock', { name: '内存', pn: 'M1', sn: 'STK-1', warehouse: '示例仓' });
+  const [a, b] = await Promise.all([newTicket({ parts: [{ name: '内存' }] }), newTicket({ parts: [{ name: '内存' }] })]);
+  const pa = (await get(a.id)).parts[0].id, pb = (await get(b.id)).parts[0].id;
+  const r = await Promise.all([call('keeper', 'PATCH', `/tickets/${a.id}/parts/${pa}`, { stockItemId: item.id }), call('admin', 'PATCH', `/tickets/${b.id}/parts/${pb}`, { stockItemId: item.id })]);
+  assert.deepEqual(r.map((x) => x.status).sort(), [200, 409]);
+  const [win, part] = r[0].status === 200 ? [a.id, pa] : [b.id, pb];
+  await ok('keeper', 'PATCH', `/tickets/${win}/parts/${part}`, { status: 'cancelled' });
+  assert.equal((await pool.query('select status from stock_items where id = $1', [item.id])).rows[0].status, 'in_stock');
+});
+
+test('送到机房的在途备件不挡住上门', async () => {
+  const { id } = await newTicket({ parts: [{ name: '风扇' }] });
+  await ok('tam', 'POST', `/tickets/${id}/visits`, { scheduledAt: later(1), engineerId: ids.l1a });
+  const p = (await get(id)).parts[0].id;
+  await ok('keeper', 'PATCH', `/tickets/${id}/parts/${p}`, { status: 'in_transit', deliverTo: 'site' });
+  assert.equal((await get(id)).status, 'scheduled');
+  await ok('l1a', 'POST', `/tickets/${id}/parts/${p}/pick`);
+});
+
+test('日程按预约日期排，不按报修日期', async () => {
+  const { id } = await newTicket({ reportedAt: new Date(Date.now() - 12 * 86400_000).toISOString() });
+  await ok('tam', 'POST', `/tickets/${id}/visits`, { scheduledAt: '2027-03-04T01:00:00Z', engineerId: ids.l1a });
+  const on = async (d: string) => (await ok('tam', 'GET', `/schedule?date=${d}`)).rows.filter((r: any) => r.ticketId === id).length;
+  assert.equal(await on('2027-03-04'), 1);
+  assert.equal(await on('2027-03-03'), 0);
+});
+
+test('SLA 预警由服务器发出，每个级别只提醒一次', async () => {
+  const { checkSla } = await import('../src/jobs.ts');
+  const { id } = await newTicket({ reportedAt: new Date(Date.now() - 20 * 86400_000).toISOString() });
+  const count = async () => (await pool.query(`select count(*)::int n from notifications where ticket_id = $1 and body like '%超过 SLA%'`, [id])).rows[0].n;
+  await Promise.all([checkSla(), checkSla()]);
+  await checkSla();
+  assert.equal(await count(), 1);
+});
+
+test('所有列表接口都能正常返回', async () => {
+  for (const u of ['/tickets?q=测试&status=new,closed&sla=met,overdue&open=1&mine=1&stuck=1&from=2026-01-01&to=2027-12-31&vendor=x&project=1&site=1&sort=due', '/workbench', '/workbench?mine=1', '/my-visits', '/reviews', '/daily-report?date=2026-12-31', '/parts?tab=return&q=a', '/stock?status=in_stock', '/people?date=2026-12-31', '/catalog', '/users', '/holidays', '/notifications', '/me', '/health']) await ok('admin', 'GET', u);
+  assert.ok(app);
+});

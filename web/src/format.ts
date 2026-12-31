@@ -1,0 +1,51 @@
+let tz = 'Asia/Shanghai';
+export const setTimezone = (v: string) => { tz = v; };
+
+const partsOf = (d: Date) => {
+  const p = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(d);
+  return Object.fromEntries(p.map((x) => [x.type, x.value])) as Record<string, string>;
+};
+export const dayOf = (v: string | Date) => { const p = partsOf(new Date(v)); return `${p.year}-${p.month}-${p.day}`; };
+export const today = () => dayOf(new Date());
+export const addDays = (day: string, n: number) => new Date(Date.parse(day + 'T00:00:00Z') + n * 86400_000).toISOString().slice(0, 10);
+export const weekday = (day: string) => '周' + '日一二三四五六'[new Date(day + 'T00:00:00Z').getUTCDay()];
+
+/** 12-31 14:05；不是今年时带年份 */
+export function fmt(v: string | Date | null | undefined): string {
+  if (!v) return '';
+  const p = partsOf(new Date(v));
+  const y = p.year === partsOf(new Date()).year ? '' : p.year + '-';
+  return `${y}${p.month}-${p.day} ${p.hour}:${p.minute}`;
+}
+export const fmtClock = (v: string) => { const p = partsOf(new Date(v)); return `${p.hour}:${p.minute}`; };
+
+/** 时间输入框一律按系统时区填写，不受电脑时区影响 */
+export const toInput = (v: string | Date | null | undefined) => {
+  if (!v) return '';
+  const p = partsOf(new Date(v));
+  return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`;
+};
+export function fromInput(v: string): string | null {
+  if (!v) return null;
+  const want = Date.parse(v + ':00Z');
+  let t = want;
+  for (let i = 0; i < 2; i++) t = want - (Date.parse(toInput(new Date(t)) + ':00Z') - t);
+  return new Date(t).toISOString();
+}
+
+export function span(ms: number): string {
+  const m = Math.round(Math.abs(ms) / 60_000);
+  if (m < 60) return `${m} 分钟`;
+  const h = Math.floor(m / 60);
+  if (h < 48) return m % 60 && h < 10 ? `${h} 小时 ${m % 60} 分` : `${h} 小时`;
+  return `${Math.floor(h / 24)} 天`;
+}
+export const since = (v: string) => span(Date.now() - Date.parse(v));
+
+export const STATUS: Record<string, string> = {
+  new: '待派单', waiting_parts: '待备件', waiting_onsite: '待驻场确认', waiting_worker: '待工人', scheduled: '已预约', in_progress: '维修中',
+  waiting_revisit: '待二次上门', pending_review: '待审核', rework: '退回补充', waiting_customer: '待客户关单', closed: '已结单', cancelled: '已取消',
+};
+export const SLA: Record<string, string> = { none: '无 SLA', exempt: '已豁免', on_track: '正常', at_risk: '快超时', overdue: '已超时', met: '达成', missed: '未达成' };
+export const ROLE: Record<string, string> = { admin: '管理员', tam: 'TAM', keeper: '库管', l2: '二线支持', l1: '一线工程师' };
+export const PART: Record<string, string> = { requested: '待确认', shortage: '缺料', in_transit: '在途', arrived: '已到货', picked: '已取件', used: '已使用', unused: '未使用', cancelled: '已取消' };

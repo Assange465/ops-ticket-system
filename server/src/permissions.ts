@@ -1,0 +1,35 @@
+export type Role = 'admin' | 'tam' | 'keeper' | 'l2' | 'l1';
+export const ROLES: Role[] = ['admin', 'tam', 'keeper', 'l2', 'l1'];
+export interface User { id: number; username: string; name: string; roles: Role[]; mustChangePassword: boolean }
+
+export const hasRole = (u: User, ...roles: Role[]) => u.roles.includes('admin') || roles.some((r) => u.roles.includes(r));
+
+/** 只有一线角色的人，只能看到派给自己的工单。 */
+export const seesAllTickets = (u: User) => hasRole(u, 'tam', 'keeper', 'l2');
+
+/** 与 seesAllTickets 对应的 SQL 条件，t 是 tickets 的别名，param 是用户 id 的占位符。 */
+export const visibleSql = (u: User, param: string) =>
+  seesAllTickets(u)
+    ? 'true'
+    : `exists (select 1 from visits av where av.ticket_id = t.id and av.status <> 'cancelled' and ${param}::int in (av.engineer_id, av.support_id))`;
+
+const RULES = {
+  create: ['tam', 'l2'],
+  edit: ['tam', 'l2'],
+  editSla: ['tam'],
+  schedule: ['tam'],
+  requestPart: ['tam', 'l2', 'keeper', 'l1'],
+  handlePart: ['keeper'],
+  field: ['tam', 'l2'],        // 代一线登记；一线本人另行判断
+  review: ['l2'],
+  resolveRemote: ['tam', 'l2'],
+  customerClose: ['tam', 'l2'],
+  close: ['tam'],
+  reopen: ['tam'],
+  cancel: ['tam'],
+  stuck: ['tam', 'l2'],
+  import: ['tam'],
+  manage: [],                  // 仅管理员
+} satisfies Record<string, Role[]>;
+export type Action = keyof typeof RULES;
+export const can = (u: User, action: Action) => hasRole(u, ...(RULES[action] as Role[]));

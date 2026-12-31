@@ -1,0 +1,235 @@
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import * as act from '../actions.ts';
+import { me, need } from '../auth.ts';
+import { config } from '../config.ts';
+import { insert, many, one, pool } from '../db.ts';
+import { forbidden } from '../errors.ts';
+import { can, visibleSql, type User } from '../permissions.ts';
+import * as s from '../schemas.ts';
+import { slaStateSql } from '../sla.ts';
+import { createTicket, editTicket, findBySr, getTicket, mutate } from '../tickets.ts';
+
+const csvList = z.string().max(300).transform((v) => v.split(',').filter(Boolean));
+export const listQuery = z.object({
+  q: z.string().trim().max(200).default(''),
+  status: csvList.default([]), sla: csvList.default([]),
+  project: s.id.optional(), vendor: z.string().max(50).optional(), site: s.id.optional(),
+  open: z.literal('1').optional(), mine: z.literal('1').optional(), stuck: z.literal('1').optional(),
+  from: s.day.optional(), to: s.day.optional(),
+  sort: z.enum(['reported', 'due', 'updated']).default('reported'),
+  page: z.coerce.number().int().min(1).max(100000).default(1),
+  size: z.coerce.number().int().min(1).max(200).default(50),
+});
+const SORT = { reported: 't.reported_at desc, t.id desc', due: 't.sla_due_at asc nulls last, t.id desc', updated: 't.updated_at desc, t.id desc' };
+
+/** 按筛选条件生成 where 子句。列表、导出共用，保证两边结果一致。 */
+export function ticketFilter(user: User, f: z.output<typeof listQuery>): { where: string; args: unknown[] } {
+  const args: unknown[] = [user.id];
+  const p = (v: unknown) => `$${args.push(v)}`;
+  const w = [`$1::int is not null and ${visibleSql(user, '$1')}`];
+  if (f.q) {
+    const like = p('%' + f.q.replace(/[\\%_]/g, '\\$&') + '%');
+    w.push(`(t.number ilike ${like} or t.sr ilike ${like} or t.customer_no ilike ${like} or t.title ilike ${like} or t.device_sn ilike ${like} or t.rack ilike ${like}
+      or s.name ilike ${like} or p.name ilike ${like}
+      or exists (select 1 from parts x where x.ticket_id = t.id and (x.pn ilike ${like} or x.sn ilike ${like} or x.bad_sn ilike ${like} or x.name ilike ${like}))
+      or exists (select 1 from visits x join users xu on xu.id = x.engineer_id where x.ticket_id = t.id and xu.name ilike ${like}))`);
+  }
+  if (f.status.length) w.push(`t.status = any(${p(f.status)})`);
+  if (f.sla.length) w.push(`${slaStateSql} = any(${p(f.sla)})`);
+  if (f.project) w.push(`t.project_id = ${p(f.project)}`);
+  if (f.site) w.push(`t.site_id = ${p(f.site)}`);
+  if (f.vendor) w.push(`p.vendor = ${p(f.vendor)}`);
+  if (f.open) w.push('t.closed_at is null and t.cancelled_at is null');
+  if (f.stuck) w.push('t.stuck is not null');
+  if (f.mine) w.push(`($1 in (t.tam_id, t.l2_id, t.follow_up_id) or exists (select 1 from visits m where m.ticket_id = t.id and m.status <> 'cancelled' and $1 in (m.engineer_id, m.support_id)))`);
+  if (f.from) w.push(`t.reported_at >= ${p(f.from)}::date::timestamp at time zone ${p(config.timezone)}`);
+  if (f.to) w.push(`t.reported_at < (${p(f.to)}::date + 1)::timestamp at time zone ${p(config.timezone)}`);
+  return { where: w.join(' and '), args };
+}
+
+export const TICKET_FROM = `from tickets t join projects p on p.id = t.project_id join sites s on s.id = t.site_id
+  left join users tam on tam.id = t.tam_id
+  left join lateral (select v.seq, v.scheduled_at, v.engineer_id, e.name engineer_name from visits v left join users e on e.id = v.engineer_id
+    where v.ticket_id = t.id and v.status <> 'cancelled' order by v.seq desc limit 1) cv on true`;
+export const TICKET_COLUMNS = `t.id, t.number, t.sr, t.customer_no, t.title, t.priority, t.high_risk, t.status, t.status_since, t.fault_types, t.device_sn, t.rack,
+  t.reported_at, t.sla_due_at, ${slaStateSql} sla_state, t.stuck, t.stuck_reason, t.next_follow_up_at, t.closed_at, t.updated_at,
+  p.name project_name, p.vendor, s.name site_name, s.country, tam.name tam_name, cv.seq visit_seq, cv.scheduled_at, cv.engineer_name,
+  (select count(*)::int from parts x where x.ticket_id = t.id and x.status in ('requested','shortage','in_transit')) parts_waiting`;
+
+export default async function tickets(app: FastifyInstance) {
+  app.get('/tickets', async (req) => {
+    const f = s.parse(listQuery, req.query);
+    const { where, args } = ticketFilter(me(req), f);
+    const total = (await one(pool, `select count(*)::int n ${TICKET_FROM} where ${where}`, args))!.n;
+    const rows = await many(pool, `select ${TICKET_COLUMNS} ${TICKET_FROM} where ${where} order by ${SORT[f.sort]} limit ${f.size} offset ${(f.page - 1) * f.size}`, args);
+    return { total, page: f.page, size: f.size, rows };
+  });
+
+  // 工作台：按“在等什么”分组，每组最多列 50 张，数量是完整的
+  app.get('/workbench', async (req) => {
+    const user = me(req);
+    const { mine } = s.parse(z.object({ mine: z.literal('1').optional() }), req.query);
+    const f = s.parse(listQuery, { open: '1', ...(mine ? { mine } : {}) });
+    const { where, args } = ticketFilter(user, f);
+    const rows = await many(pool,
+      `select * from (select ${TICKET_COLUMNS}, count(*) over (partition by t.status)::int group_total,
+         row_number() over (partition by t.status order by t.sla_due_at asc nulls last, t.id) rn ${TICKET_FROM} where ${where}) x where rn <= 50 order by rn`, args);
+    const sum = await one(pool, `select count(*)::int open,
+        count(*) filter (where ${slaStateSql} = 'overdue')::int overdue, count(*) filter (where ${slaStateSql} = 'at_risk')::int at_risk,
+        count(*) filter (where t.stuck is not null)::int stuck, count(*) filter (where t.next_follow_up_at < now())::int follow_up_due
+      ${TICKET_FROM} where ${where}`, args);
+    return { summary: sum, rows };
+  });
+
+  app.get('/tickets/by-sr', async (req) => {
+    need(req, 'create');
+    const { sr } = s.parse(z.object({ sr: s.text(80) }), req.query);
+    return { ticket: (await findBySr(pool, sr)) ?? null };
+  });
+  app.post('/tickets', async (req, reply) => {
+    const user = need(req, 'create');
+    reply.code(201);
+    return createTicket(user, s.parse(s.ticketCreate, req.body));
+  });
+  const tid = (req: { params: unknown }) => s.parse(z.object({ id: s.id }), req.params).id;
+  const sub = (req: { params: unknown }) => s.parse(z.object({ id: s.id, sub: s.id }), req.params);
+
+  app.get('/tickets/:id', (req) => getTicket(me(req), tid(req)));
+  app.patch('/tickets/:id', async (req) => {
+    const b = s.parse(s.ticketEdit, req.body);
+    await editTicket(me(req), tid(req), b.version, b.patch, b.reason);
+    return { ok: true };
+  });
+
+  app.post('/tickets/:id/comments', async (req, reply) => {
+    const user = me(req);
+    const { body } = s.parse(z.strictObject({ body: s.text(5000) }), req.body);
+    // 处理记录只追加，不会互相覆盖，也不影响工单版本号
+    const id = tid(req);
+    const ok = await one(pool, `select 1 from tickets t where t.id = $1 and $2::int is not null and ${visibleSql(user, '$2')}`, [id, user.id]);
+    if (!ok) throw forbidden('没有权限查看这张工单');
+    const c = await insert(pool, 'comments', { ticketId: id, userId: user.id, body });
+    await pool.query(`select pg_notify('ops', $1)`, [JSON.stringify({ type: 'ticket', id })]);
+    reply.code(201);
+    return { id: c.id };
+  });
+
+  app.post('/tickets/:id/visits', (req) => act.addVisit(me(req), tid(req), s.parse(s.visitCreate, req.body)));
+  app.patch('/tickets/:id/visits/:sub', async (req) => {
+    const { id, sub: v } = sub(req);
+    const { changeNote, ...patch } = s.parse(s.visitEdit, req.body);
+    await act.changeVisit(me(req), id, v, patch, changeNote ?? undefined);
+    return { ok: true };
+  });
+  const visitAction = (name: string, run: (user: User, id: number, v: number, body: unknown) => Promise<unknown>) =>
+    app.post(`/tickets/:id/visits/:sub/${name}`, async (req) => {
+      const { id, sub: v } = sub(req);
+      await run(me(req), id, v, req.body);
+      return { ok: true };
+    });
+  visitAction('cancel', (u, id, v, b) => act.cancelVisit(u, id, v, s.parse(s.reason, b).reason));
+  visitAction('arrive', (u, id, v, b) => { const x = s.parse(s.arrive, b); return act.arrive(u, id, v, x.at, x.note); });
+  visitAction('finish', (u, id, v, b) => act.finish(u, id, v, s.parse(s.finish, b)));
+  visitAction('review', (u, id, v, b) => { const x = s.parse(s.review, b); return act.review(u, id, v, x.approve, x.note); });
+
+  const ticketAction = (name: string, run: (user: User, id: number, body: unknown) => Promise<unknown>) =>
+    app.post(`/tickets/:id/${name}`, async (req) => { await run(me(req), tid(req), req.body); return { ok: true }; });
+  ticketAction('resolve-remote', (u, id, b) => act.resolveRemote(u, id, s.parse(z.strictObject({ resolution: s.text(5000) }), b).resolution));
+  ticketAction('close', (u, id, b) => act.closeTicket(u, id, s.parse(s.close, b)));
+  ticketAction('reopen', (u, id, b) => act.reopen(u, id, s.parse(s.reason, b).reason));
+  ticketAction('cancel', (u, id, b) => act.cancelTicket(u, id, s.parse(s.reason, b).reason));
+  ticketAction('stuck', (u, id, b) => act.setStuck(u, id, s.parse(s.stuck, b)));
+  app.post('/tickets/:id/closures/:sub', async (req) => {
+    const { id, sub: c } = sub(req);
+    const b = s.parse(s.closure, req.body);
+    await act.setClosure(me(req), id, c, b.closed, b.at, b.note);
+    return { ok: true };
+  });
+
+  app.post('/tickets/:id/parts', (req) => act.requestPart(me(req), tid(req), s.parse(s.partRequest, req.body)));
+  app.patch('/tickets/:id/parts/:sub', async (req) => {
+    const { id, sub: p } = sub(req);
+    await act.handlePart(me(req), id, p, s.parse(s.partHandle, req.body));
+    return { ok: true };
+  });
+  app.post('/tickets/:id/parts/:sub/pick', async (req) => {
+    const { id, sub: p } = sub(req);
+    await act.pickPart(me(req), id, p);
+    return { ok: true };
+  });
+  app.post('/tickets/:id/parts/:sub/return', async (req) => {
+    const { id, sub: p } = sub(req);
+    await act.returnPart(me(req), id, p, s.parse(s.partReturn, req.body));
+    return { ok: true };
+  });
+
+  // ---------- 一线：我的上门 ----------
+  app.get('/my-visits', async (req) => {
+    const user = me(req);
+    return { rows: await many(pool, `
+      select v.id, v.ticket_id, v.seq, v.scheduled_at, v.status, v.arrived_at, v.review_status, v.review_note, v.onsite_confirmed,
+        t.number, t.sr, t.title, t.priority, t.high_risk, t.status ticket_status, t.sla_due_at, ${slaStateSql} sla_state, t.room, t.rack, t.u_position, t.device_sn,
+        s.name site_name, s.address site_address, e.name engineer_name,
+        (select count(*)::int from parts x where x.ticket_id = t.id and x.status = 'arrived') parts_ready,
+        (select count(*)::int from parts x where x.ticket_id = t.id and x.status in ('requested','shortage','in_transit')) parts_waiting
+      from visits v join tickets t on t.id = v.ticket_id join sites s on s.id = t.site_id left join users e on e.id = v.engineer_id
+      where $1 in (v.engineer_id, v.support_id) and t.cancelled_at is null and t.closed_at is null
+        and (v.status in ('planned','in_progress') or v.review_status = 'returned')
+      order by v.scheduled_at asc nulls last, v.id limit 200`, [user.id]) };
+  });
+
+  // ---------- 日程：按预约上门时间，不按报修时间 ----------
+  app.get('/schedule', async (req) => {
+    const user = me(req);
+    const { date } = s.parse(z.object({ date: s.day }), req.query);
+    return { rows: await many(pool, `
+      select v.id, v.ticket_id, v.seq, v.scheduled_at, v.status, v.engineer_id, v.arrived_at, v.left_at, v.worker_count, v.worker_confirmed, v.onsite_confirmed,
+        t.number, t.sr, t.title, t.status ticket_status, t.priority, t.sla_due_at, ${slaStateSql} sla_state, s.name site_name, s.country, e.name engineer_name, su.name support_name,
+        (select count(*)::int from parts x where x.ticket_id = t.id and x.status in ('requested','shortage','in_transit')) parts_waiting
+      from visits v join tickets t on t.id = v.ticket_id join sites s on s.id = t.site_id
+        left join users e on e.id = v.engineer_id left join users su on su.id = v.support_id
+      where v.status <> 'cancelled' and v.scheduled_at >= $2::date::timestamp at time zone $3 and v.scheduled_at < ($2::date + 1)::timestamp at time zone $3
+        and $1::int is not null and ${visibleSql(user, '$1')}
+      order by e.name nulls first, v.scheduled_at`, [user.id, date, config.timezone]) };
+  });
+
+  // 派人时显示每个人当天和手上还有几张单
+  app.get('/people', async (req) => {
+    need(req, 'edit');
+    const { date } = s.parse(z.object({ date: s.day.optional() }), req.query);
+    return { rows: await many(pool, `
+      select u.id, u.name, u.roles, u.region,
+        (select count(*)::int from visits v where v.engineer_id = u.id and v.status in ('planned','in_progress')) open_visits,
+        (select count(*)::int from visits v where $1::date is not null and v.engineer_id = u.id and v.status <> 'cancelled'
+          and v.scheduled_at >= $1::date::timestamp at time zone $2 and v.scheduled_at < ($1::date + 1)::timestamp at time zone $2) day_visits
+      from users u where u.active order by u.name`, [date ?? null, config.timezone]) };
+  });
+
+  // ---------- 二线：审核与日报 ----------
+  app.get('/reviews', async (req) => {
+    need(req, 'review');
+    return { rows: await many(pool, `
+      select v.id, v.ticket_id, v.seq, v.arrived_at, v.left_at, v.result, v.engineer_id, t.number, t.sr, t.title, t.l2_id, s.name site_name, e.name engineer_name
+      from visits v join tickets t on t.id = v.ticket_id join sites s on s.id = t.site_id left join users e on e.id = v.engineer_id
+      where v.review_status = 'pending' and t.cancelled_at is null and t.closed_at is null order by v.left_at limit 200`) };
+  });
+
+  app.get('/daily-report', async (req) => {
+    const user = me(req);
+    if (!can(user, 'edit')) throw forbidden();
+    const { date } = s.parse(z.object({ date: s.day }), req.query);
+    const rows = await many(pool, `
+      select v.id, v.ticket_id, v.seq, v.arrived_at, v.left_at, v.result, v.findings, v.action_taken, v.next_plan, v.review_status,
+        t.number, t.sr, t.title, t.device_sn, p.name project_name, p.vendor, s.name site_name, e.name engineer_name, su.name support_name,
+        (select string_agg(x.name || coalesce('（' || x.pn || '）', ''), '、') from parts x where x.ticket_id = t.id and x.status = 'used') used_parts
+      from visits v join tickets t on t.id = v.ticket_id join projects p on p.id = t.project_id join sites s on s.id = t.site_id
+        left join users e on e.id = v.engineer_id left join users su on su.id = v.support_id
+      where v.status = 'finished' and t.cancelled_at is null
+        and v.left_at >= $1::date::timestamp at time zone $2 and v.left_at < ($1::date + 1)::timestamp at time zone $2
+      order by p.vendor, p.name, v.left_at`, [date, config.timezone]);
+    return { rows };
+  });
+}
+
+export { mutate };

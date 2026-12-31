@@ -1,0 +1,135 @@
+import { useEffect, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router';
+import { api, useApi } from './api.ts';
+import { fmt, ROLE, setTimezone } from './format.ts';
+import { SessionContext, useLiveUpdates, useSession, type Session } from './session.tsx';
+import { Button, Loading, Toasts } from './ui.tsx';
+import { Admin } from './pages/Admin.tsx';
+import { Field } from './pages/Field.tsx';
+import { ImportPage } from './pages/Import.tsx';
+import { Login, ChangePassword } from './pages/Login.tsx';
+import { NewTicket } from './pages/NewTicket.tsx';
+import { Parts } from './pages/Parts.tsx';
+import { Reports } from './pages/Reports.tsx';
+import { Reviews } from './pages/Reviews.tsx';
+import { Schedule } from './pages/Schedule.tsx';
+import { Ticket } from './pages/Ticket.tsx';
+import { Tickets } from './pages/Tickets.tsx';
+import { Workbench } from './pages/Workbench.tsx';
+
+export function App() {
+  const qc = useQueryClient();
+  const me = useApi<Session>('/me');
+  useEffect(() => {
+    const out = () => { qc.clear(); void qc.invalidateQueries(); };
+    window.addEventListener('ops:logout', out);
+    return () => window.removeEventListener('ops:logout', out);
+  }, [qc]);
+  if (me.data) setTimezone(me.data.settings.timezone);
+  let body;
+  if (me.error?.status === 401) body = <Login onDone={() => qc.resetQueries()} />;
+  else if (!me.data) body = <Loading error={me.error} retry={() => me.refetch()} />;
+  else if (me.data.user.mustChangePassword) body = <ChangePassword first onDone={() => qc.resetQueries()} />;
+  else body = <SessionContext value={me.data}><Shell /></SessionContext>;
+  return <>{body}<Toasts /></>;
+}
+
+/** 每个角色登录后先看到自己的工作页 */
+function homeFor(s: Session): string {
+  const r = s.user.roles;
+  if (r.includes('admin') || r.includes('tam')) return '/workbench';
+  if (r.includes('l2')) return '/reviews';
+  if (r.includes('keeper')) return '/parts';
+  return '/field';
+}
+
+function Shell() {
+  const s = useSession();
+  const r = s.user.roles;
+  const office = r.some((x) => x !== 'l1');
+  useLiveUpdates();
+  const { pathname } = useLocation();
+  useEffect(() => { document.getElementById('main')?.scrollTo(0, 0); }, [pathname]);
+  const nav: [string, string, boolean][] = [
+    ['/workbench', '工作台', office],
+    ['/field', '我的上门', r.includes('l1') || r.includes('l2')],
+    ['/tickets', '工单', true],
+    ['/schedule', '日程', office],
+    ['/parts', '备件', s.can.handlePart],
+    ['/reviews', '审核日报', s.can.review],
+    ['/reports', '统计', office],
+    ['/import', '导入', s.can.import],
+    ['/admin', '设置', s.can.manage],
+  ];
+  return (
+    <div className="shell">
+      <a className="skip" href="#main">跳到正文</a>
+      <aside>
+        <Link to="/" className="brand"><img src="/icon.svg" alt="" width="28" height="28" />运维工单</Link>
+        <nav aria-label="主菜单">{nav.filter((n) => n[2]).map(([to, label]) => <NavLink key={to} to={to}>{label}</NavLink>)}</nav>
+        <div className="aside-foot"><Notices /><Account /></div>
+      </aside>
+      <main id="main" tabIndex={-1}>
+        <Routes>
+          <Route path="/" element={<Navigate to={homeFor(s)} replace />} />
+          <Route path="/workbench" element={<Workbench />} />
+          <Route path="/field" element={<Field />} />
+          <Route path="/tickets" element={<Tickets />} />
+          <Route path="/tickets/new" element={<NewTicket />} />
+          <Route path="/tickets/:id" element={<Ticket />} />
+          <Route path="/schedule" element={<Schedule />} />
+          <Route path="/parts" element={<Parts />} />
+          <Route path="/reviews" element={<Reviews />} />
+          <Route path="/reports" element={<Reports />} />
+          <Route path="/import" element={<ImportPage />} />
+          <Route path="/admin/*" element={<Admin />} />
+          <Route path="/password" element={<ChangePassword onDone={() => history.back()} />} />
+          <Route path="*" element={<div className="empty"><p>没有这个页面</p><Link to="/">回到首页</Link></div>} />
+        </Routes>
+      </main>
+    </div>
+  );
+}
+
+function Notices() {
+  const { data, refetch } = useApi('/notifications');
+  const [open, setOpen] = useState(false);
+  const go = useNavigate();
+  const read = async () => {
+    if (data?.unread && data.rows[0]) { await api('POST', '/notifications/read', { upTo: data.rows[0].id }).catch(() => {}); void refetch(); }
+  };
+  return (
+    <div className="pop-host">
+      <Button kind="quiet" aria-expanded={open} onClick={() => { if (open) void read(); setOpen(!open); }}>通知{data?.unread > 0 && <b className="count">{data.unread}</b>}</Button>
+      {open && (
+        <div className="pop notices">
+          <div className="row spread"><b>通知</b><Button kind="quiet" onClick={() => { void read(); setOpen(false); }}>关闭</Button></div>
+          {!data?.rows.length && <p className="dim">还没有通知</p>}
+          <ul>{data?.rows.map((n: any) => (
+            <li key={n.id} className={n.readAt ? '' : 'unread'}>
+              <button type="button" onClick={() => { void read(); setOpen(false); if (n.ticketId) go(`/tickets/${n.ticketId}`); }}>{n.body}<small>{fmt(n.createdAt)}</small></button>
+            </li>))}</ul>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Account() {
+  const s = useSession();
+  const qc = useQueryClient();
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="pop-host">
+      <Button kind="quiet" aria-expanded={open} onClick={() => setOpen(!open)}>{s.user.name}</Button>
+      {open && (
+        <div className="pop">
+          <p className="dim">{s.user.roles.map((r) => ROLE[r]).join('、')}</p>
+          <Link to="/password" onClick={() => setOpen(false)}>修改密码</Link>
+          <Button onClick={async () => { await api('POST', '/logout').catch(() => {}); qc.clear(); location.assign('/'); }}>退出登录</Button>
+        </div>
+      )}
+    </div>
+  );
+}
