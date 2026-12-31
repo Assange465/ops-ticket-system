@@ -10,6 +10,8 @@ import { createBatch, returnDayPatch, shipBatch } from './part-returns.ts';
 import type { User } from './permissions.ts';
 import { answerAnalysis, createAnalysis } from './analysis.ts';
 import { createTemplate } from './checklists.ts';
+import { createContact } from './contacts.ts';
+import { createTemplate as createMessageTemplate } from './messages.ts';
 import { createTicket, getTicket } from './tickets.ts';
 import { checkSla } from './jobs.ts';
 
@@ -57,6 +59,17 @@ const project = async (code: string, name: string, vendor: string, country: stri
 const pa = await project('NOVA-SG', '示例甲服务器维保', '示例厂商甲', '新加坡', null, ['客户甲平台', '客户乙门户'], custA.id);
 const pb = await project('LINK-MY', '示例乙网络维保', '示例厂商乙', '马来西亚', '3D', ['客户乙门户'], custB.id);
 const pc = await project('NOVA-FAST', '示例甲重保', '示例厂商甲', '新加坡', '7×24×4H', ['客户甲平台'], custA.id);
+for (const c of [
+  { duty: '片区负责人', name: '林知远', userId: tam.id, channel: '微信', contactValue: '示例新加坡运维群', country: '新加坡' },
+  { duty: '备件负责人', name: '周满仓', userId: keeper.id, channel: '电话', contactValue: '000-0000-0001', country: '新加坡' },
+  { duty: '驻场', name: '何守夜', company: '示例驻场公司', channel: 'WhatsApp', contactValue: '000-0000-0002', siteIds: [sg], note: '夜里只接电话' },
+  { duty: '片区负责人', name: '白启明', channel: '钉钉', contactValue: '示例马来西亚运维群', country: '马来西亚' },
+  { duty: '厂商接口人', name: '示例接口人', company: '示例厂商甲', channel: '邮件', contactValue: 'vendor@example.com', vendor: '示例厂商甲' },
+]) await createContact(tam, c);
+for (const m of [
+  { name: '派单同步', purpose: '派单同步', includeSensitive: true, body: '【派单】{{SR}} {{标题}}\n机房：{{机房}}，{{位置}}\n设备：{{设备型号}} {{设备 SN}}\n预约：{{预约时间}}\n工程师：{{工程师}}\n截止：{{SLA 截止时间}}{{#备件}}\n备件：\n{{备件}}{{/备件}}' },
+  { name: '现场日报', purpose: '现场日报', includeSensitive: false, body: '{{工单编号}} {{标题}}\n到场：{{到场时间}}，离场：{{离场时间}}\n故障情况：{{故障情况}}\n处理：{{解决方案}}\n结果：{{处理结果}}{{#下步计划}}\n下步计划：{{下步计划}}{{/下步计划}}' },
+]) await createMessageTemplate(tam, m);
 await insert(pool, 'vendors', {
   name: '示例厂商甲',
   srLabel: 'SR 号',
