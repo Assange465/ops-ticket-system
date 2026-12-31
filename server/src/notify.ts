@@ -18,6 +18,7 @@ export async function roleIds(db: Db, role: string): Promise<number[]> {
 /** 群机器人消息。发送失败只记日志，不影响业务操作。 */
 export async function sendWebhook(text: string, now = Date.now()): Promise<boolean> {
   if (!config.webhookUrl) return false;
+  text = text.replace(/<(?=\/?at\b|@)/gi, '＜'); // 原因、备注是用户填的，不能借机器人 @ 群里的人
   let body: Record<string, unknown>;
   if (config.webhookType === 'wecom') {
     body = { msgtype: 'text', text: { content: text } };

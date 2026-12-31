@@ -64,3 +64,17 @@ export async function upload(as: string, id: number, query: string, data = PNG, 
   const payload = Buffer.concat([Buffer.from(`--${b}\r\nContent-Disposition: form-data; name="file"; filename="${filename}"\r\nContent-Type: image/png\r\n\r\n`), data, Buffer.from(`\r\n--${b}--\r\n`)]);
   return call(as, 'POST', `/tickets/${id}/attachments?${query}`, payload, { 'content-type': `multipart/form-data; boundary=${b}` });
 }
+
+/** 现在有的全部接口：[方法, 网址]。以后加的接口也会出现在这里 */
+export function allRoutes(): (readonly [string, string])[] {
+  // 打印出来的是一棵树，把每一层拼起来就是完整的网址
+  const stack: string[] = [];
+  return app.printRoutes({ commonPrefix: false }).split('\n').flatMap((line) => {
+    const m = /^(.*?[├└]── )(\S*)(?: \(([A-Z, ]+)\))?/.exec(line);
+    if (!m) return [];
+    const depth = m[1]!.length / 4 - 1;
+    stack.splice(depth, Infinity, m[2]!);
+    const url = stack.join('').replace(/(:\w+)(\|:\w+)+/g, '$1'); // 同一个位置有两种参数名时，只留一个
+    return m[3] && url.startsWith('/api/') ? m[3].split(', ').filter((x) => x !== 'HEAD').map((method) => [method, url] as const) : [];
+  });
+}

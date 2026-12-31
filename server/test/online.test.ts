@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import Fastify from 'fastify';
-import { app, call, ids, insert, ok, pool, setup, teardown } from './helper.ts';
+import { allRoutes, app, call, ids, insert, ok, pool, setup, teardown } from './helper.ts';
 
 const { config } = await import('../src/config.ts');
 const { COOKIE, createSession, DEMO_PASSWORD, hashPassword, isOldHash } = await import('../src/auth.ts');
@@ -174,16 +174,7 @@ test('把网址编码后再请求，登录、来源和初始密码的检查一�
 
 /** 所有接口都走一遍，以后加的接口忘了检查登录时，这里会失败 */
 test('除登录、退出、健康检查和接口文档外，每个接口不登录都是 401', async () => {
-  // 打印出来的是一棵树，把每一层拼起来就是完整的网址
-  const stack: string[] = [];
-  const all = app.printRoutes({ commonPrefix: false }).split('\n').flatMap((line) => {
-    const m = /^(.*?[├└]── )(\S*)(?: \(([A-Z, ]+)\))?/.exec(line);
-    if (!m) return [];
-    const depth = m[1]!.length / 4 - 1;
-    stack.splice(depth, Infinity, m[2]!);
-    const url = stack.join('');
-    return m[3] && url.startsWith('/api/') ? m[3].split(', ').filter((x) => x !== 'HEAD').map((method) => [method, url] as const) : [];
-  });
+  const all = allRoutes();
   assert.ok(all.length > 100, `只找到 ${all.length} 个接口`);
   const open = [];
   for (const [method, url] of all) {

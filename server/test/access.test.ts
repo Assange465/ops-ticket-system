@@ -51,6 +51,15 @@ test('批量改状态：每个人单独判断，没批准就入室要写原因',
   p = (await one(id)).people;
   assert.match((await set('l2', [p[0]], 'left', { at: new Date(Date.now() - 3600_000).toISOString() })).body.failed[0].message, /不能早于/);
   assert.match((await set('l2', [p[0]], 'left', { at: new Date(Date.now() + 3600_000).toISOString() })).body.failed[0].message, /不能晚于现在/);
+  // 登记离开、再改回已入室：入室时间不变
+  const entered = p[0].actualIn;
+  assert.equal((await set('l2', [p[0]], 'left')).body.done, 1);
+  p = (await one(id)).people;
+  assert.equal(p[0].status, 'left'); assert.equal(p[0].actualIn, entered); assert.ok(p[0].actualOut);
+  assert.match((await set('l2', [p[0]], 'entered')).body.failed[0].message, /原因/);
+  assert.equal((await set('l2', [p[0]], 'entered', { reason: '还没走' })).body.done, 1);
+  p = (await one(id)).people;
+  assert.equal(p[0].status, 'entered'); assert.equal(p[0].actualIn, entered); assert.equal(p[0].actualOut, null);
   // 页面上看到的状态已经过时，不覆盖
   assert.match((await call('tam', 'POST', '/access/status', { people: [{ id: p[0].id, from: 'approved' }], status: 'cancelled', reason: 'x' })).body.failed[0].message, /刚刚有人/);
   assert.equal((await set('l2', [p[0]], 'approved', { reason: '登记错人' })).body.done, 1);
