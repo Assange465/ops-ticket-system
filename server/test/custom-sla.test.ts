@@ -143,6 +143,34 @@ test('改优先级重算 SLA、无权限拒绝改优先级、手工规则不被�
   assert.equal(t.slaDueAt, manualDue);
 });
 
+test('导入的合同截止时间不会被改优先级或换项目冲掉；清空规则回到自动选择', async () => {
+  const proj = await ok('admin', 'POST', '/projects', { code: 'PRJ-FIXED', name: '无规则项目二', vendor: '示例厂商', country: '新加坡' });
+  const { id } = await newTicket({ priority: 'P3' });
+  const due = '2026-06-09T10:00:00.000Z';
+  await pool.query(`update tickets set imported = true, sla_policy_id = null, sla_source = 'none', sla_due_at = $2 where id = $1`, [id, due]);
+  const edit = async (patch: Record<string, unknown>, reason?: string) => { await ok('tam', 'PATCH', `/tickets/${id}`, { version: (await get(id)).version, patch, reason }); return get(id); };
+  assert.equal((await edit({ priority: 'P1' })).slaDueAt, due);
+  assert.equal((await edit({ projectId: proj.id })).slaDueAt, due);
+  assert.equal((await edit({ projectId: ids.project })).slaDueAt, due);
+
+  const manual = await edit({ slaPolicyId: ids['3D'] }, '改用合同规则');
+  assert.equal(manual.slaSource, 'manual');
+  assert.notEqual(manual.slaDueAt, due);
+  const auto = await edit({ slaPolicyId: null }, '恢复自动');
+  assert.equal(auto.slaSource, 'project');
+  assert.equal(auto.slaPolicyId, ids['5BD']);
+});
+
+test('二线提交没有变化的优先级不受影响，时限很长的规则也能计算', async () => {
+  const { id } = await newTicket({ priority: 'P3' });
+  const { version } = await get(id);
+  await ok('l2', 'PATCH', `/tickets/${id}`, { version, patch: { title: '二线改标题', priority: 'P3' } });
+  const long = await ok('admin', 'POST', '/sla-policies/preview', {
+    policy: { kind: 'business_hours', amount: 1000, workdays: [1], serviceFrom: '09:00', serviceTo: '10:00' }, reportedAt: '2026-06-01T01:00:00Z', siteId: ids.site,
+  });
+  assert.ok(long.dueAt);
+});
+
 test('改规则或改客户规则后，旧工单不受影响', async () => {
   const pol = await makePolicy({ code: 'OLD-POL', kind: 'hours', amount: 10, stopAt: 'closed', riskHours: 2 });
   const pol2 = await makePolicy({ code: 'NEW-POL', kind: 'hours', amount: 50, stopAt: 'resolved', riskHours: 12 });

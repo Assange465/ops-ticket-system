@@ -152,15 +152,6 @@ export async function selectSlaPolicy(
   return { slaPolicyId: null, slaSource: 'none', policy: null };
 }
 
-export async function resolveDue(db: Db, policyId: number | null | undefined, reportedAt: Date, siteId: number): Promise<Date | null> {
-  if (!policyId) return null;
-  const policy = await one<SlaPolicy>(db, 'select * from sla_policies where id = $1', [policyId]);
-  const site = await one(db, 'select country, timezone from sites where id = $1', [siteId]);
-  if (!policy || !site) throw badRequest('SLA 规则或机房不存在');
-  const days = await many<{ day: string }>(db, 'select day from holidays where country = $1', [site.country]);
-  return computeDue(policy, reportedAt, site.timezone, new Set(days.map((d) => d.day)));
-}
-
 export async function resolveSla(
   db: Db,
   input: { manualPolicyId?: number | null; projectId: number; priority: string; reportedAt: Date; siteId: number },
@@ -256,7 +247,6 @@ const SLA_FIELDS = ['reportedAt', 'slaPolicyId', 'slaDueAt', 'slaExempt', 'exemp
  */
 export async function editTicket(user: User, id: number, version: number, patch: Row, reason?: string | null): Promise<void> {
   if (!can(user, 'edit')) throw forbidden();
-  if (patch.priority !== undefined && !can(user, 'editSla')) throw forbidden('修改优先级会影响 SLA，请找 TAM 处理');
   const touchesSla = SLA_FIELDS.some((f) => patch[f] !== undefined);
   if (touchesSla && !can(user, 'editSla')) throw forbidden('只有 TAM 和管理员能修改报修时间、SLA 和豁免');
   try {
@@ -277,46 +267,27 @@ export async function editTicket(user: User, id: number, version: number, patch:
       if (patch.sr !== undefined) patch.sr = normalizeSr(patch.sr);
       const changed = diff(ticket, patch).map((c) => c.field);
       if (!changed.length) return;
+      if (changed.includes('priority') && !can(user, 'editSla')) throw forbidden('修改优先级会影响 SLA，请找 TAM 处理');
       if (changed.some((f) => ['reportedAt', 'slaPolicyId', 'slaDueAt'].includes(f)) && !reason) {
         throw badRequest('修改报修时间或 SLA 需要写明原因');
       }
       if (patch.slaExempt && !(patch.exemptReason ?? ticket.exemptReason)) throw badRequest('超时豁免需要写明原因');
       if (patch.reportedAt && patch.reportedAt.getTime() > Date.now() + 5 * 60_000) throw badRequest('报修时间不能晚于现在');
-      const slaTrigger = changed.some((f) => ['reportedAt', 'siteId', 'projectId', 'priority', 'slaPolicyId'].includes(f));
-      const prevSource = ticket.slaSource as SlaSource;
-      ctx.set(patch);
-      if (slaTrigger) {
-        if (changed.includes('slaPolicyId') && patch.slaPolicyId === null) {
-          ctx.set({
-            slaPolicyId: null,
-            slaSource: 'none',
-            slaStop: null,
-            slaRiskHours: null,
-            ...(patch.slaDueAt === undefined ? { slaDueAt: null } : {}),
-          });
-        } else {
-          const manualPolicyId = changed.includes('slaPolicyId')
-            ? patch.slaPolicyId
-            : prevSource === 'manual'
-              ? ticket.slaPolicyId
-              : null;
-          const resolved = await resolveSla(db, {
-            manualPolicyId,
-            projectId: ticket.projectId,
-            priority: ticket.priority,
-            reportedAt: ticket.reportedAt,
-            siteId: ticket.siteId,
-          });
-          ctx.set({
-            slaPolicyId: resolved.slaPolicyId,
-            slaSource: resolved.slaSource,
-            slaStop: resolved.slaStop,
-            slaRiskHours: resolved.slaRiskHours,
-            ...(patch.slaDueAt === undefined ? { slaDueAt: resolved.slaDueAt } : {}),
-          });
-        }
+      const picked = changed.includes('slaPolicyId');
+      // 没有规则却有截止时间：是从旧系统导入或手工填写的合同时间，只有明确改选规则时才重算
+      const fixedDue = !ticket.slaPolicyId && !!ticket.slaDueAt && !picked;
+      const recompute = !fixedDue && changed.some((f) => ['reportedAt', 'siteId', 'projectId', 'priority', 'slaPolicyId'].includes(f));
+      // 选了具体规则就是手工指定；清空则回到按项目和客户自动选
+      const manualPolicyId = picked ? patch.slaPolicyId : ticket.slaSource === 'manual' ? ticket.slaPolicyId : null;
+      const { slaPolicyId: _picked, ...rest } = patch;
+      ctx.set(rest);
+      if (recompute) {
+        const { slaDueAt, ...sla } = await resolveSla(db, {
+          manualPolicyId, projectId: ticket.projectId, priority: ticket.priority, reportedAt: ticket.reportedAt, siteId: ticket.siteId,
+        });
+        ctx.set(patch.slaDueAt === undefined ? { ...sla, slaDueAt } : sla);
       }
-      if (changed.includes('slaDueAt') || (slaTrigger && patch.slaDueAt === undefined)) ctx.set({ slaAlerted: null });
+      if (changed.includes('slaDueAt') || (recompute && patch.slaDueAt === undefined)) ctx.set({ slaAlerted: null });
       const people = ['tamId', 'l2Id'].filter((f) => changed.includes(f)).map((f) => ticket[f]);
       await notify(db, people, id, `${ticket.number} 已指派给你跟进：${ticket.title}`, user.id);
     }, reason);

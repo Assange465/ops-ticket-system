@@ -47,7 +47,7 @@ export function computeDue(policy: SlaPolicy | null | undefined, reportedAt: Dat
     const startMs = start.toMillis();
 
     for (let guard = 0; ; guard++) {
-      if (guard > 1000) throw new Error('SLA 服务时间计算超出范围，请检查工作日和节假日设置');
+      if (guard > 10_000) throw new Error('SLA 服务时间计算超出范围，请检查工作日和节假日设置');
       if (policy.workdays.includes(curDay.weekday) && !holidays.has(curDay.toISODate()!)) {
         const winStart = curDay.set({ hour: from.hour, minute: from.minute, second: from.second, millisecond: 0 });
         const winEnd = curDay.set({ hour: to.hour, minute: to.minute, second: to.second, millisecond: 0 });
@@ -79,7 +79,7 @@ export function computeDue(policy: SlaPolicy | null | undefined, reportedAt: Dat
     if (!policy.workdays.length) throw new Error('SLA 规则没有设置工作日');
     let left = policy.amount;
     for (let guard = 0; left > 0; guard++) {
-      if (guard > 1000) throw new Error('SLA 工作日计算超出范围，请检查节假日设置');
+      if (guard > 10_000) throw new Error('SLA 工作日计算超出范围，请检查节假日设置');
       day = day.plus({ days: 1 });
       if (policy.workdays.includes(day.weekday) && !holidays.has(day.toISODate()!)) left--;
     }
