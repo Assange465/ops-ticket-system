@@ -15,6 +15,7 @@
 | `server/src/routes/` | HTTP 接口 |
 | `server/migrations/` | 数据库结构。已发布的文件不能改，只能新增 |
 | `web/src/` | 网页。公共控件在 `ui.tsx`，请求在 `api.ts`，时间和文字在 `format.ts` |
+| `docs/usage-logic.md` | 使用逻辑的统一做法，工单页各部分放在哪里 |
 | `docs/modules/` | 各模块的任务说明 |
 
 ## 不能违反的规则

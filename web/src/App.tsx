@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { useMutationState, useQueryClient } from '@tanstack/react-query';
-import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router';
+import { Link, Navigate, NavLink, Route, Routes, useNavigate } from 'react-router';
 import { api, useApi } from './api.ts';
 import { fmt, ROLE, setTimezone } from './format.ts';
 import { LeaveGuard } from './LeaveGuard.tsx';
+import { useScrollMemory } from './scroll.ts';
 import { SessionContext, useLiveUpdates, useSession, type Session } from './session.tsx';
 import { Button, Loading, Toasts } from './ui.tsx';
 import { Admin } from './pages/Admin.tsx';
@@ -66,8 +67,7 @@ function Shell() {
   const r = s.user.roles;
   const office = r.some((x) => x !== 'l1');
   useLiveUpdates();
-  const { pathname } = useLocation();
-  useEffect(() => { document.getElementById('main')?.scrollTo(0, 0); }, [pathname]);
+  useScrollMemory();
   const nav: [string, string, boolean][] = [
     ['/workbench', '工作台', office],
     ['/field', '我的上门', r.includes('l1') || r.includes('l2')],

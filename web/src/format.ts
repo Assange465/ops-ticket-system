@@ -1,8 +1,8 @@
 let tz = 'Asia/Shanghai';
 export const setTimezone = (v: string) => { tz = v; };
 
-const partsOf = (d: Date) => {
-  const p = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(d);
+const partsOf = (d: Date, zone = tz) => {
+  const p = new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(d);
   return Object.fromEntries(p.map((x) => [x.type, x.value])) as Record<string, string>;
 };
 export const dayOf = (v: string | Date) => { const p = partsOf(new Date(v)); return `${p.year}-${p.month}-${p.day}`; };
@@ -16,6 +16,13 @@ export function fmt(v: string | Date | null | undefined): string {
   const p = partsOf(new Date(v));
   const y = p.year === partsOf(new Date()).year ? '' : p.year + '-';
   return `${y}${p.month}-${p.day} ${p.hour}:${p.minute}`;
+}
+/** 机房当地的时间，例如“当地 12-31 09:00”。和系统时间一样时返回空，不用重复显示。 */
+export function siteTime(v: string | Date | null | undefined, zone: string | null | undefined): string {
+  if (!v || !zone) return '';
+  const [a, b] = [partsOf(new Date(v)), partsOf(new Date(v), zone)];
+  if (['year', 'month', 'day', 'hour', 'minute'].every((k) => a[k] === b[k])) return '';
+  return `当地 ${b.month}-${b.day} ${b.hour}:${b.minute}`;
 }
 export const fmtClock = (v: string) => { const p = partsOf(new Date(v)); return `${p.hour}:${p.minute}`; };
 

@@ -5,7 +5,7 @@ import {
   computeVisitMissing, DEFAULT_VENDOR_CONFIG, ExtraFieldsInputs, findVendorConfig, Form, idOrNull, LegacyExtraRows, PersonSelect, PHOTO_KIND_LABEL,
   splitTags, timeOr, useFields, usePeople, type RequiredPhotoKind, type Values, type VendorConfig,
 } from './form.tsx';
-import { fmt, PART, span, toInput } from './format.ts';
+import { fmt, PART, siteTime, span, toInput } from './format.ts';
 import { Upload } from './Photos.tsx';
 import { useSession } from './session.tsx';
 import { Area, Button, Check, Dialog, Input, Select } from './ui.tsx';
@@ -171,6 +171,9 @@ export function VisitDialog({ t, visit, onClose }: Props & { visit?: any }) {
   });
   const people = usePeople(v.scheduledAt ? v.scheduledAt.slice(0, 10) : undefined);
   const moved = visit && v.scheduledAt !== toInput(visit.scheduledAt);
+  // 填的是系统时间，机房在别的时区时把当地时间一起写出来，免得约错
+  const local = v.scheduledAt && siteTime(timeOr(v.scheduledAt), t.siteTimezone);
+  const hint = [local && `机房${local}`, t.slaDueAt && `SLA 截止 ${fmt(t.slaDueAt)}${siteTime(t.slaDueAt, t.siteTimezone) && `（${siteTime(t.slaDueAt, t.siteTimezone)}）`}`].filter(Boolean).join('；') || undefined;
   const save = async () => {
     const body: Values = {
       engineerId: idOrNull(v.engineerId), supportId: idOrNull(v.supportId), externalPeople: v.externalPeople, onsiteConfirmed: v.onsiteConfirmed,
@@ -187,7 +190,7 @@ export function VisitDialog({ t, visit, onClose }: Props & { visit?: any }) {
       <Form submit={visit ? '保存' : '派单'} busy={a.busy} error={a.error} onSubmit={save}>
         {waiting.length > 0 && <div className="note warn">备件还没到：{waiting.map((p: any) => `${p.name}（${PART[p.status]}${p.eta ? `，预计 ${fmt(p.eta)}` : ''}）`).join('、')}</div>}
         <div className="grid">
-          <Input label="上门时间" type="datetime-local" {...bind('scheduledAt')} hint={t.slaDueAt ? `SLA 截止 ${fmt(t.slaDueAt)}` : undefined} />
+          <Input label="上门时间" type="datetime-local" {...bind('scheduledAt')} hint={hint} />
           <PersonSelect label="一线工程师" role="l1" people={people} load={!!v.scheduledAt} {...bind('engineerId')} />
           <PersonSelect label="现场支持" people={people} {...bind('supportId')} />
           <Input label="外部人员" maxLength={200} placeholder="没有账号的同行人员" {...bind('externalPeople')} />
