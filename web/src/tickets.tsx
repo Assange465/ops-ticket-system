@@ -1,0 +1,26 @@
+import { Link } from 'react-router';
+import { fmt, since } from './format.ts';
+import { Sla, Status } from './ui.tsx';
+
+/** 工单表格，工作台和列表共用。手机上每行变成一张卡片。 */
+export function TicketTable({ rows, status = true }: { rows: any[]; status?: boolean }) {
+  return (
+    <div className="table">
+      <table className="cards tickets">
+        <thead><tr><th>工单</th><th>机房与设备</th>{status && <th>状态</th>}<th>SLA</th><th>上门</th><th>TAM</th></tr></thead>
+        <tbody>{rows.map((t) => (
+          <tr key={t.id}>
+            <td>
+              <Link to={`/tickets/${t.id}`}><b>{t.title}</b></Link>
+              <div className="row tight"><small className="mono">{t.sr}</small>{t.priority !== 'P3' && <span className={`tag ${t.priority === 'P1' ? 'bad' : ''}`}>{t.priority}</span>}{t.highRisk && <span className="tag bad">高危</span>}{t.stuck && <span className="tag warn" title={t.stuckReason}>{t.stuck === 'stuck' ? '卡单' : '转单'}</span>}</div>
+            </td>
+            <td>{t.siteName}{t.rack && ` ${t.rack}`}<div><small>{t.projectName}{t.deviceSn && <> <span className="mono">{t.deviceSn}</span></>}</small></div></td>
+            {status && <td><Status value={t.status} /><div><small>{since(t.statusSince)}</small></div></td>}
+            <td><Sla state={t.slaState} due={t.slaDueAt} />{t.slaDueAt && <div><small>截止 {fmt(t.slaDueAt)}</small></div>}</td>
+            <td data-l="上门">{t.scheduledAt ? <>{fmt(t.scheduledAt)}<div><small>{t.engineerName ?? '未派人'}{t.visitSeq > 1 && `，第 ${t.visitSeq} 次`}</small></div></> : <small>{t.partsWaiting ? `等 ${t.partsWaiting} 项备件` : '未预约'}</small>}</td>
+            <td data-l="TAM">{t.tamName ?? <small>未指定</small>}</td>
+          </tr>))}</tbody>
+      </table>
+    </div>
+  );
+}

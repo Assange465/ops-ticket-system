@@ -7,7 +7,7 @@ import multipart from '@fastify/multipart';
 import rateLimit from '@fastify/rate-limit';
 import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyInstance } from 'fastify';
-import { userFromRequest } from './auth.ts';
+import { COOKIE, userFromRequest } from './auth.ts';
 import { config } from './config.ts';
 import { pool } from './db.ts';
 import { AppError } from './errors.ts';
@@ -36,7 +36,11 @@ export async function buildApp(opts: { logger?: boolean } = {}): Promise<Fastify
   });
   await app.register(compress);
   await app.register(cookie);
-  await app.register(rateLimit, { max: 600, timeWindow: '1 minute', errorResponseBuilder: () => new AppError(429, 'rate_limited', '操作太频繁，请稍后再试') });
+  await app.register(rateLimit, {
+    // 已登录的按会话计数，同一办公室共用出口 IP 时不会互相影响
+    max: 600, timeWindow: '1 minute', keyGenerator: (req) => (req.cookies[COOKIE] ? `s:${req.cookies[COOKIE]}` : req.ip),
+    errorResponseBuilder: () => new AppError(429, 'rate_limited', '操作太频繁，请稍后再试'),
+  });
   await app.register(multipart, { limits: { fileSize: config.maxUploadBytes, files: 1, fields: 5 } });
 
   app.setErrorHandler((err: any, req, reply) => {

@@ -83,4 +83,6 @@ test('登录、限流、改密码后旧登录失效、停用账号', async () =>
   let last = 0;
   for (let i = 0; i < 12; i++) last = (await call(null, 'POST', '/login', { username: 'x', password: 'y' })).status;
   assert.equal(last, 429);
+  // 一个人被限制时，同一 IP 的其他人仍能登录
+  assert.equal((await call(null, 'POST', '/login', { username: 'keeper', password: 'correct-horse-1' })).status, 200);
 });

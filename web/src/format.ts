@@ -49,3 +49,9 @@ export const STATUS: Record<string, string> = {
 export const SLA: Record<string, string> = { none: '无 SLA', exempt: '已豁免', on_track: '正常', at_risk: '快超时', overdue: '已超时', met: '达成', missed: '未达成' };
 export const ROLE: Record<string, string> = { admin: '管理员', tam: 'TAM', keeper: '库管', l2: '二线支持', l1: '一线工程师' };
 export const PART: Record<string, string> = { requested: '待确认', shortage: '缺料', in_transit: '在途', arrived: '已到货', picked: '已取件', used: '已使用', unused: '未使用', cancelled: '已取消' };
+/** 按 key 分组并保持原来的顺序。Map.groupBy 在较旧的手机上没有。 */
+export function groupBy<T>(rows: T[], key: (r: T) => string): Map<string, T[]> {
+  const m = new Map<string, T[]>();
+  for (const r of rows) { const k = key(r); if (m.has(k)) m.get(k)!.push(r); else m.set(k, [r]); }
+  return m;
+}

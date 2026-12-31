@@ -8,8 +8,14 @@ import { can } from '../permissions.ts';
 import * as s from '../schemas.ts';
 
 export default async function auth(app: FastifyInstance) {
-  app.post('/login', { config: { rateLimit: { max: 10, timeWindow: '5 minutes' } } }, async (req, reply) => {
+  // 同一办公室的人往往共用一个出口 IP，所以主要按“IP + 用户名”限制，单个 IP 只设一个宽松的上限
+  const perUser = app.createRateLimit({
+    max: 10, timeWindow: '5 minutes', keyGenerator: (req) => `login:${req.ip}:${String((req.body as any)?.username ?? '').trim().toLowerCase()}`,
+  });
+  app.post('/login', { config: { rateLimit: { max: 100, timeWindow: '5 minutes', keyGenerator: (req) => `login-ip:${req.ip}` } } }, async (req, reply) => {
     const body = s.parse(z.strictObject({ username: z.string().max(100), password: z.string().max(200) }), req.body);
+    const quota = await perUser(req);
+    if (!quota.isAllowed && quota.isExceeded) throw new AppError(429, 'rate_limited', '登录太频繁，请 5 分钟后再试');
     const u = await one(pool, 'select * from users where lower(username) = lower($1) and active', [body.username.trim()]);
     const ok = await verifyPassword(body.password, u?.passwordHash ?? (await dummyHash));
     if (!u || !ok) throw new AppError(401, 'login_failed', '用户名或密码不对');
