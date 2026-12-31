@@ -183,7 +183,7 @@ const WHO: [string, string][] = [
     GET /devices | GET /devices/:id | GET /contacts | GET /contacts/options | GET /message-templates | GET /people | GET /stats | GET /stats/export`],
   ['tam l2', `
     POST /access/import | GET /daily-report | POST /intake/parse | POST /knowledge/cases | POST /knowledge/cases/:id/active | GET /knowledge/draft | POST /knowledge/files |
-    POST /knowledge/import | POST /knowledge/sops | POST /knowledge/sops/:id/active | GET /devices/by-sn | PATCH /devices/:id | POST /tickets | GET /tickets/sla-due | POST /site-entries |
+    POST /knowledge/import | POST /knowledge/sops | POST /knowledge/sops/:id/active | GET /devices/by-sn | DELETE/PATCH /devices/:id | POST /tickets | GET /tickets/sla-due | POST /site-entries |
     DELETE/PUT /site-entries/:id | POST /site-entries/:id/files | DELETE /site-entries/:id/files/:fileId |
     GET /tickets/by-sr`],
   ['tam', `

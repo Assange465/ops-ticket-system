@@ -4,7 +4,7 @@ import { insert, many, one, pool, tx, update, type Db, type Row } from './db.ts'
 import { badRequest, conflict, forbidden, notFound } from './errors.ts';
 import { can, isOnVisit, visibleSql, type User } from './permissions.ts';
 import { crewSql, loadCrew } from './crew.ts';
-import { DEVICE_FIELDS, syncDevices } from './devices.ts';
+import { syncChanged, syncDevices } from './devices.ts';
 import { notify, roleIds } from './notify.ts';
 import { computeDue, slaState, slaStopTime, type SlaPolicy, type SlaSource, type SlaStopAt } from './sla.ts';
 import {
@@ -15,6 +15,7 @@ import { EXTRA_MAX_BYTES } from './schemas.ts';
 
 export interface Change { field: string; label?: string; from: unknown; to: unknown }
 
+const NO_FAULT = '故障类型和故障描述至少填一个';
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 export function diff(before: Row, patch: Row): Change[] {
   return Object.keys(patch).filter((k) => patch[k] !== undefined && !same(before[k], patch[k]))
@@ -346,7 +347,7 @@ export async function createTicket(user: User, input: Row): Promise<{ id: number
       const project = await one(db, 'select * from projects where id = $1 and active', [input.projectId]);
       if (!project) throw badRequest('项目不存在或已停用');
       if (input.reportedAt.getTime() > Date.now() + 5 * 60_000) throw badRequest('报修时间不能晚于现在');
-      if (!input.description && !input.faultTypes?.length) throw badRequest('故障类型和故障描述至少填一个');
+      if (!input.description.trim() && !input.faultTypes?.length) throw badRequest(NO_FAULT);
       const vendor = await loadVendorConfig(db, project.vendor);
       const extraRes = validateAndMergeExtra({
         defs: vendor.extraFields,
@@ -406,7 +407,7 @@ export async function editTicket(user: User, id: number, version: number, patch:
   if (!can(user, 'edit')) throw forbidden();
   const touchesSla = SLA_FIELDS.some((f) => patch[f] !== undefined);
   if (touchesSla && !can(user, 'editSla')) throw forbidden('只有 TAM 和管理员能修改报修时间、SLA 和豁免');
-  let device = false;
+  let device: string[] = [];
   try {
     await mutate(user, id, touchesSla ? '修改 SLA' : '编辑工单', async (ctx) => {
       const { db, ticket } = ctx;
@@ -457,6 +458,8 @@ export async function editTicket(user: User, id: number, version: number, patch:
       if (changed.some((f) => ['reportedAt', 'slaPolicyId', 'slaDueAt'].includes(f)) && !reason) {
         throw badRequest('修改报修时间或 SLA 需要写明原因');
       }
+      // 以前的工单只有标题，没动这两项时照样能改别的
+      if (['description', 'faultTypes'].some((f) => changed.includes(f)) && !(regularPatch.description ?? ticket.description ?? '').trim() && !(regularPatch.faultTypes ?? ticket.faultTypes ?? []).length) throw badRequest(NO_FAULT);
       if (regularPatch.slaExempt && !(regularPatch.exemptReason ?? ticket.exemptReason)) throw badRequest('超时豁免需要写明原因');
       if (regularPatch.reportedAt && regularPatch.reportedAt.getTime() > Date.now() + 5 * 60_000) throw badRequest('报修时间不能晚于现在');
       const picked = changed.includes('slaPolicyId');
@@ -492,9 +495,9 @@ export async function editTicket(user: User, id: number, version: number, patch:
       if (changed.includes('slaDueAt') || (recompute && regularPatch.slaDueAt === undefined)) ctx.set({ slaAlerted: null });
       const people = ['tamId', 'l2Id'].filter((f) => changed.includes(f)).map((f) => ticket[f]);
       await notify(db, people, id, `${ticket.number} 已指派给你跟进：${ticket.summary}`, user.id);
-      device = changed.some((f) => DEVICE_FIELDS.includes(f));
+      device = changed;
     }, reason);
-    if (device) await syncDevices(pool, [id]);
+    await syncChanged(pool, [{ id, fields: device }]);
   } catch (err: any) {
     if (err.code === '23505' && err.constraint === 'tickets_sr_key') {
       const existing = await findBySr(pool, patch.sr);

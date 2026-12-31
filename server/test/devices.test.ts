@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { after, before, test } from 'node:test';
 import { call, get, ids, insert, newTicket, ok, pool, setup, teardown, upload } from './helper.ts';
 import { zip } from './zip.ts';
+import { syncDevices } from '../src/devices.ts';
 import { fillBlank, names, toForm } from '../../web/src/prefill.ts';
 
 before(setup);
@@ -71,12 +72,44 @@ test('设备档案可以查、可以改；一线看不到；同时建单也只�
   assert.equal((await call('tam', 'PATCH', `/devices/${one.id}`, { siteId: 999999 })).status, 400);
 });
 
+test('设备页手工改过的内容，改旧工单不会盖掉；改最近那张工单只更新改了的那一项', async () => {
+  const base = { deviceSn: 'SN-HAND', deviceModel: 'NX-1', siteId: ids.site, room: 'A', rack: 'R1' };
+  const old = await newTicket({ ...base, reportedAt: hoursAgo(50) });
+  const last = await newTicket({ ...base, reportedAt: hoursAgo(5) });
+  const { device } = await bySn('SN-HAND');
+  await ok('tam', 'PATCH', `/devices/${device.id}`, { deviceModel: '手工改的', rack: 'R9' });
+  const edit = async (id: number, patch: object) => ok('tam', 'PATCH', `/tickets/${id}`, { version: (await get(id)).version, patch });
+  const now = async () => { const d = (await bySn('SN-HAND')).device; return [d.model, d.rack, d.uPosition]; };
+  await edit(old.id, { uPosition: '3' });
+  assert.deepEqual(await now(), ['手工改的', 'R9', null]);
+  await edit(last.id, { uPosition: '7' });
+  assert.deepEqual(await now(), ['手工改的', 'R9', '7']);
+  await edit(last.id, { contact: '无关的修改' });
+  assert.deepEqual(await now(), ['手工改的', 'R9', '7']);
+});
+
+test('SN 填错又改正后，错的那条档案可以删；还有工单的不能删', async () => {
+  const t = await newTicket({ deviceSn: 'SN-WRONG' });
+  const wrong = (await bySn('SN-WRONG')).device.id;
+  assert.equal((await call('tam', 'DELETE', `/devices/${wrong}`)).status, 400);
+  await ok('tam', 'PATCH', `/tickets/${t.id}`, { version: 1, patch: { deviceSn: 'SN-RIGHT' } });
+  assert.equal((await call('keeper', 'DELETE', `/devices/${wrong}`)).status, 403);
+  await ok('tam', 'DELETE', `/devices/${wrong}`);
+  assert.equal((await bySn('SN-WRONG')).device, null);
+  assert.ok((await bySn('SN-RIGHT')).device);
+});
+
 test('没有标题：列表显示故障类型，没有类型时是描述第一行；两样都没有不能建单', async () => {
   const s = async (x: Record<string, unknown>) => (await get((await newTicket(x)).id)).summary;
   assert.equal(await s({ faultTypes: ['硬盘故障', '背板故障'], description: '第一行' }), '硬盘故障、背板故障');
   assert.equal(await s({ description: '\n  电源告警\n第二行' }), '电源告警');
   const r = await call('tam', 'POST', '/tickets', { sr: 'SR-NONE', projectId: ids.project, siteId: ids.freeSite, reportedAt: hoursAgo(1) });
   assert.equal(r.status, 400); assert.match(r.body.message, /故障类型和故障描述至少填一个/);
+  assert.equal((await call('tam', 'POST', '/tickets', { sr: 'SR-NONE', projectId: ids.project, siteId: ids.freeSite, reportedAt: hoursAgo(1), description: '  \n ' })).status, 400);
+  const t = await newTicket({ faultTypes: ['硬盘故障'], description: '' });
+  assert.equal((await call('tam', 'PATCH', `/tickets/${t.id}`, { version: 1, patch: { faultTypes: [], description: ' ' } })).status, 400);
+  await pool.query(`update tickets set fault_types = '{}', title = '旧标题' where id = $1`, [t.id]);
+  await ok('tam', 'PATCH', `/tickets/${t.id}`, { version: 1, patch: { contact: '旧工单照样能改别的' } });
 });
 
 test('SOP 收原文件：Word、Excel、PPT、PDF 都能传，内容不对的不收，Office 文件按下载打开', async () => {
@@ -100,6 +133,22 @@ test('SOP 收原文件：Word、Excel、PPT、PDF 都能传，内容不对的不
   assert.equal((await call('l1a', 'GET', `/attachments/${a.body.id}`)).status, 404, '看不到工单就看不到它的 SOP');
 });
 
+test('大批导入途中数据库的统计不准时，存设备档案也不会变慢', async () => {
+  const c = await pool.connect();
+  try {
+    await c.query('begin');
+    await c.query(`insert into tickets (number, sr, project_id, site_id, reported_at, device_sn) select 'BULK'||g, 'BULK'||g, $1, $2, now(), 'BULK'||g from generate_series(1, 20000) g`, [ids.project, ids.site]);
+    await pool.query('analyze tickets'); // 别的连接看不到还没提交的 2 万行，统计里的行数差得很远
+    const all = (await c.query(`select id from tickets where sr like 'BULK%'`)).rows.map((r) => r.id as number);
+    await c.query(`set local statement_timeout = '10s'`);
+    await syncDevices(c, all);
+    assert.equal((await c.query(`select count(*)::int n from devices where sn like 'BULK%'`)).rows[0].n, 20000);
+  } finally {
+    await c.query('rollback');
+    c.release();
+  }
+});
+
 test('迁移 026：旧标题、优先级和 SOP 链接都留着，待工人改成已预约，设备从旧工单建档，客户的 P3 规则变成默认', async () => {
   const { readdir } = await import('node:fs/promises');
   const dir = new URL('../migrations/', import.meta.url);
@@ -114,9 +163,15 @@ test('迁移 026：旧标题、优先级和 SOP 链接都留着，待工人改�
   const policy = (await pool.query('select id from sla_policies order by id limit 2')).rows.map((r: any) => r.id);
   const cust = (await insert(pool, 'end_customers', { name: '旧客户' }) as any).id, both = (await insert(pool, 'end_customers', { name: '有默认的' }) as any).id;
   await pool.query(`insert into customer_sla (customer_id, priority, sla_policy_id) values ($1, 'P1', $3), ($1, 'P3', $4), ($2, null, $3), ($2, 'P3', $4)`, [cust, both, ...policy]);
+  await insert(pool, 'users', { username: 'old', name: '旧用户', roles: ['tam'], passwordHash: 'x' });
+  await pool.query(`insert into saved_views (owner_id, name, query) values (1, '旧视图', '{"status":"new,scheduled,waiting_worker","open":"1"}')`);
+  await pool.query(`insert into import_templates (name, mapping) values ('旧模板', '{"工单":"sr","级别":"priority","不要的":null}')`);
   await pool.query(await readFile(new URL('026_form_feedback.sql', dir), 'utf8'));
+  assert.deepEqual((await pool.query('select query from saved_views')).rows[0].query, { status: 'new,scheduled', open: '1' });
+  assert.deepEqual((await pool.query('select mapping from import_templates')).rows[0].mapping, { 工单: 'sr', 不要的: null });
   const t = (await pool.query('select title, summary, priority, sop_url, status from tickets where id = $1', [a])).rows[0];
   assert.deepEqual({ ...t }, { title: '旧标题', summary: '旧标题', priority: 'P1', sop_url: 'https://example.com/sop', status: 'scheduled' });
   assert.deepEqual((await pool.query('select upper(sn) sn, model, rack from devices')).rows, [{ sn: 'SN-OLD', model: 'NX-1', rack: 'R2' }]);
-  assert.deepEqual((await pool.query('select customer_id c, sla_policy_id p from customer_sla where priority is null order by 1')).rows, [{ c: cust, p: policy[1] }, { c: both, p: policy[0] }]);
+  assert.deepEqual((await pool.query('select customer_id c, sla_policy_id p from customer_sla where priority is null order by 1')).rows, [{ c: cust, p: policy[1] }, { c: both, p: policy[1] }], '有 P3 规则的用 P3，截止时间不会悄悄放宽');
+  assert.deepEqual((await pool.query('select priority from customer_sla where customer_id = $1 and sla_policy_id = $2 order by 1', [both, policy[0]])).rows.map((r: any) => r.priority), ['P1', 'P2', 'P4'], '原来的默认规则还查得到');
 });

@@ -38,7 +38,7 @@ export function Dialog({ title, onClose, children, dirty, wide }: { title: strin
   useLayoutEffect(() => { const d = ref.current!; if (!d.open) d.showModal(); d.querySelector<HTMLElement>('[data-focus]')?.focus(); return () => d.close(); }, []);
   const close = () => { if (dirty ?? typed.current) setAsking(true); else onClose(); };
   return (
-    <dialog ref={ref} className={wide ? 'wide' : ''} aria-labelledby={id} onCancel={(e) => { e.preventDefault(); close(); }} onInput={() => { typed.current = true; }}>
+    <dialog ref={ref} className={wide ? 'wide' : ''} aria-labelledby={id} onCancel={(e) => { e.preventDefault(); close(); }} onInput={() => { typed.current = true; }} onSubmit={() => setAsking(false)}>
       <header><h2 id={id}>{title}</h2><Button kind="quiet" onClick={close} aria-label="关闭">✕</Button></header>
       {asking && (
         <div className="note warn" role="alert">

@@ -4,7 +4,7 @@ import { useAction, useApi } from '../api.ts';
 import { Form, idOrNull, useFields } from '../form.tsx';
 import { fmt, STATUS } from '../format.ts';
 import { useSession } from '../session.tsx';
-import { Button, Dialog, Empty, Input, Loading, Pager, Select } from '../ui.tsx';
+import { Button, Dialog, Empty, ErrorNote, Input, Loading, Pager, Select } from '../ui.tsx';
 
 const place = (d: any) => [d.room, d.rack && `机柜 ${d.rack}`, d.uPosition && `${d.uPosition}U`].filter(Boolean).join('，');
 
@@ -42,10 +42,18 @@ function DeviceDialog({ id, sites, onClose }: { id: number; sites: any[]; onClos
       {!d ? <Loading error={error} retry={refetch} /> : <div className="stack">
         {s.can.edit ? <DeviceForm d={d} sites={sites} /> : <p>{[d.model, d.siteName, place(d), d.projectName, d.note].filter(Boolean).join('，')}</p>}
         <section><h3>这台设备的工单（{d.tickets.length}）</h3>
-          {!d.tickets.length ? <p className="dim">没有工单。</p> : <ul className="lines">{d.tickets.map((t: any) => <li key={t.id}><div><Link to={`/tickets/${t.id}`}>{t.sr}　{t.summary}</Link><div><small>{fmt(t.reportedAt)} 报修，{STATUS[t.status]}{t.resolution && `：${t.resolution}`}</small></div></div></li>)}</ul>}</section>
+          {!d.tickets.length ? <div className="row"><span className="dim">没有工单。</span>{s.can.edit && <RemoveDevice id={d.id} onDone={onClose} />}</div> : <ul className="lines">{d.tickets.map((t: any) => <li key={t.id}><div><Link to={`/tickets/${t.id}`}>{t.sr}　{t.summary}</Link><div><small>{fmt(t.reportedAt)} 报修，{STATUS[t.status]}{t.resolution && `：${t.resolution}`}</small></div></div></li>)}</ul>}</section>
       </div>}
     </Dialog>
   );
+}
+
+/** SN 填错又改正以后，错的那条没有工单，可以删 */
+function RemoveDevice({ id, onDone }: { id: number; onDone: () => void }) {
+  const a = useAction('设备已删除');
+  const [asking, setAsking] = useState(false);
+  if (!asking) return <Button kind="quiet" onClick={() => setAsking(true)}>删除这条档案</Button>;
+  return <><span>删除后不能恢复。</span><Button kind="danger" busy={a.busy} onClick={async () => { if (await a.run('DELETE', `/devices/${id}`)) onDone(); }}>确定删除</Button><Button onClick={() => setAsking(false)}>不删</Button><ErrorNote error={a.error} /></>;
 }
 
 function DeviceForm({ d, sites }: { d: any; sites: any[] }) {

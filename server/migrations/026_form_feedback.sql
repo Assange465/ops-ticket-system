@@ -14,15 +14,27 @@ alter table tickets alter column title drop not null;
 alter table tickets add column summary text not null generated always as (ticket_summary(fault_types, description, title)) stored;
 
 -- ---------- 优先级 ----------
--- 客户只留一条 SLA 规则。以前没有默认规则、只分了优先级的客户，用 P3 那条（没选优先级时一直按 P3 算）
+-- 客户只留一条 SLA 规则（priority 为空的那条）。没选优先级时一直按 P3 算，所以有 P3 规则的客户用 P3 那条，免得截止时间悄悄放宽。
+-- 原来的默认规则管的是没有单独设过的几个优先级，先记到它们名下，再换掉
+insert into customer_sla (customer_id, priority, sla_policy_id)
+select d.customer_id, p.priority, d.sla_policy_id from customer_sla d cross join (values ('P1'), ('P2'), ('P4')) p (priority)
+where d.priority is null
+  and exists (select 1 from customer_sla x where x.customer_id = d.customer_id and x.priority = 'P3')
+  and not exists (select 1 from customer_sla x where x.customer_id = d.customer_id and x.priority = p.priority);
+update customer_sla d set sla_policy_id = c.sla_policy_id from customer_sla c where d.priority is null and c.customer_id = d.customer_id and c.priority = 'P3';
 insert into customer_sla (customer_id, priority, sla_policy_id)
 select c.customer_id, null, c.sla_policy_id from customer_sla c
 where c.priority = 'P3' and not exists (select 1 from customer_sla d where d.customer_id = c.customer_id and d.priority is null);
+-- 存好的导入列对应里不再有“优先级”，留着会选不了这份模板
+update import_templates set mapping = (select coalesce(jsonb_object_agg(key, value), '{}') from jsonb_each(mapping) where value is distinct from '"priority"')
+where exists (select 1 from jsonb_each(mapping) where value = '"priority"');
 
 -- ---------- 没有“待工人”这个状态 ----------
 -- 这些工单时间和工程师都定了，驻场也确认了，只差工人回话，所以转到“已预约”
 update tickets set status = 'scheduled' where status = 'waiting_worker';
-update saved_views set query = jsonb_set(query, '{status}', to_jsonb(replace(query ->> 'status', 'waiting_worker', 'scheduled')))
+update saved_views set query = jsonb_set(query, '{status}', to_jsonb((
+  select string_agg(v, ',' order by n) from (
+    select v, min(n) n from unnest(string_to_array(replace(query ->> 'status', 'waiting_worker', 'scheduled'), ',')) with ordinality x (v, n) group by v) y)))
 where query ->> 'status' like '%waiting_worker%';
 
 -- ---------- SOP 原文件 ----------

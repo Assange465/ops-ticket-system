@@ -19,7 +19,7 @@ export function ManyPick({ label, value, options, onChange, empty = '全部' }: 
   return (
     <div ref={box} className="field many" onBlur={(e) => { if (e.relatedTarget && !box.current?.contains(e.relatedTarget)) setOpen(false); }}
       onKeyDown={(e) => {
-        if (e.key === 'Escape' && open) { e.stopPropagation(); setOpen(false); btn.current?.focus(); }
+        if (e.key === 'Escape' && open) { e.preventDefault(); e.stopPropagation(); /* 不拦住的话，外面的窗口也会当成要关 */ setOpen(false); btn.current?.focus(); }
         if (['ArrowDown', 'ArrowUp'].includes(e.key)) { e.preventDefault(); if (!open) setOpen(true); else move(e.key === 'ArrowDown' ? 1 : -1); }
       }}>
       <label id={id + 'l'} htmlFor={id}>{label}</label>

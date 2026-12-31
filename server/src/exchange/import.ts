@@ -9,7 +9,7 @@ import { nextNumbers, normalizeSr, selectSlaPolicy } from '../tickets.ts';
 import type { DateOrder } from './time.ts';
 import { deriveStatus, type PartFacts, type VisitFacts } from '../workflow.ts';
 import type { SheetInfo } from './csv.ts';
-import { syncDevices } from '../devices.ts';
+import { syncChanged, syncDevices } from '../devices.ts';
 import { PART_LABEL, parseImportFile, type ColumnInfo, type ImportColumnKey, type ImportError, type ImportWarning, type ParsedRow } from './parse.ts';
 
 interface ExistingTicket {
@@ -1021,7 +1021,7 @@ export async function runImport(
           // 截止时间变了才重设提醒：已经过去的不再补发，延后的重新计时
           if (plan.changes.some((c) => c.field === 'slaDueAt')) {
             finalPatch.slaAlerted = plan.ticketPatch.slaDueAt.getTime() < now.getTime() ? 'overdue' : null;
-            // 文件里给了合同截止时间，以后改优先级或项目时不能再按规则重算
+            // 文件里给了合同截止时间，以后改报修时间或项目时不能再按规则重算
             Object.assign(finalPatch, { slaPolicyId: null, slaSource: 'none', slaStop: null, slaRiskHours: null });
           }
           ticketPatches.push({ id: fresh.id, ...finalPatch });
@@ -1034,7 +1034,7 @@ export async function runImport(
         await updateMany(db, 'parts', partPatches);
         await insertMany(db, 'parts', partRows);
         await updateMany(db, 'tickets', ticketPatches);
-        await syncDevices(db, updateIds);
+        await syncChanged(db, ticketPatches.map((p) => ({ id: p.id, fields: Object.keys(p) })));
         await insertMany(db, 'audit_log', audits);
         await db.query(`select pg_notify('ops', json_build_object('type', 'ticket', 'id', id)::text) from unnest($1::int[]) as id`, [ticketPatches.map((t) => t.id)]);
       }

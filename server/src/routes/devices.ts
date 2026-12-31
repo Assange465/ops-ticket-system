@@ -66,4 +66,15 @@ export default async function devices(app: FastifyInstance) {
     if (!row) throw notFound('没有这台设备');
     return { ok: true };
   });
+
+  /** SN 填错又改正以后，错的那条没有工单了，可以删 */
+  app.delete('/devices/:id', async (req) => {
+    need(req, 'edit');
+    const id = idOf(req);
+    const d = await one(pool, 'select sn, exists (select 1 from tickets t where upper(t.device_sn) = upper(d.sn) and t.cancelled_at is null) used from devices d where id = $1', [id]);
+    if (!d) throw notFound('没有这台设备');
+    if (d.used) throw badRequest('这台设备有工单，不能删除');
+    await pool.query('delete from devices where id = $1', [id]);
+    return { ok: true };
+  });
 }
