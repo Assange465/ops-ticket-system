@@ -27,17 +27,17 @@ export function siteTime(v: string | Date | null | undefined, zone: string | nul
 }
 export const fmtClock = (v: string, zone?: string) => { const p = partsOf(new Date(v), zone); return `${p.hour}:${p.minute}`; };
 
-/** 时间输入框一律按系统时区填写，不受电脑时区影响 */
-export const toInput = (v: string | Date | null | undefined) => {
+/** 时间输入框一律按系统时区填写，不受电脑时区影响。按机房当地时间填写的传机房时区 */
+export const toInput = (v: string | Date | null | undefined, zone?: string) => {
   if (!v) return '';
-  const p = partsOf(new Date(v));
+  const p = partsOf(new Date(v), zone);
   return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`;
 };
-export function fromInput(v: string): string | null {
+export function fromInput(v: string, zone?: string): string | null {
   if (!v) return null;
   const want = Date.parse(v + ':00Z');
   let t = want;
-  for (let i = 0; i < 2; i++) t = want - (Date.parse(toInput(new Date(t)) + ':00Z') - t);
+  for (let i = 0; i < 2; i++) t = want - (Date.parse(toInput(new Date(t), zone) + ':00Z') - t);
   return new Date(t).toISOString();
 }
 

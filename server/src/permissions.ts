@@ -33,6 +33,7 @@ const RULES = {
   roster: ['tam'],             // 改排班
   templates: ['tam', 'l2'],    // 建单模板和所有人用的常用语
   knowledge: ['tam', 'l2'],    // SOP 库和故障库
+  access: ['tam', 'l2'],       // 入室登记。一线本人可以登记自己的入室和离开
   manage: [],                  // 仅管理员
 } satisfies Record<string, Role[]>;
 export type Action = keyof typeof RULES;

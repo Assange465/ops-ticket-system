@@ -2,6 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { create as createAccess, setStatus } from './access/store.ts';
 import * as act from './actions.ts';
 import { hashPassword } from './auth.ts';
 import { config } from './config.ts';
@@ -258,6 +259,14 @@ const doc = { summary: null, body: '', url: null, vendors: [], models: [], fault
 await createSop(l2, { ...doc, title: '更换硬盘', kind: '操作手册', summary: '适用于热插拔硬盘，不用关机。', faultTypes: ['硬盘故障'], body: '1. 点亮定位灯，和驻场核对槽位和旧盘 SN。\n2. 按下卡扣，等 30 秒再拔出。\n3. 插入新盘，确认指示灯变绿。\n4. 查看重建进度，拍照留存。' });
 await createSop(l2, { ...doc, title: 'NX-4200 主板更换', kind: '操作手册', vendors: ['示例厂商甲'], models: ['NX-4200'], faultTypes: ['主板故障'], body: '更换前导出带外配置。\n更换后写回序列号，再核对固件版本。' });
 await createCase(l2, { title: '更换电源后仍然报警', symptom: '更换电源模块后，带外仍显示电源告警。', cause: '背板接口积灰，接触不良。', solution: '断电清洁背板接口后恢复。', level: 'P2', state: 'solved', vendors: ['示例厂商甲'], models: ['NX-4200'], faultTypes: ['电源故障'], files: [] });
+// 入室登记：一批人一起进场，进展不同
+const at = (h: number) => new Date(Date.now() + h * 3600_000);
+const crew = (names: string[], company: string) => names.map((name) => ({ name, company }));
+const soon = await createAccess(tam, { siteId: sg, projectId: pa, ticketId: analysed ?? null, reason: '设备维修', plannedIn: at(2), plannedOut: at(6), note: null, people: [{ userId: l1.id, name: l1.name }, ...crew(['John Smith', '钱小满', '孙一舟'], '示例服务公司')] }, true);
+const crewIds = (await pool.query('select id from access_people where request_id = $1 order by position', [soon.id])).rows.map((r) => ({ id: r.id as number, from: 'todo' as const }));
+await setStatus(tam, { people: crewIds.slice(0, 3), status: 'approved' });
+await setStatus(tam, { people: crewIds.slice(3), status: 'rejected', reason: '名单里的公司写错了，要重新提交' });
+await createAccess(tam, { siteId: my, projectId: pb, ticketId: null, reason: '季度巡检', plannedIn: at(26), plannedOut: at(32), note: '走货运通道', people: crew(['李青禾', '赵北辰'], '示例服务公司') }, true);
 await checkSla();
 console.log(`演示数据已写入。账号：${Object.keys(users).join('、')}，密码都是 ${PASSWORD}`);
 await pool.end();
