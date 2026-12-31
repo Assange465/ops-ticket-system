@@ -9,6 +9,7 @@ import { fmt, inline, isDiskName, PART, siteTime, span, toInput } from './format
 import { Upload } from './Photos.tsx';
 import { useSession } from './session.tsx';
 import { Area, Button, Check, Dialog, Input, Select } from './ui.tsx';
+import { undoneItems, useChecklist, VisitChecklist } from './VisitChecklist.tsx';
 
 type Props = { t: any; onClose: () => void };
 const soon = () => toInput(new Date(Date.now() + 300_000));
@@ -19,7 +20,7 @@ export const FIELD: Record<string, string> = {
   reportedAt: '报修时间', slaPolicyId: 'SLA 规则', slaDueAt: 'SLA 截止', slaExempt: '超时豁免', exemptReason: '豁免原因', overtimeCategory: '超时原因', overtimeReason: '超时说明',
   tamId: 'TAM', l2Id: '二线支持', resolution: '解决方案', status: '状态', scheduledAt: '预约时间', engineerId: '工程师', supportId: '现场支持', externalPeople: '外部人员',
   onsiteConfirmed: '驻场确认', workerCount: '工人数', workerConfirmed: '工人确认', workerNote: '工人备注', arrivedAt: '到场', leftAt: '离场', result: '结果', findings: '故障情况',
-  actionTaken: '处理过程', nextPlan: '下步计划', reviewStatus: '审核', reviewNote: '审核意见', reviewedBy: '审核人', reviewedAt: '审核时间', cancelReason: '取消原因',
+  actionTaken: '处理过程', nextPlan: '下步计划', checklistNote: '清单没做完的原因', reviewStatus: '审核', reviewNote: '审核意见', reviewedBy: '审核人', reviewedAt: '审核时间', cancelReason: '取消原因',
   eta: '预计到货', deliverTo: '送到', note: '备注', sn: '新件 SN', pn: 'PN', badSn: '坏件 SN', badPn: '坏件 PN', badStatus: '坏件', rmaNo: 'RMA', isDisk: '是硬盘', badToReason: '去向说明', handoverTo: '交给', handoverAt: '交接时间', handoverNote: '签收说明', returnTo: '退回到', vendorReturnedAt: '还给厂商的时间', stockItemId: '库存', pickedAt: '取件时间', pickedBy: '取件人',
   returnedAt: '归还时间', returnNote: '归还说明', closedAt: '结单时间', closedBy: '结单人', closeRequestedAt: '申请结单', completedAt: '修好时间', closeOverrideReason: '跳过检查的原因',
   stuck: '卡单', stuckReason: '卡单原因', followUpId: '跟进人', nextFollowUpAt: '下次跟进', cancelledAt: '取消时间', remoteResolved: '远程解决', slaAlerted: 'SLA 提醒', updatedBy: '登记人',
@@ -350,7 +351,7 @@ export function FinishDialog({ t: opened, visit, onClose }: Props & { visit: any
       for (const [k, val] of Object.entries(visit.extra)) baseExtra[k] = val === null || val === undefined ? '' : String(val);
     }
     const fresh = {
-      result: visit.result ?? '', findings: visit.findings ?? '', actionTaken: visit.actionTaken ?? '', nextPlan: visit.nextPlan ?? '', at: '', note: '',
+      result: visit.result ?? '', findings: visit.findings ?? '', actionTaken: visit.actionTaken ?? '', nextPlan: visit.nextPlan ?? '', checklistNote: visit.checklistNote ?? '', at: '', note: '',
       extra: baseExtra,
       parts: Object.fromEntries(usable.map((p: any) => [p.id, { used: p.status === 'used' ? 'yes' : p.status === 'unused' ? 'no' : '', sn: p.sn ?? '', badSn: p.badSn ?? '', badPn: p.badPn ?? '',
         badTo: p.badStatus ?? defaultBadTo(t, p), reason: p.badToReason ?? '', handoverTo: p.handoverTo ?? '', handoverAt: toInput(p.handoverAt) || toInput(new Date()), handoverNote: p.handoverNote ?? '' }])),
@@ -365,6 +366,7 @@ export function FinishDialog({ t: opened, visit, onClose }: Props & { visit: any
   const setPart = (id: number, patch: Values) => set({ parts: { ...v.parts, [id]: { ...v.parts[id], ...patch } } });
   const setExtra = (k: string, val: string) => set({ extra: { ...(v.extra ?? {}), [k]: val } });
   const missing = computeVisitMissing({ vendor, visit, photos, parts: t.parts, draft: v });
+  const undone = undoneItems(useChecklist(t.id, visit.id).data?.items);
   const missingKinds = [...new Set(missing.map((m) => m.kind).filter(Boolean))] as RequiredPhotoKind[];
   const save = async () => {
     const parts = usable.filter((p: any) => v.parts[p.id]?.used).map((p: any) => {
@@ -374,7 +376,7 @@ export function FinishDialog({ t: opened, visit, onClose }: Props & { visit: any
     // 清空的也要提交，否则补充时删不掉以前填的内容
     const extra = Object.fromEntries(finishDefs.map((f) => [f.key, (v.extra?.[f.key] ?? '').trim()]));
     const ok = await a.run('POST', `/tickets/${t.id}/visits/${visit.id}/finish`, {
-      result: v.result, findings: v.findings, actionTaken: v.actionTaken, nextPlan: v.nextPlan, parts,
+      result: v.result, findings: v.findings, actionTaken: v.actionTaken, nextPlan: v.nextPlan, parts, ...(undone.length ? { checklistNote: v.checklistNote } : {}),
       ...(finishDefs.length > 0 ? { extra } : {}),
       ...(redo ? {} : { at: timeOr(v.at), note: v.note }),
     });
@@ -401,6 +403,9 @@ export function FinishDialog({ t: opened, visit, onClose }: Props & { visit: any
         <Area label="故障情况" required maxLength={5000} {...bind('findings')} />
         <Area label={v.result === 'revisit' ? '这次做了什么' : '解决方案'} required={v.result === 'fixed'} maxLength={5000} {...bind('actionTaken')} />
         {v.result === 'revisit' && <Area label="下步计划" required maxLength={2000} {...bind('nextPlan')} />}
+        {undone.length > 0 && (v.result === 'revisit'
+          ? <Area label={`检查清单还有 ${undone.length} 项没做，原因`} required maxLength={500} hint={undone.join('、')} {...bind('checklistNote')} />
+          : <><div className="note warn" role="status">检查清单还有 {undone.length} 项没做，做完才能提交“已修好”。</div><VisitChecklist ticketId={t.id} visitId={visit.id} status="in_progress" /></>)}
         {(finishDefs.length > 0 || (visit.extra && Object.keys(visit.extra).some((k) => !finishDefs.some((f) => f.key === k)))) && (
           <fieldset><legend>离场补充信息</legend>
             <div className="grid">

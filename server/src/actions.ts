@@ -1,7 +1,8 @@
 // 工单流程里的每个动作。权限与前置条件在这里检查，状态由 mutate 统一重算。
 import { insert, many, one, update, type Row } from './db.ts';
 import { badRequest, conflict, forbidden, notFound } from './errors.ts';
-import { can, hasRole, type Action, type User } from './permissions.ts';
+import { freezeChecklist, missingItems } from './checklists.ts';
+import { can, hasRole, isOnVisit, type Action, type User } from './permissions.ts';
 import { notify, roleIds, sendWebhook, ticketLink } from './notify.ts';
 import { splitSns } from './schemas.ts';
 import { canChangeBad, loadVendorConfig, mutate, partRow, requireOpen, validateAndMergeExtra, type Ctx } from './tickets.ts';
@@ -16,7 +17,6 @@ const pick = (rows: Row[], id: number, what: string): Row => {
 };
 const visitLabel = (v: Row) => `第 ${v.seq} 次上门`;
 const partLabel = (p: Row) => `备件「${p.name}」`;
-const isOnVisit = (user: User, v: Row) => v.engineerId === user.id || v.supportId === user.id;
 
 /** 登记的时间与现在相差超过 10 分钟，视为补登，必须写说明。 */
 function actualTime(at: Date | undefined, note: string | undefined): Date {
@@ -97,11 +97,12 @@ export function arrive(user: User, ticketId: number, visitId: number, at?: Date,
     if (v.status !== 'planned') throw conflict('visit_finished', '这次上门已经结束或取消');
     if (!v.engineerId) throw conflict('no_engineer', '还没有派工程师');
     await ctx.setChild('visits', v, { status: 'in_progress', arrivedAt: actualTime(at, note) }, visitLabel(v));
+    await freezeChecklist(ctx, user, v);
   }, note);
 }
 
 export interface FinishInput {
-  result: 'fixed' | 'revisit'; findings: string; actionTaken?: string; nextPlan?: string; at?: Date; note?: string;
+  result: 'fixed' | 'revisit'; findings: string; actionTaken?: string; nextPlan?: string; at?: Date; note?: string; checklistNote?: string | null;
   extra?: Record<string, unknown>;
   parts?: ({ id: number; used: boolean; sn?: string | null; badSn?: string | null; badPn?: string; badReturn?: boolean; badTo?: BadTo } & LeftInput)[];
 }
@@ -172,12 +173,15 @@ export function finish(user: User, ticketId: number, visitId: number, input: Fin
       leftAt = actualTime(input.at, input.note);
       if (leftAt < v.arrivedAt) throw badRequest('离场时间不能早于到场时间');
     }
+    const undone = [...await missingItems(ctx.db, v.id, 'onsite', 'field'), ...await missingItems(ctx.db, v.id, 'leave', 'field')];
+    if (undone.length && input.result === 'fixed') throw badRequest(`检查清单还没做完：${undone.join('、')}`, { undone });
+    if (undone.length && !input.checklistNote) throw badRequest(`检查清单还没做完：${undone.join('、')}。请写明原因`, { undone });
     await applyUsage(ctx, input, project, leftAt);
     const open = ctx.parts.filter((p) => p.status === 'picked');
     if (input.result === 'fixed' && open.length) throw badRequest(`请登记备件是否使用：${open.map((p) => p.name).join('、')}`);
     const basePatch = {
       status: 'finished', leftAt, result: input.result, findings: input.findings,
-      actionTaken: input.actionTaken || null, nextPlan: input.nextPlan || null,
+      actionTaken: input.actionTaken || null, nextPlan: input.nextPlan || null, checklistNote: undone.length ? input.checklistNote : null,
     };
     const saveVisitExtra = async () => {
       if (extraRes.changes.length) {
