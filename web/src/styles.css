@@ -243,3 +243,8 @@ aside nav { gap: 14px; overflow-y: auto; align-content: start; } .nav-group { di
   .picker-clear { width: 40px; height: 40px; }
   .picker-opt { min-height: 48px; padding: 10px 12px; }
 }
+
+/* 勾选和批量处理 */
+input.pick { float: left; width: 20px; height: 20px; margin: 1px 10px 6px 0; accent-color: var(--brand); cursor: pointer; } tr.picked { background: color-mix(in srgb, var(--brand) 9%, var(--surface)); }
+.bulk { position: sticky; bottom: 0; z-index: 3; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; background: var(--surface); border: 1px solid var(--brand); border-radius: var(--radius); padding: 10px 14px; box-shadow: 0 -4px 16px #0002; } .bulk b { margin-inline-end: 8px; }
+@media (max-width: 720px) { input.pick { width: 24px; height: 24px; margin: 0 12px 12px 0; } .bulk { padding: 8px 10px; gap: 6px; } .bulk .btn { padding: 0 10px; } }

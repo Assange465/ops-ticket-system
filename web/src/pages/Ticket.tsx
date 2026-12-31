@@ -10,6 +10,7 @@ import { BAD, fmt, goodState, inline, PART, ROLE, since, STATUS } from '../forma
 import { Gallery, Upload } from '../Photos.tsx';
 import { useSession } from '../session.tsx';
 import { VendorAnalysis } from '../VendorAnalysis.tsx';
+import { WorkerOrderDialog } from '../WorkerOrder.tsx';
 import { VisitChecklist } from '../VisitChecklist.tsx';
 import { MessageDialog } from '../MessageDialog.tsx';
 import { TicketContacts } from '../TicketContacts.tsx';
@@ -174,6 +175,7 @@ export function Visit({ t, v, open, close }: P & { v: any }) {
         {v.arrivedAt && !t.closedAt && !t.cancelledAt && ((mine && v.reviewStatus !== 'approved') || s.user.roles.some((r) => ['admin', 'tam', 'l2'].includes(r))) && <Button kind="quiet" onClick={() => open(<TimesDialog t={t} visit={v} onClose={close} />)}>更正时间</Button>}
         {canReview && <><Button kind="primary" onClick={() => open(<ReviewDialog t={t} visit={v} approve onClose={close} />)}>通过</Button><Button kind="danger" onClick={() => open(<ReviewDialog t={t} visit={v} approve={false} onClose={close} />)}>退回补充</Button></>}
         {t.allowed.schedule && v.status === 'planned' && <><Button onClick={() => open(<VisitDialog t={t} visit={v} onClose={close} />)}>改约或改派</Button>
+          {v.workerCount > 0 && <Button onClick={() => open(<WorkerOrderDialog t={t} visit={v} onClose={close} />)}>工人预约单</Button>}
           <Button kind="danger" onClick={() => open(<ReasonDialog title={`取消第 ${v.seq} 次上门`} submit="取消这次上门" danger url={`/tickets/${t.id}/visits/${v.id}/cancel`} done="已取消，工程师会收到通知" onClose={close} />)}>取消上门</Button></>}
       </div>
     </article>

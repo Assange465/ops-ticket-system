@@ -7,6 +7,7 @@ import { useSession } from '../session.tsx';
 import { Button, Check, ErrorNote, Input, Select, toast } from '../ui.tsx';
 import { BatchesTab } from './import/BatchesTab.tsx';
 import { CompareTab } from './import/CompareTab.tsx';
+import { MultiImport } from './import/MultiImport.tsx';
 
 interface ImportErrorItem { row: number; column: string; value: string; message: string }
 interface ImportWarningItem { row: number; column: string; message: string }
@@ -18,7 +19,8 @@ interface SheetInfo { name: string; rows: number }
 interface ColumnInfo { header: string; field: string | null; autoField: string | null; samples: string[] }
 interface PreviousBatch { id: number; filename: string; createdAt: string; userName: string | null; updateMode: boolean; createdCount: number; updatedCount: number }
 
-interface ImportResult {
+export interface ImportResult {
+  srs: string[];
   rows: number;
   tickets: number;
   visits: number;
@@ -88,6 +90,7 @@ export function ImportPage() {
   const inputRef = useRef<HTMLInputElement>(null);
   const [tab, setTab] = useState<'import' | 'compare' | 'batches'>('import');
   const [file, setFile] = useState<File | null>(null);
+  const [many, setMany] = useState<File[]>([]); // 一次选了几个文件
   const [sheet, setSheet] = useState<string>('');
   const [mapping, setMapping] = useState<Record<string, string | null>>({});
   const [dateOrder, setDateOrder] = useState('');
@@ -252,6 +255,7 @@ export function ImportPage() {
 
   const resetAll = () => {
     setFile(null);
+    setMany([]);
     setSheet('');
     setMapping({});
     setPreview(null);
@@ -282,22 +286,27 @@ export function ImportPage() {
         <button type="button" aria-selected={tab === 'batches'} onClick={() => setTab('batches')}>导入记录</button>
       </nav>
 
-      {tab !== 'batches' && (
+      {tab === 'import' && many.length > 0 && <MultiImport key={many.map((f) => f.name + f.lastModified).join()} files={many} onReset={resetAll} onSingle={(f, sheetName) => { setMany([]); setMapping({}); setTemplateId(''); void runPreview(f, { sheet: sheetName, update: updateMode }); }} />}
+
+      {tab !== 'batches' && !(tab === 'import' && many.length > 0) && (
         <section className="panel stack">
           <div>
             <h2>选择文件</h2>
-            <p className="dim">支持 .xlsx（可选工作表）和 CSV（自动识别 UTF-8、UTF-16、GBK），最多 20000 行。选择文件后会自动预览，确认后才写入数据库。没有截止时间的未结单工单，按项目和客户的 SLA 规则计算。</p>
+            <p className="dim">支持 .xlsx（可选工作表）和 CSV（自动识别 UTF-8、UTF-16、GBK），最多 20000 行。可以一次选几个文件，最多 10 个。选择文件后会自动预览，确认后才写入数据库。没有截止时间的未结单工单，按项目和客户的 SLA 规则计算。</p>
           </div>
           <div className="row">
             <input
               ref={inputRef}
               type="file"
               accept=".xlsx,.csv"
+              multiple={tab === 'import'}
               disabled={busy}
               aria-label="选择要导入的 Excel 或 CSV 文件"
               onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) {
+                const list = [...(e.target.files ?? [])];
+                const f = list[0];
+                if (list.length > 10) setError(new Error('一次最多选 10 个文件'));
+                else if (list.length > 1) { setFile(null); setPreview(null); setCommitted(null); setError(null); setMany(list); } else if (f) {
                   setMapping({});
                   setSheet('');
                   setTemplateId('');

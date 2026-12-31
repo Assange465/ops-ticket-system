@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useApi } from '../api.ts';
+import { BulkBar, usePick } from '../BulkBar.tsx';
 import { SLA, STATUS } from '../format.ts';
 import { useSession } from '../session.tsx';
 import { TicketTable } from '../tickets.tsx';
@@ -27,6 +28,7 @@ export function Tickets() {
     return () => clearTimeout(t);
   }, [text]);
   const { data, error, refetch } = useApi('/tickets?' + q, { keep: true });
+  const pick = usePick(data?.rows ?? [], q.toString());
   const sel = (k: string) => ({ value: q.get(k) ?? '', onChange: (e: { target: { value: string } }) => put({ [k]: e.target.value }) });
   const on = (k: string) => ({ checked: q.get(k) === '1', onChange: (e: { target: { checked: boolean } }) => put({ [k]: e.target.checked ? '1' : '' }) });
   const exportQuery = new URLSearchParams([...q].filter(([k]) => k !== 'page')).toString();
@@ -53,8 +55,9 @@ export function Tickets() {
           {(active > 0 || q.get('q')) && <Button kind="quiet" onClick={() => { setText(''); setQ({}); }}>清空条件</Button>}</div>
       </div>
       {!data ? <Loading error={error} retry={refetch} /> : !data.rows.length ? <Empty><p>没有符合条件的工单</p></Empty> : <>
-        <TicketTable rows={data.rows} />
+        <TicketTable rows={data.rows} pick={pick} />
         <Pager page={data.page} size={data.size} total={data.total} onPage={(p) => setQ((o) => { const n = new URLSearchParams(o); n.set('page', String(p)); return n; })} />
+        <BulkBar pick={pick} />
       </>}
     </>
   );

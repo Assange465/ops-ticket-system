@@ -171,6 +171,8 @@ export interface ImportResult {
   visits: number;
   newProjects: string[];
   newSites: string[];
+  /** 这个文件里所有工单的 SR，已转成大写，用来提醒几个文件里有相同的 */
+  srs?: string[];
   skipped: { sr: string; number: string; id: number }[];
   updated: UpdatedItem[];
   modified: ModifiedItem[];
@@ -907,7 +909,7 @@ export async function runImport(
     previousBatches,
   };
 
-  if (opts.mode === 'preview') return preview;
+  if (opts.mode === 'preview') return { ...preview, srs: [...groups.keys()] };
 
   if (errors.length > 0 && !opts.skipErrors) {
     throw badRequest('导入数据存在错误，请修正后重试，或勾选跳过出错工单', preview);

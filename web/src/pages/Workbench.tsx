@@ -1,5 +1,6 @@
 import { Link, useSearchParams } from 'react-router';
 import { useApi } from '../api.ts';
+import { BulkBar, usePick } from '../BulkBar.tsx';
 import { ROLE, STATUS } from '../format.ts';
 import { useSession } from '../session.tsx';
 import { TicketTable } from '../tickets.tsx';
@@ -56,6 +57,7 @@ function ByStatus() {
   const [q, setQ] = useSearchParams();
   const mine = q.get('mine') === '1';
   const { data, error, refetch } = useApi('/workbench' + (mine ? '?mine=1' : ''), { keep: true });
+  const pick = usePick(data?.rows ?? [], String(mine));
   if (!data) return <Loading error={error} retry={refetch} />;
   const m = mine ? '&mine=1' : '';
   const tiles: [string, number, string, string][] = [
@@ -77,8 +79,9 @@ function ByStatus() {
         <section key={g.status} className="stack tight">
           <div className="head"><h2>{STATUS[g.status]} <span className="dim num">{g.rows[0].groupTotal}</span></h2>
             <small>{isMine(g.who) ? '等你处理' : `等${ROLE[g.who]}处理`}{g.rows[0].groupTotal > SHOW && <>，<Link to={`/tickets?status=${g.status}${m}`}>查看全部</Link></>}</small></div>
-          <TicketTable rows={g.rows.slice(0, SHOW)} status={false} />
+          <TicketTable rows={g.rows.slice(0, SHOW)} status={false} pick={pick} />
         </section>))}
+      <BulkBar pick={pick} />
     </>
   );
 }

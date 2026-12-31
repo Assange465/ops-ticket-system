@@ -492,7 +492,8 @@ export function Reports() {
     <>
       <div className="head">
         <h1>统计</h1>
-        <Button onClick={() => void handleCopy()} disabled={!data}>复制文字汇总</Button>
+        <div className="row"><a className="btn" href={'/api' + queryUrl.replace('/stats?', '/stats/export?')}>导出 Excel</a>
+          <Button onClick={() => void handleCopy()} disabled={!data}>复制文字汇总</Button></div>
       </div>
 
       <section className="panel">
