@@ -3,6 +3,10 @@
 x-inventree: &inventree
   image: inventree/inventree:${INVENTREE_TAG:-1.8.0}
   restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  logging: &logging { driver: json-file, options: { max-size: 20m, max-file: "5" } }
+  networks: [inventory, inventory-data]
   environment: &inventree-env
     INVENTREE_SITE_URL: ${INVENTORY_PUBLIC_URL:-http://localhost:3001}
     # inventree 是工单系统在容器网络里访问它用的名字
@@ -24,6 +28,9 @@ x-inventree: &inventree
     INVENTREE_GUNICORN_WORKERS: ${INVENTREE_WORKERS:-2}
     INVENTREE_BACKGROUND_WORKERS: 1
     INVENTREE_SESSION_COOKIE_SECURE: ${COOKIE_SECURE:-false}
+    # 镜像自带的配置允许任何网站带着登录状态来请求，这里关掉
+    INVENTREE_CORS_ORIGIN_ALLOW_ALL: "False"
+    INVENTREE_COOKIE_SAMESITE: Lax
     # 允许用手机浏览器打开，否则只提示去装 App
     INVENTREE_FRONTEND_SETTINGS: '{"mobile_mode": "allow-always"}'
     INVENTREE_USE_X_FORWARDED_HOST: "True"
@@ -42,12 +49,18 @@ services:
       INVENTORY_URL: http://inventree:8000
       INVENTORY_TOKEN_FILE: /run/inventory/token
       INVENTORY_PUBLIC_URL: ${INVENTORY_PUBLIC_URL:-http://localhost:3001}
+    networks: [default, inventory]
     volumes:
       - inventory-token:/run/inventory:ro
 
   inventree-db:
     image: postgres:17-alpine
     restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    logging: *logging
+    networks: [inventory-data]
     environment:
       POSTGRES_USER: inventree
       POSTGRES_PASSWORD: ${INVENTREE_DB_PASSWORD:-inventree}
@@ -62,6 +75,11 @@ services:
   inventree-cache:
     image: valkey/valkey:8-alpine
     restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, SETGID, SETUID]
+    logging: *logging
+    networks: [inventory-data]
 
   # 每次启动时升级数据库，并准备好对接用的账号、库位和状态。可以重复执行
   inventree-setup:
@@ -89,6 +107,11 @@ services:
   inventree-proxy:
     image: caddy:2-alpine
     restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    logging: *logging
+    networks: [default, inventory]
     volumes:
       - ./docker/inventree/Caddyfile:/etc/caddy/Caddyfile:ro
       - inventree:/data/inventree:ro
@@ -97,6 +120,11 @@ services:
     depends_on:
       - inventree
 
+networks:
+  inventory:
+  # 库管系统自己的数据库和缓存，工单系统连不到
+  inventory-data:
+    internal: true
 volumes:
   inventree:
   inventree-db:

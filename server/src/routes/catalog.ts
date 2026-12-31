@@ -6,6 +6,7 @@ import { badRequest, conflict, notFound } from '../errors.ts';
 import { returnDayPatch } from '../part-returns.ts';
 import { seesAllTickets } from '../permissions.ts';
 import * as s from '../schemas.ts';
+import { record, roleNames } from '../security.ts';
 import { computeDue, type SlaPolicy } from '../sla.ts';
 import { mapVendorRow, normalizeExtraFields, retireExtraFields } from '../tickets.ts';
 import { defaultVendorConfig, type VendorConfig } from '../workflow.ts';
@@ -442,10 +443,14 @@ export default async function catalog(app: FastifyInstance) {
     return { rows: await many(pool, `select ${USER_COLUMNS} from users order by active desc, name`) };
   });
   app.post('/users', async (req, reply) => {
-    need(req, 'manage');
+    const admin = need(req, 'manage');
     const { password, ...u } = s.parse(s.userFields.extend({ password: s.password }), { active: true, ...(req.body as object) });
     const passwordHash = await hashPassword(password);
-    const row = await insert(pool, 'users', { ...u, passwordHash, mustChangePassword: true }).catch(explain) as any;
+    const row = await tx(async (db) => {
+      const x = await insert(db, 'users', { ...u, passwordHash, mustChangePassword: true });
+      await record(db, req, 'user_created', { userId: admin.id, targetId: x.id, detail: `角色：${roleNames(u.roles)}` });
+      return x;
+    }).catch(explain) as any;
     reply.code(201);
     return { id: row.id };
   });
@@ -456,7 +461,16 @@ export default async function catalog(app: FastifyInstance) {
     if (id === admin.id && (u.active === false || (u.roles && !u.roles.includes('admin')))) throw badRequest('不能停用自己，也不能取消自己的管理员角色');
     const patch = { ...u, ...(password ? { passwordHash: await hashPassword(password), mustChangePassword: id !== admin.id } : {}) };
     await tx(async (db) => {
-      if (!(await update(db, 'users', id, patch).catch(explain))) throw notFound();
+      const old = await one(db, 'select roles, active, username from users where id = $1 for update', [id]);
+      if (!old) throw notFound();
+      await update(db, 'users', id, patch).catch(explain);
+      const changes = [
+        u.roles && [...u.roles].sort().join() !== [...old.roles].sort().join() && `角色：${roleNames(old.roles)} 改成 ${roleNames(u.roles)}`,
+        u.active !== undefined && u.active !== old.active && (u.active ? '启用' : '停用'),
+        u.username !== undefined && u.username !== old.username && `用户名：${old.username} 改成 ${u.username}`,
+      ].filter(Boolean);
+      if (changes.length) await record(db, req, 'user_changed', { userId: admin.id, targetId: id, detail: changes.join('；') });
+      if (password) await record(db, req, 'password_reset', { userId: admin.id, targetId: id });
       // 停用或重置密码后，已登录的设备立即失效
       if (u.active === false || (password && id !== admin.id)) await db.query('delete from sessions where user_id = $1', [id]);
     });

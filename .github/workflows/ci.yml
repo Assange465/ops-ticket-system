@@ -43,6 +43,50 @@ jobs:
           test "$before" = "$(count)"
       - if: failure()
         run: docker compose logs
+  online:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: 按上线步骤启动
+        run: |
+          echo '127.0.0.1 ops.test' | sudo tee -a /etc/hosts
+          sh scripts/setup.sh ops.test internal
+          docker compose up -d --build --wait --wait-timeout 180
+      - name: 加密备份，密码不对时不动数据，恢复后一致
+        run: |
+          count() { docker compose exec -T db psql -U ops -d ops -Atc 'select count(*), max(id) from users'; }
+          before=$(count)
+          sh scripts/backup.sh
+          test -z "$(find backups -type f ! -name '*.gpg')"
+          docker compose exec -T db psql -U ops -d ops -qc 'delete from security_log; delete from users'
+          cp .env right.env
+          sed -i 's/^BACKUP_PASSWORD=.*/BACKUP_PASSWORD=wrong/' .env
+          if sh scripts/restore.sh backups/* --yes; then exit 1; fi
+          test "$(count)" = '0|'
+          mv right.env .env
+          sh scripts/restore.sh backups/* --yes
+          test "$before" = "$(count)"
+      - name: 上线检查全部通过
+        run: sh scripts/check.sh
+      - name: 演示数据写不进去，数据库和工单系统的端口连不上
+        run: |
+          if docker compose exec -T app node server/src/seed.ts; then exit 1; fi
+          if curl -s -m 5 http://127.0.0.1:3000/api/health; then exit 1; fi
+          if nc -z -w 5 127.0.0.1 5432; then exit 1; fi
+      - name: 只允许指定网段时，其他地址打不开
+        run: |
+          echo 'ALLOW_IPS=203.0.113.0/24' >> .env
+          docker compose up -d --wait
+          test "$(curl -sk -o /dev/null -w '%{http_code}' https://ops.test/)" = 403
+          sed -i '/^ALLOW_IPS=/d' .env
+      - name: 换成公司给的证书也能打开
+        run: |
+          sh scripts/setup.sh ops.test files
+          openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 2 -subj /CN=ops.test -addext subjectAltName=DNS:ops.test -keyout certs/privkey.pem -out certs/fullchain.pem
+          docker compose up -d --wait
+          curl -fsS --cacert certs/fullchain.pem https://ops.test/api/health
+      - if: failure()
+        run: docker compose logs
   inventory:
     runs-on: ubuntu-latest
     env:
