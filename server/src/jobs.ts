@@ -1,3 +1,4 @@
+import { checkVendorAnalysisJobs } from './analysis.ts';
 import { many, pool, tx } from './db.ts';
 import { notify, sendWebhook, ticketLink } from './notify.ts';
 import { checkPartReminders } from './part-returns.ts';
@@ -44,6 +45,7 @@ export function startJobs(): () => void {
     try {
       await checkSla();
       await checkPartReminders();
+      await checkVendorAnalysisJobs();
       await pool.query('delete from sessions where expires_at < now()');
       await pool.query(`delete from request_keys where created_at < now() - interval '1 day'`);
     } catch (err) {

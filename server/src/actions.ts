@@ -269,7 +269,8 @@ async function requestClose(ctx: Ctx, completedAt: Date, resolution: string | nu
   const platforms: string[] = project.closePlatforms.length ? project.closePlatforms : ['客户'];
   for (const platform of platforms) {
     await ctx.db.query(`insert into closures (ticket_id, platform) values ($1, $2)
-      on conflict (ticket_id, platform) do update set status = 'pending', closed_at = null, note = null, updated_by = null`, [ctx.ticket.id, platform]);
+      on conflict (ticket_id, platform) do update set status = 'pending', closed_at = null, note = null, updated_by = null,
+        submitted_at = null, submitted_by = null, submit_note = null, submit_reminded_at = null, close_reminded_at = null`, [ctx.ticket.id, platform]);
   }
 }
 
@@ -324,6 +325,7 @@ export function reopen(user: User, ticketId: number, reason: string) {
     if (t.cancelledAt) throw conflict('cancelled', '已取消的工单不能重新打开，请重新建单');
     if (!t.closedAt && !t.closeRequestedAt) throw conflict('open', '工单还没有结单');
     ctx.set({ closedAt: null, closedBy: null, closeRequestedAt: null, completedAt: null, closeOverrideReason: null, remoteResolved: false });
+    await ctx.db.query('update closures set submitted_at = null, submitted_by = null, submit_note = null, submit_reminded_at = null, close_reminded_at = null where ticket_id = $1', [ticketId]);
     await notify(ctx.db, [t.tamId, t.l2Id], ticketId, `${t.number} 被重新打开：${reason}`, user.id);
   }, reason);
 }
@@ -362,14 +364,16 @@ export async function setStuck(user: User, ticketId: number, input: { stuck: 'st
 // ---------- 备件 ----------
 
 export function requestPart(user: User, ticketId: number, input: Row) {
+  return mutate(user, ticketId, '申请备件', (ctx) => addPart(ctx, user, input));
+}
+/** 在已有的修改里申请备件，例如登记厂商回复时一起申请 */
+export async function addPart(ctx: Ctx, user: User, input: Row) {
   need(user, 'requestPart');
-  return mutate(user, ticketId, '申请备件', async (ctx) => {
-    requireOpen(ctx.ticket);
-    const p = await insert(ctx.db, 'parts', { ...partRow(input), ticketId, requestedBy: user.id });
-    ctx.add({ field: '备件', from: null, to: `${p.name}${p.pn ? `（${p.pn}）` : ''} × ${p.qty}` });
-    await notify(ctx.db, await roleIds(ctx.db, 'keeper'), ticketId, `${ctx.ticket.number} 申请备件：${p.name} × ${p.qty}`, user.id);
-    return { id: p.id as number };
-  });
+  requireOpen(ctx.ticket);
+  const p = await insert(ctx.db, 'parts', { ...partRow(input), ticketId: ctx.ticket.id, requestedBy: user.id });
+  ctx.add({ field: '备件', from: null, to: `${p.name}${p.pn ? `（${p.pn}）` : ''} × ${p.qty}` });
+  await notify(ctx.db, await roleIds(ctx.db, 'keeper'), ctx.ticket.id, `${ctx.ticket.number} 申请备件：${p.name} × ${p.qty}`, user.id);
+  return { id: p.id as number };
 }
 
 /** 把占用的库存放回去 */

@@ -23,7 +23,7 @@ export const FIELD: Record<string, string> = {
   actionTaken: '处理过程', nextPlan: '下步计划', checklistNote: '清单没做完的原因', reviewStatus: '审核', reviewNote: '审核意见', reviewedBy: '审核人', reviewedAt: '审核时间', cancelReason: '取消原因',
   eta: '预计到货', deliverTo: '送到', note: '备注', sn: '新件 SN', pn: 'PN', badSn: '坏件 SN', badPn: '坏件 PN', badStatus: '坏件', rmaNo: 'RMA', isDisk: '是硬盘', badToReason: '去向说明', handoverTo: '交给', handoverAt: '交接时间', handoverNote: '签收说明', returnTo: '退回到', vendorReturnedAt: '还给厂商的时间', stockItemId: '库存', pickedAt: '取件时间', pickedBy: '取件人',
   returnedAt: '归还时间', returnNote: '归还说明', closedAt: '结单时间', closedBy: '结单人', closeRequestedAt: '申请结单', completedAt: '修好时间', closeOverrideReason: '跳过检查的原因',
-  stuck: '卡单', stuckReason: '卡单原因', followUpId: '跟进人', nextFollowUpAt: '下次跟进', cancelledAt: '取消时间', remoteResolved: '远程解决', slaAlerted: 'SLA 提醒', updatedBy: '登记人',
+  stuck: '卡单', stuckReason: '卡单原因', followUpId: '跟进人', nextFollowUpAt: '下次跟进', cancelledAt: '取消时间', remoteResolved: '远程解决', slaAlerted: 'SLA 提醒', submittedAt: '我方提交', submitNote: '提交说明', nextStep: '下一步', updatedBy: '登记人',
 };
 
 const EDIT = ['sr', 'customerNo', 'title', 'description', 'priority', 'highRisk', 'deviceSn', 'deviceModel', 'room', 'rack', 'uPosition', 'faultPosition', 'contact', 'sopUrl', 'projectId', 'siteId', 'tamId', 'l2Id'];

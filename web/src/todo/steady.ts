@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useApi } from '../api.ts';
 
 export interface Item {
-  key: string; kind: string; text: string; visitId: number | null; partId: number | null; closures?: { id: number; platform: string }[];
+  key: string; kind: string; text: string; visitId: number | null; partId: number | null; closures?: { id: number; platform: string; submit: boolean }[];
   unowned: boolean; mine: boolean; who: string | null; can: boolean;
 }
 export interface Row {
