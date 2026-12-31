@@ -32,6 +32,7 @@ const RULES = {
   contacts: ['tam'],           // 负责人表和对外消息模板
   roster: ['tam'],             // 改排班
   templates: ['tam', 'l2'],    // 建单模板和所有人用的常用语
+  knowledge: ['tam', 'l2'],    // SOP 库和故障库
   manage: [],                  // 仅管理员
 } satisfies Record<string, Role[]>;
 export type Action = keyof typeof RULES;

@@ -278,7 +278,9 @@ details.panel > dl + .btn { margin-top: 12px; } .progress > .event { padding: 6p
 .job-card .lines > li { padding: 8px 0; } .job-card .visit { background: none; }
 .job-bar { position: sticky; bottom: 0; z-index: 2; display: grid; gap: 8px; margin: 0 -16px -16px; padding: 10px 16px 12px; background: var(--surface); border-top: 1px solid var(--line); border-radius: 0 0 var(--radius) var(--radius); box-shadow: 0 -6px 12px -8px #0003; }
 /* 主区域下面的留白挪到内容里，吸在下边的按钮才能贴住屏幕 */
-main:has(.field-page), main:has(.flow) { padding-bottom: 0; } .field-page, .cols.flow { padding-bottom: 64px; }
+main:has(.field-page), main:has(.flow), main:has(.bulk) { padding-bottom: 0; } .field-page, .cols.flow { padding-bottom: 64px; }
 /* 提示放上面，不挡吸在下边的按钮 */
 body:has(.job-bar) .toasts { bottom: auto; top: 108px; }
 .job-main { display: grid; gap: 8px; } .job-main .btn { width: 100%; min-height: 48px; } .job-bar > .row > .btn, .job-bar > .row > .stack > .btn { flex: 1 1 auto; } .job-bar .pop-host { margin-left: auto; }
+/* SOP 和故障库 */
+.clip { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; } mark { background: var(--warn-bg); color: var(--warn); border-radius: 3px; padding: 0 2px; }

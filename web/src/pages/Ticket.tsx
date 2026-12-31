@@ -20,6 +20,7 @@ import { WorkerOrderDialog } from '../WorkerOrder.tsx';
 import { VisitChecklist } from '../VisitChecklist.tsx';
 import { MessageDialog } from '../MessageDialog.tsx';
 import { TicketContacts } from '../TicketContacts.tsx';
+import { KnowledgeFor } from '../KnowledgeFor.tsx';
 import { Button, Dialog, ErrorNote, Input, Loading, Sla, Status } from '../ui.tsx';
 
 type Open = (d: ReactNode) => void;
@@ -65,6 +66,7 @@ function Page({ id }: { id: number }) {
         <div className="stack">
           <Device t={t} />
           <div className="o4"><TicketContacts ticketId={t.id} /></div>
+          <div className="o5"><KnowledgeFor ticketId={t.id} /></div>
           <Info t={t} open={setDialog} close={close} phone={phone} />
         </div>
       </div>
