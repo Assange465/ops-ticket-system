@@ -14,6 +14,7 @@ import { WorkerOrderDialog } from '../WorkerOrder.tsx';
 import { VisitChecklist } from '../VisitChecklist.tsx';
 import { MessageDialog } from '../MessageDialog.tsx';
 import { TicketContacts } from '../TicketContacts.tsx';
+import { KnowledgeFor } from '../KnowledgeFor.tsx';
 import { Button, Dialog, ErrorNote, Input, Loading, Sla, Status } from '../ui.tsx';
 
 type Open = (d: ReactNode) => void;
@@ -315,6 +316,7 @@ function Info({ t, open, close }: P) {
         {t.sopUrl && <Row k="SOP"><a href={t.sopUrl} target="_blank" rel="noreferrer noopener">打开操作手册</a></Row>}
       </dl></section>
       <TicketContacts ticketId={t.id} />
+      <KnowledgeFor ticketId={t.id} />
       <section className="panel"><header><h2>SLA</h2>{t.allowed.editSla && <Button onClick={() => open(<SlaDialog t={t} onClose={close} />)}>修改</Button>}</header><dl>
         <Row k="规则">{t.slaCode ?? '无'}</Row><Row k="来源">{t.slaSourceLabel ?? '无'}</Row>
         {t.slaStop && <Row k="停表">{t.slaStop === 'resolved' ? '现场修好时间' : '确认结单时间'}</Row>}

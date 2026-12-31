@@ -259,6 +259,7 @@ export default async function catalog(app: FastifyInstance) {
           await db.query('update return_batches set vendor = $1 where lower(vendor) = lower($2)', [body.name, existing.name]);
           await db.query('update projects set vendor = $1 where lower(vendor) = lower($2)', [body.name, existing.name]);
           await db.query('update message_templates set vendor = $1, version = version + 1 where lower(vendor) = lower($2)', [body.name, existing.name]);
+          for (const table of ['sop_versions', 'fault_cases']) await db.query(`update ${table} set vendors = array_replace(vendors, x, $1) from unnest(array(select distinct y from ${table}, unnest(vendors) y where lower(y) = lower($2))) x where x = any(vendors)`, [body.name, existing.name]);
           for (const table of ['contacts', 'ticket_templates', 'phrases']) await db.query(`update ${table} set vendor = $1 where lower(vendor) = lower($2)`, [body.name, existing.name]);
         }
         return mapVendorRow(row!);

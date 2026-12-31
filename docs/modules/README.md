@@ -12,7 +12,7 @@
 | E 按厂商配置流程（迁移 004） | 已合并 | agy | [E-vendor-profiles.md](E-vendor-profiles.md) |
 | F 旧系统数据迁移（迁移 005） | 已合并 | agy | [F-migration.md](F-migration.md) |
 | 小问题修复（迁移 006、007） | 已合并 | Claude | 见 CHANGELOG |
-| G SOP 库和故障库（迁移 008） | `agy/knowledge` | agy | [G-knowledge.md](G-knowledge.md) |
+| G SOP 库和故障库（迁移 008） | 已合并 | Claude | [G-knowledge.md](G-knowledge.md) |
 | H 排班（迁移 009） | 已合并 | agy，Claude 完成 | [H-roster.md](H-roster.md) |
 | I 入室登记（迁移 010） | `agy/site-access` | agy | [I-site-access.md](I-site-access.md) |
 | J 批量处理、统计导出、工人预约单 | 已合并 | Claude | [J-bulk-export.md](J-bulk-export.md) |
@@ -26,7 +26,7 @@
 | R 保存视图、更多筛选和快速查找（迁移 017） | `agy/views` | agy | [R-views-search.md](R-views-search.md) |
 | S 建单模板和常用语（迁移 018） | 已合并 | Claude | [S-templates.md](S-templates.md) |
 
-先后：G、I、Q、R 都可以开始，互不影响，可以同时做。K 最后做，要等 Q 合并。迁移编号已经分好，不要改用别的编号，编号大的先合并也没有关系。
+先后：I、Q、R 都可以开始，互不影响，可以同时做。K 最后做，要等 Q 合并。迁移编号已经分好，不要改用别的编号，编号大的先合并也没有关系。
 
 这些模块都会在 `app.ts`、`App.tsx`、`permissions.ts`、`jobs.ts` 里加几行。只加自己的，不要调整别人的顺序和格式，合并时的冲突由 Claude 处理。
 
