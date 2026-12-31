@@ -90,6 +90,7 @@ export function ImportPage() {
   const [file, setFile] = useState<File | null>(null);
   const [sheet, setSheet] = useState<string>('');
   const [mapping, setMapping] = useState<Record<string, string | null>>({});
+  const [dateOrder, setDateOrder] = useState('');
   const [updateMode, setUpdateMode] = useState(false);
   const [templateId, setTemplateId] = useState('');
   const [templateName, setTemplateName] = useState('');
@@ -115,12 +116,13 @@ export function ImportPage() {
     );
   }
 
-  const buildForm = (picked: File, opts: { sheet?: string; mapping?: Record<string, string | null>; update?: boolean }) => {
+  const buildForm = (picked: File, opts: { sheet?: string; mapping?: Record<string, string | null>; update?: boolean; dateOrder?: string }) => {
     const fd = new FormData();
     const payload: Record<string, unknown> = {};
     if (opts.sheet) payload.sheet = opts.sheet;
     if (opts.mapping && Object.keys(opts.mapping).length) payload.mapping = opts.mapping;
     if (opts.update) payload.update = true;
+    if (opts.dateOrder ?? dateOrder) payload.dateOrder = opts.dateOrder ?? dateOrder;
     if (Object.keys(payload).length) fd.append('options', JSON.stringify(payload));
     fd.append('file', picked);
     return fd;
@@ -128,7 +130,7 @@ export function ImportPage() {
 
   const runPreview = async (
     picked: File,
-    opts: { sheet?: string; mapping?: Record<string, string | null>; update?: boolean } = {},
+    opts: { sheet?: string; mapping?: Record<string, string | null>; update?: boolean; dateOrder?: string } = {},
   ) => {
     if (picked !== file) setPreview(null);
     setFile(picked);
@@ -284,7 +286,7 @@ export function ImportPage() {
         <section className="panel stack">
           <div>
             <h2>选择文件</h2>
-            <p className="dim">支持 .xlsx（可选工作表）和 CSV（自动识别 UTF-8、UTF-16、GBK），最多 20000 行。选择文件后会自动预览，确认后才写入数据库。</p>
+            <p className="dim">支持 .xlsx（可选工作表）和 CSV（自动识别 UTF-8、UTF-16、GBK），最多 20000 行。选择文件后会自动预览，确认后才写入数据库。没有截止时间的未结单工单，按项目和客户的 SLA 规则计算。</p>
           </div>
           <div className="row">
             <input
@@ -325,6 +327,21 @@ export function ImportPage() {
               </Select>
             </div>
           )}
+          <div className="grid">
+            <Select
+              label="12/05/2026 这类日期怎么读"
+              value={dateOrder}
+              disabled={busy}
+              onChange={(e) => {
+                setDateOrder(e.target.value);
+                if (file) void runPreview(file, { sheet: sheet || undefined, mapping, update: updateMode, dateOrder: e.target.value });
+              }}
+            >
+              <option value="">自动判断，分不清的列为错误</option>
+              <option value="dmy">日在前，读作 5 月 12 日</option>
+              <option value="mdy">月在前，读作 12 月 5 日</option>
+            </Select>
+          </div>
           {tab === 'import' && (
             <Check
               checked={updateMode}
@@ -343,7 +360,7 @@ export function ImportPage() {
       )}
 
       {tab === 'compare' && (
-        <CompareTab key={`${file?.name}-${file?.lastModified}-${sheet}`} file={file} options={{ sheet: sheet || undefined, mapping: currentMapping }} />
+        <CompareTab key={`${file?.name}-${file?.lastModified}-${sheet}-${dateOrder}`} file={file} options={{ sheet: sheet || undefined, mapping: currentMapping, dateOrder: dateOrder || undefined }} />
       )}
 
       {tab === 'batches' && <BatchesTab />}

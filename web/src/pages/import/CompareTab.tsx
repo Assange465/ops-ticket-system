@@ -43,7 +43,7 @@ export function CompareTab({
   options,
 }: {
   file: File | null;
-  options: { sheet?: string; mapping?: Record<string, string | null> };
+  options: { sheet?: string; mapping?: Record<string, string | null>; dateOrder?: string };
 }) {
   const [result, setResult] = useState<CompareResult | null>(null);
   const [busy, setBusy] = useState(false);
@@ -53,6 +53,7 @@ export function CompareTab({
     const fd = new FormData();
     const opts: Record<string, unknown> = {};
     if (options.sheet) opts.sheet = options.sheet;
+    if (options.dateOrder) opts.dateOrder = options.dateOrder;
     if (options.mapping && Object.keys(options.mapping).length) opts.mapping = options.mapping;
     if (Object.keys(opts).length) fd.append('options', JSON.stringify(opts));
     fd.append('file', file!);

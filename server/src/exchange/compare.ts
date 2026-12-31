@@ -4,6 +4,7 @@ import { many, pool } from '../db.ts';
 import { slaStateSql } from '../sla.ts';
 import { normalizeSr } from '../tickets.ts';
 import { formatCsvRow } from './csv.ts';
+import type { DateOrder } from './time.ts';
 import { parseImportFile, type ImportColumnKey, type ParsedRow } from './parse.ts';
 
 export type CompareDiffField =
@@ -129,10 +130,10 @@ const STATUS_DISPLAY: Record<'cancelled' | 'closed' | 'resolved' | 'open', strin
 
 export async function compareImport(
   buf: Buffer,
-  opts: { sheet?: string; mapping?: Record<string, ImportColumnKey | null> } = {},
+  opts: { sheet?: string; mapping?: Record<string, ImportColumnKey | null>; dateOrder?: DateOrder } = {},
 ): Promise<CompareResult> {
   const tz = config.timezone;
-  const parsed = await parseImportFile(buf, tz, { sheet: opts.sheet, mapping: opts.mapping, requireSr: true });
+  const parsed = await parseImportFile(buf, tz, { sheet: opts.sheet, mapping: opts.mapping, dateOrder: opts.dateOrder, requireSr: true });
 
   const groups = new Map<string, { sr: string; rows: ParsedRow[] }>();
   for (const row of parsed.rows) {
@@ -161,13 +162,14 @@ export async function compareImport(
     siteName: string;
     visitCount: number;
     slaState: string;
+    slaSource: string;
   }
 
   const matchedRows = allKeys.length
     ? await many<SysTicket>(
         pool,
         `select t.id, t.number, t.sr, t.reported_at, t.sla_due_at, t.closed_at, t.close_requested_at, t.cancelled_at,
-                t.imported, p.name as project_name, s.name as site_name,
+                t.imported, t.sla_source, p.name as project_name, s.name as site_name,
                 (select count(*)::int from visits v where v.ticket_id = t.id and v.status <> 'cancelled') as visit_count,
                 ${slaStateSql} as sla_state
          from tickets t
@@ -263,7 +265,8 @@ export async function compareImport(
     if (toMinute(reportedAt) !== toMinute(sys.reportedAt)) {
       pushDiff('reportedAt', fmtMin(reportedAt, tz), fmtMin(sys.reportedAt, tz));
     }
-    if (toMinute(slaDueAt) !== toMinute(sys.slaDueAt)) {
+    // 文件里没填、系统按规则算出来的，不算差异
+    if (toMinute(slaDueAt) !== toMinute(sys.slaDueAt) && (slaDueAt || sys.slaSource === 'none')) {
       pushDiff('slaDueAt', fmtMin(slaDueAt, tz), fmtMin(sys.slaDueAt, tz));
     }
     // 没有结单的工单里填了结单时间，导入时不采用，也不算差异

@@ -43,6 +43,7 @@ export function startJobs(): () => void {
     try {
       await checkSla();
       await pool.query('delete from sessions where expires_at < now()');
+      await pool.query(`delete from request_keys where created_at < now() - interval '1 day'`);
     } catch (err) {
       console.error('定时检查失败', (err as Error).message);
     } finally { running = false; }

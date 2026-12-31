@@ -188,7 +188,7 @@ function WeeklyVolumeChart({ weeks }: { weeks: WeekStat[] }) {
                       x={cx}
                       y={chartH - 14}
                       textAnchor="middle"
-                      fontSize="11"
+                      fontSize="12"
                       fill="var(--dim)"
                     >
                       {shortWeek(w.start)}
@@ -282,7 +282,7 @@ function WeeklySlaChart({ weeks }: { weeks: WeekStat[] }) {
                 return (
                   <g key={t}>
                     <line x1={padLeft} y1={y} x2={chartW - padRight} y2={y} stroke="var(--line)" strokeDasharray={t === 0 ? undefined : '4 4'} />
-                    <text x={padLeft - 8} y={y + 4} textAnchor="end" fontSize="11" fill="var(--dim)">
+                    <text x={padLeft - 8} y={y + 4} textAnchor="end" fontSize="12" fill="var(--dim)">
                       {Math.round(t * 100)}%
                     </text>
                   </g>
@@ -330,14 +330,14 @@ function WeeklySlaChart({ weeks }: { weeks: WeekStat[] }) {
                           x={cx}
                           y={Math.max(14, cy - 9)}
                           textAnchor="middle"
-                          fontSize="11"
+                          fontSize="12"
                           fill="var(--ink)"
                         >
                           {`${Math.round(w.slaRate! * 100)}%`}
                         </text>
                       </>
                     )}
-                                        <text x={cx} y={chartH - 14} textAnchor="middle" fontSize="11" fill="var(--dim)">
+                                        <text x={cx} y={chartH - 14} textAnchor="middle" fontSize="12" fill="var(--dim)">
                       {shortWeek(w.start)}
                     </text>
                   </g>
