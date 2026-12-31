@@ -121,6 +121,15 @@ await phrase('action', '换硬盘', '更换故障硬盘，重新上线后状态�
 await phrase('next_plan', '等备件再上门', '需要的备件到货后，再约时间上门更换。');
 await phrase('review_return', '照片不清楚', '照片看不清 SN，请重新拍一张。');
 
+// 这一周的排班：沈二川上夜班，陆南舟休息一天，周末只有值班
+await pool.query(`insert into roster_days (user_id, day, shift_type_id, start_time, end_time, updated_by)
+  select u.id, d::date, st.id, st.start_time, st.end_time, $1
+  from users u cross join generate_series(date_trunc('week', now()), date_trunc('week', now()) + interval '6 days', '1 day') d
+  join shift_types st on st.name = case
+    when extract(isodow from d) > 5 then case when u.username = 'demo.l2' then 'OnCall' else '休息' end
+    when u.username = 'demo.l2' then '夜班' when u.username = 'demo.l1b' and extract(isodow from d) = 3 then '休假' else '白班' end
+  where u.username in ('demo.keeper', 'demo.l2', 'demo.l1', 'demo.l1b')`, [tam.id]);
+
 await mkdir(config.uploadDir, { recursive: true });
 async function attachDemoPhoto(ticketId: number, visitId: number, kind: 'fault' | 'onsite' | 'part', who: User) {
   const storedName = `${randomUUID()}.png`;
