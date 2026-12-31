@@ -22,7 +22,7 @@ async function makeTicketWithVisit(
   const t = await newTicket({
     projectId: opts.projectId ?? ids.project,
     siteId: opts.siteId ?? ids.freeSite,
-    title: '示例厂商甲服务器检查工单',
+    description: '示例厂商甲服务器检查工单',
   });
   const v = await ok('tam', 'POST', `/tickets/${t.id}/visits`, {
     scheduledAt: new Date(Date.now() + 3600_000).toISOString(),

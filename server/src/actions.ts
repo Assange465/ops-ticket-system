@@ -71,7 +71,7 @@ export function addVisit(user: User, ticketId: number, raw: Row) {
     ctx.add({ field: '上门', from: null, to: visitLabel(v) });
     for (const key of ['scheduledAt', 'plannedMinutes', 'engineerId', 'supportId'] as const) if (v[key]) ctx.add({ field: `${visitLabel(v)}.${key}`, from: null, to: v[key] });
     await applyCrew(ctx, v, [], crew);
-    await notify(ctx.db, everyone(v), ticketId, `${ctx.ticket.number} 已派给你：${ctx.ticket.title}`, user.id);
+    await notify(ctx.db, everyone(v), ticketId, `${ctx.ticket.number} 已派给你：${ctx.ticket.summary}`, user.id);
     return { id: v.id as number };
   }, input.reason);
 }
@@ -86,14 +86,14 @@ export function changeVisit(user: User, ticketId: number, visitId: number, raw: 
     if (v.status !== 'planned') throw conflict('visit_started', '已经到场或结束，不能再改预约');
     await checkPeople(ctx, input, crew);
     const before = { ...v };
-    // 改了时间后，原来的驻场确认和工人确认不再有效
+    // 改了时间后，原来的驻场确认不再有效
     const moved = input.scheduledAt !== undefined && input.scheduledAt?.getTime() !== v.scheduledAt?.getTime();
-    if (moved) input = { onsiteConfirmed: false, workerConfirmed: false, ...input };
+    if (moved) input = { onsiteConfirmed: false, ...input };
     await ctx.setChild('visits', v, input, visitLabel(v));
     await applyCrew(ctx, v, before.crew, crew);
-    const { number, title } = ctx.ticket;
+    const { number, summary } = ctx.ticket;
     const [now, old] = [everyone(v), everyone(before)];
-    await notify(ctx.db, now.filter((id) => !old.includes(id)), ticketId, `${number} 已派给你：${title}`, user.id);
+    await notify(ctx.db, now.filter((id) => !old.includes(id)), ticketId, `${number} 已派给你：${summary}`, user.id);
     await notify(ctx.db, old.filter((id) => !now.includes(id)), ticketId, `${number} 已改派给别人`, user.id);
     if (moved) await notify(ctx.db, now.filter((id) => old.includes(id)), ticketId, `${number} 的上门时间改了`, user.id);
   }, note);
@@ -329,6 +329,7 @@ export function resolveRemote(user: User, ticketId: number, resolution: string) 
       await notify(ctx.db, everyone(v), ticketId, `${ctx.ticket.number} 已远程解决，不用上门`, user.id);
     }
     ctx.set({ remoteResolved: true });
+    await settleParts(ctx, '已远程解决');
     await requestClose(ctx, new Date(), resolution);
   });
 }
@@ -345,21 +346,19 @@ export function setClosure(user: User, ticketId: number, closureId: number, clos
   }, note);
 }
 
-export function closeTicket(user: User, ticketId: number, input: { at?: Date; overrideReason?: string; overtimeCategory?: string; overtimeReason?: string }) {
+export function closeTicket(user: User, ticketId: number, input: { at?: Date; note?: string; overtimeCategory?: string; overtimeReason?: string }) {
   need(user, 'close');
   return mutate(user, ticketId, '确认结单', async (ctx) => {
     requireOpen(ctx.ticket);
     const t = ctx.ticket;
-    const closedAt = actualTime(input.at, input.overrideReason);
+    const closedAt = actualTime(input.at, input.note);
     if (t.completedAt && closedAt < t.completedAt) throw badRequest('结单时间不能早于修好的时间');
     if (input.overtimeCategory) ctx.set({ overtimeCategory: input.overtimeCategory, overtimeReason: input.overtimeReason || null });
     const late = slaState({ ...(t as any), closedAt }) === 'missed';
     const blockers = closeBlockers(t as any, ctx.visits as any, ctx.parts as any, ctx.closures as any, late);
-    const hard = blockers.filter((b) => !b.overridable);
-    if (hard.length) throw conflict('blocked', hard.map((b) => b.message).join('；'), { blockers });
-    if (blockers.length && !input.overrideReason?.trim()) throw conflict('needs_reason', blockers.map((b) => b.message).join('；'), { blockers });
-    ctx.set({ closedAt, closedBy: user.id, closeOverrideReason: blockers.length ? input.overrideReason : null, stuck: null, stuckReason: null, followUpId: null, nextFollowUpAt: null });
-  }, input.overrideReason);
+    if (blockers.length) throw conflict('blocked', blockers.map((b) => b.message).join('；'), { blockers });
+    ctx.set({ closedAt, closedBy: user.id, closeOverrideReason: null, stuck: null, stuckReason: null, followUpId: null, nextFollowUpAt: null });
+  }, input.note);
 }
 
 export function reopen(user: User, ticketId: number, reason: string) {
@@ -430,10 +429,10 @@ async function releasePart(ctx: Ctx, p: Row) {
 }
 
 /**
- * 工单取消时处理还没有用掉的备件。没到货的取消；从库存分配、还没领走的放回库存；
+ * 工单取消或远程解决时处理还没有用掉的备件。没到货的取消；从库存分配、还没领走的放回库存；
  * 厂商发来已经到货的，和已经领走的，实物还在手里，转成“未使用”，由库管登记放回库存还是还厂商。
  */
-async function settleParts(ctx: Ctx) {
+async function settleParts(ctx: Ctx, why = '已取消') {
   const back: Row[] = [], coming: Row[] = [];
   for (const p of ctx.parts) {
     if (p.status === 'picked' || (p.status === 'arrived' && !p.stockItemId)) {
@@ -448,9 +447,9 @@ async function settleParts(ctx: Ctx) {
   const { number, id } = ctx.ticket;
   const names = (list: Row[]) => list.map((p) => `「${p.name}」`).join('、');
   const keepers = await roleIds(ctx.db, 'keeper');
-  if (coming.length) await notify(ctx.db, keepers, id, `${number} 已取消，备件${names(coming)}还在路上，请联系发货方`, ctx.user.id);
-  if (back.length) await notify(ctx.db, keepers, id, `${number} 已取消，备件${names(back)}没有用上，请登记退回`, ctx.user.id);
-  for (const who of new Set(back.map((p) => p.pickedBy).filter(Boolean))) await notify(ctx.db, [who], id, `${number} 已取消，请把领走的备件${names(back.filter((p) => p.pickedBy === who))}交回仓库`, ctx.user.id);
+  if (coming.length) await notify(ctx.db, keepers, id, `${number} ${why}，备件${names(coming)}还在路上，请联系发货方`, ctx.user.id);
+  if (back.length) await notify(ctx.db, keepers, id, `${number} ${why}，备件${names(back)}没有用上，请登记退回`, ctx.user.id);
+  for (const who of new Set(back.map((p) => p.pickedBy).filter(Boolean))) await notify(ctx.db, [who], id, `${number} ${why}，请把领走的备件${names(back.filter((p) => p.pickedBy === who))}交回仓库`, ctx.user.id);
 }
 
 const NEXT: Record<string, string[]> = {
@@ -559,13 +558,13 @@ export function returnPart(user: User, ticketId: number, partId: number, input: 
       await notInBatch(ctx, p);
       await ctx.setChild('parts', p, { badStatus: stay ? 'in_warehouse' : 'returned', badSn, rmaNo, returnedAt: stay ? null : new Date(), returnNote }, partLabel(p));
       await update(ctx.db, 'parts', p.id, { waitingSince: stay ? new Date() : null });
-    } else if ((p.status === 'unused' && !p.returnedAt) || (ctx.ticket.closedAt && ['arrived', 'picked'].includes(p.status))) {
+    } else if ((p.status === 'unused' && !p.returnedAt) || ((ctx.ticket.closedAt || ctx.ticket.closeRequestedAt) && ['arrived', 'picked'].includes(p.status))) {
       // 从自有库存拿的默认放回去；厂商按 RMA 发来的默认要还
       const vendor = input.to ? input.to === 'vendor' : !p.stockItemId && !!rmaNo;
       if (p.stockItemId && !vendor) await ctx.db.query(`update stock_items set status = 'in_stock' where id = $1`, [p.stockItemId]);
       // 要还厂商的件一直是“已出库”，不会再被分配，库管系统那边也不会变回在库
       if (p.stockItemId && vendor) await ctx.db.query(`update stock_items set status = 'out' where id = $1`, [p.stockItemId]);
-      // 结单时还没有登记使用情况的，也当作没用上
+      // 修好以后还没有登记使用情况的，也当作没用上
       await ctx.setChild('parts', p, { status: 'unused', returnedAt: new Date(), returnTo: vendor ? 'vendor' : 'stock', rmaNo, returnNote }, partLabel(p));
       await update(ctx.db, 'parts', p.id, { waitingSince: vendor ? new Date() : null });
     } else throw conflict('part_state', '没有需要归还的件');

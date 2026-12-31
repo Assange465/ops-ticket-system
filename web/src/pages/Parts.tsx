@@ -49,7 +49,7 @@ function Requests({ rows, open, close }: P) {
         const waiting = ['requested', 'shortage', 'in_transit'].includes(p.status);
         return (
           <tr key={p.id}><td><b>{p.name}</b>{p.qty > 1 && ` × ${p.qty}`}<div><small className="mono">{p.pn}</small></div></td>
-            <td><Link {...link(p.ticketId)}>{p.title}</Link><div><small>{p.siteName} <span className="mono">{p.sr}</span></small></div></td>
+            <td><Link {...link(p.ticketId)}>{p.summary}</Link><div><small>{p.siteName} <span className="mono">{p.sr}</span></small></div></td>
             <td><span className={`tag ${p.status === 'shortage' ? 'bad' : ['requested', 'in_transit'].includes(p.status) ? 'warn' : ''}`}>{PART[p.status]}</span>{p.badStatus && <span className={`tag ${BAD[p.badStatus]![1]}`}>{BAD[p.badStatus]![0]}</span>}{good && <span className={`tag ${good[1]}`}>{good[0]}</span>}
               {waiting && p.eta && Date.parse(p.eta) < Date.now() && <span className="tag bad">过了预计到货时间</span>}
               {p.waitingSince && <div><small className="nowrap">已经 {since(p.waitingSince)}</small></div>}</td>
@@ -98,7 +98,7 @@ function ScanIn({ open, close }: { open: (d: ReactNode) => void; close: () => vo
       <div className="row"><div className="grow"><Input ref={ref} label="扫坏件 SN 登记入库" placeholder="扫码，或输入后按回车" autoComplete="off" maxLength={100} value={sn} onChange={(e) => setSn(e.target.value)} /></div></div>
       <ErrorNote error={a.error} />
       {note && <div className={`note ${note.bad ? 'bad' : ''}`} role="status"><span>{note.text}</span>{note.undo && <Button busy={a.busy} onClick={async () => { if (await a.run('POST', `/tickets/${note.undo.ticketId}/parts/${note.undo.id}/bad-to`, { badTo: 'pending_return', reason: '扫错了，撤销入库' })) setNote({ text: '已撤销入库' }); }}>撤销</Button>}</div>}
-      {choose.length > 0 && <div className="note warn stack"><p>有 {choose.length} 条对得上，请选一条：</p><ul className="lines">{choose.map((p) => <li key={p.id}><div>{p.name}，工单 {p.number}<div><small>{p.siteName}，{p.title}</small></div></div><Button busy={a.busy} onClick={() => store(p)}>{p.kind === 'good' ? '登记退回' : '入库'}</Button></li>)}</ul></div>}
+      {choose.length > 0 && <div className="note warn stack"><p>有 {choose.length} 条对得上，请选一条：</p><ul className="lines">{choose.map((p) => <li key={p.id}><div>{p.name}，工单 {p.number}<div><small>{p.siteName}，{p.summary}</small></div></div><Button busy={a.busy} onClick={() => store(p)}>{p.kind === 'good' ? '登记退回' : '入库'}</Button></li>)}</ul></div>}
     </form>
   );
 }

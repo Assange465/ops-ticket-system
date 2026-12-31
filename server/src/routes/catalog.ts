@@ -91,46 +91,16 @@ function validateAndNormalizePolicy(
   };
 }
 
-function validateCustomerSlaRules(rules: { priority: string | null; slaPolicyId: number }[]) {
-  const seen = new Set<string>();
-  for (const r of rules) {
-    const key = r.priority ?? '__default__';
-    if (seen.has(key)) {
-      throw badRequest(r.priority ? `客户 ${r.priority} 规则不能重复` : '客户默认规则只能有一条');
-    }
-    seen.add(key);
-  }
+/** 每个客户一条规则。以前按优先级分的规则留在表里不动，也不再使用 */
+async function saveCustomerSla(db: Db, customerId: number, slaPolicyId: number | null) {
+  await db.query('delete from customer_sla where customer_id = $1 and priority is null', [customerId]);
+  if (slaPolicyId) await db.query('insert into customer_sla (customer_id, priority, sla_policy_id) values ($1, null, $2)', [customerId, slaPolicyId]);
 }
 
-async function saveCustomerSlaRules(db: Db, customerId: number, rules: { priority: string | null; slaPolicyId: number }[]) {
-  await db.query('delete from customer_sla where customer_id = $1', [customerId]);
-  for (const r of rules) {
-    await db.query(
-      'insert into customer_sla (customer_id, priority, sla_policy_id) values ($1, $2, $3)',
-      [customerId, r.priority, r.slaPolicyId],
-    );
-  }
-}
-
-async function loadEndCustomers(db: Db): Promise<Row[]> {
-  const [customers, rules] = await Promise.all([
-    many(db, 'select * from end_customers order by active desc, name'),
-    many(
-      db,
-      `select cs.id, cs.customer_id, cs.priority, cs.sla_policy_id, sp.code sla_code
-       from customer_sla cs
-       join sla_policies sp on sp.id = cs.sla_policy_id
-       order by cs.priority nulls first, cs.id`,
-    ),
-  ]);
-  const byCustomer = new Map<number, Row[]>();
-  for (const r of rules) {
-    const list = byCustomer.get(r.customerId) ?? [];
-    list.push({ id: r.id, priority: r.priority, slaPolicyId: r.slaPolicyId, slaCode: r.slaCode });
-    byCustomer.set(r.customerId, list);
-  }
-  return customers.map((c) => ({ ...c, slaRules: byCustomer.get(c.id) ?? [] }));
-}
+const loadEndCustomers = (db: Db): Promise<Row[]> => many(db, `
+  select c.*, cs.sla_policy_id, sp.code sla_code from end_customers c
+    left join customer_sla cs on cs.customer_id = c.id and cs.priority is null left join sla_policies sp on sp.id = cs.sla_policy_id
+  order by c.active desc, c.name`);
 
 async function assertActiveCustomer(db: Db, customerId: number | null | undefined, allowCustomerId?: number | null) {
   if (!customerId) return;
@@ -211,7 +181,7 @@ export default async function catalog(app: FastifyInstance) {
 
   app.post('/vendors', async (req, reply) => {
     need(req, 'manage');
-    const body = s.parse(s.vendor, req.body);
+    const body = s.parse(s.vendor, req.body, { name: '厂商名称' });
     const extraFields = normalizeExtraFields(body.extraFields);
     try {
       const created = await tx(async (db) => {
@@ -240,7 +210,7 @@ export default async function catalog(app: FastifyInstance) {
   app.patch('/vendors/:id', async (req) => {
     need(req, 'manage');
     const { id } = s.parse(withId, req.params);
-    const body = s.parse(s.vendorPatch, req.body);
+    const body = s.parse(s.vendorPatch, req.body, { name: '厂商名称' });
     try {
       return await tx(async (db) => {
         const existing = await one(db, 'select * from vendors where id = $1 for update', [id]);
@@ -282,12 +252,11 @@ export default async function catalog(app: FastifyInstance) {
 
   app.post('/end-customers', async (req, reply) => {
     need(req, 'manage');
-    const { slaRules, ...body } = s.parse(s.endCustomer, { active: true, ...(req.body as object) });
-    if (slaRules) validateCustomerSlaRules(slaRules);
+    const { slaPolicyId, ...body } = s.parse(s.endCustomer, { active: true, ...(req.body as object) }, { name: '客户名称' });
     try {
       const created = await tx(async (db) => {
         const row = await insert<{ id: number }>(db, 'end_customers', body as any);
-        if (slaRules) await saveCustomerSlaRules(db, row.id, slaRules);
+        if (slaPolicyId) await saveCustomerSla(db, row.id, slaPolicyId);
         return (await loadEndCustomers(db)).find((c) => c.id === row.id)!;
       });
       reply.code(201);
@@ -301,14 +270,13 @@ export default async function catalog(app: FastifyInstance) {
   app.patch('/end-customers/:id', async (req) => {
     need(req, 'manage');
     const { id } = s.parse(withId, req.params);
-    const { slaRules, ...body } = s.parse(s.endCustomer.partial(), req.body);
-    if (slaRules) validateCustomerSlaRules(slaRules);
+    const { slaPolicyId, ...body } = s.parse(s.endCustomer.partial(), req.body, { name: '客户名称' });
     try {
       return await tx(async (db) => {
         const existing = await one(db, 'select * from end_customers where id = $1', [id]);
         if (!existing) throw notFound();
         if (Object.keys(body).length) await update(db, 'end_customers', id, body as any);
-        if (slaRules !== undefined) await saveCustomerSlaRules(db, id, slaRules);
+        if (slaPolicyId !== undefined) await saveCustomerSla(db, id, slaPolicyId);
         return (await loadEndCustomers(db)).find((c) => c.id === id)!;
       });
     } catch (err: any) {
@@ -320,7 +288,7 @@ export default async function catalog(app: FastifyInstance) {
   // ---------- 项目 ----------
   app.post('/projects', async (req, reply) => {
     need(req, 'manage');
-    const body = s.parse(s.project, { closePlatforms: [], badPartReturn: true, badDiskStays: false, active: true, ...(req.body as object) });
+    const body = s.parse(s.project, { closePlatforms: [], badPartReturn: true, badDiskStays: false, active: true, ...(req.body as object) }, { name: '项目名称' });
     try {
       const created = await tx(async (db) => {
         await assertActiveCustomer(db, body.endCustomerId);
@@ -337,7 +305,7 @@ export default async function catalog(app: FastifyInstance) {
   app.patch('/projects/:id', async (req) => {
     need(req, 'manage');
     const { id } = s.parse(withId, req.params);
-    const body = s.parse(s.project.partial(), req.body);
+    const body = s.parse(s.project.partial(), req.body, { name: '项目名称' });
     try {
       return await tx(async (db) => {
         const existing = await one<{ endCustomerId: number | null }>(db, 'select end_customer_id from projects where id = $1', [id]);
@@ -360,14 +328,14 @@ export default async function catalog(app: FastifyInstance) {
   // ---------- 机房 ----------
   app.post('/sites', async (req, reply) => {
     need(req, 'manage');
-    const body = s.parse(s.site, { onsiteConfirmRequired: true, active: true, ...(req.body as object) });
+    const body = s.parse(s.site, { onsiteConfirmRequired: true, active: true, ...(req.body as object) }, { name: '机房名称' });
     reply.code(201);
     return insert(pool, 'sites', body as any).catch(explain);
   });
   app.patch('/sites/:id', async (req) => {
     need(req, 'manage');
     const { id } = s.parse(withId, req.params);
-    const row = await update(pool, 'sites', id, s.parse(s.site.partial(), req.body) as any).catch(explain);
+    const row = await update(pool, 'sites', id, s.parse(s.site.partial(), req.body, { name: '机房名称' }) as any).catch(explain);
     if (!row) throw notFound();
     return row;
   });

@@ -1,5 +1,7 @@
 # 模块 S：建单模板和常用语
 
+> 模板和常用语已经按使用意见去掉，见 [U-ticket-fields.md](U-ticket-fields.md)。“照这张再建一张”还在，接口在 `server/src/routes/prefill.ts`。下面留作记录。
+
 - 状态：已完成，由 Claude 编写
 - 文件：`server/migrations/018_templates.sql`、`server/src/routes/templates.ts`、`server/test/templates.test.ts`、`web/src/prefill.ts`（带入规则，纯函数）、`web/src/PartRows.tsx`、`web/src/pages/NewTicket.tsx`、`web/src/pages/Templates.tsx`、`web/src/Phrases.tsx`
 - 不增加依赖

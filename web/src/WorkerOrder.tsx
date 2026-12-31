@@ -13,10 +13,10 @@ function localTime(at: string | null, zone: string): string {
 }
 
 export function workerOrderText(t: any, visit: any, show: With): string {
-  // 标题和说明是人写的，里面可能带着 SR、SN 或客户名
+  // 故障和说明是人写的，里面可能带着 SR、SN 或客户名
   const hide = [!show.sr && t.sr, !show.sn && t.deviceSn, !show.customer && t.endCustomer].filter(Boolean) as string[];
   const clean = (v: unknown) => hide.reduce((s, x) => s.split(x).join(''), String(v ?? '')).replace(/[^\S\n]{2,}/g, ' ').trim();
-  const [work, note] = [clean(t.title), clean(visit.workerNote)];
+  const [work, note] = [clean([t.faultTypes?.join('、'), t.description].filter(Boolean).join('：')), clean(visit.workerNote)];
   const place = [t.room, t.rack && `机柜 ${t.rack}`, t.uPosition && `${t.uPosition}U`].filter(Boolean).join('，');
   return [
     '【工人预约】',

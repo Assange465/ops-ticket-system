@@ -9,6 +9,7 @@ import { nextNumbers, normalizeSr, selectSlaPolicy } from '../tickets.ts';
 import type { DateOrder } from './time.ts';
 import { deriveStatus, type PartFacts, type VisitFacts } from '../workflow.ts';
 import type { SheetInfo } from './csv.ts';
+import { syncDevices } from '../devices.ts';
 import { PART_LABEL, parseImportFile, type ColumnInfo, type ImportColumnKey, type ImportError, type ImportWarning, type ParsedRow } from './parse.ts';
 
 interface ExistingTicket {
@@ -18,14 +19,12 @@ interface ExistingTicket {
   customerNo: string | null;
   projectId: number;
   siteId: number;
-  title: string;
   description: string;
   faultTypes: string[];
   deviceSn: string | null;
   rack: string | null;
   reportedAt: Date;
   slaDueAt: Date | null;
-  priority: string;
   overtimeCategory: string | null;
   overtimeReason: string | null;
   slaExempt: boolean;
@@ -49,8 +48,6 @@ interface ExistingVisit {
   engineerId: number | null;
   externalPeople: string | null;
   onsiteConfirmed: boolean;
-  workerCount: number;
-  workerConfirmed: boolean;
   status: VisitFacts['status'];
   arrivedAt: Date | null;
   leftAt: Date | null;
@@ -117,16 +114,12 @@ interface PlannedTicket {
   siteName: string;
   vendor: string;
   country: string;
-  title: string;
-  titleExplicit: boolean;
   description: string;
   faultTypes: string[];
   deviceSn: string | null;
   rack: string | null;
   reportedAt: Date;
   slaDueAt: Date | null;
-  /** 表里没填或认不出时为空 */
-  priority: string | null;
   overtimeCategory: string | null;
   overtimeCategoryExplicit: boolean;
   overtimeReason: string | null;
@@ -317,14 +310,12 @@ function computeUpdatePlan(
   setIfNonEmpty('customerNo', item.customerNo);
   ticketPatch.projectId = projectId;
   ticketPatch.siteId = site.id;
-  if (item.titleExplicit) setIfNonEmpty('title', item.title);
   setIfNonEmpty('description', item.description);
   setIfNonEmpty('faultTypes', item.faultTypes);
   setIfNonEmpty('deviceSn', item.deviceSn);
   setIfNonEmpty('rack', item.rack);
   setIfNonEmpty('reportedAt', item.reportedAt);
   setIfNonEmpty('slaDueAt', item.slaDueAt);
-  setIfNonEmpty('priority', item.priority);
   if (item.overtimeCategoryExplicit) setIfNonEmpty('overtimeCategory', item.overtimeCategory);
   setIfNonEmpty('overtimeReason', item.overtimeReason);
   if (item.slaExemptExplicit) {
@@ -367,8 +358,6 @@ function computeUpdatePlan(
         scheduledAt: pv.scheduledAt,
         engineerId: pv.engineerId,
         onsiteConfirmed: false,
-        workerCount: 0,
-        workerConfirmed: false,
         result: pv.result,
         reviewStatus: pv.reviewStatus,
       });
@@ -416,8 +405,6 @@ function computeUpdatePlan(
       scheduledAt: mv.scheduledAt,
       engineerId: mv.engineerId,
       onsiteConfirmed: mv.onsiteConfirmed,
-      workerCount: mv.workerCount,
-      workerConfirmed: mv.workerConfirmed,
       result: mv.result,
       reviewStatus: mv.reviewStatus,
     });
@@ -548,8 +535,8 @@ export async function runImport(
     updateMode
       ? many<ExistingTicket>(
           pool,
-          `select id, number, sr, customer_no, project_id, site_id, title, description, fault_types,
-                  device_sn, rack, reported_at, sla_due_at, priority, overtime_category, overtime_reason,
+          `select id, number, sr, customer_no, project_id, site_id, description, fault_types,
+                  device_sn, rack, reported_at, sla_due_at, overtime_category, overtime_reason,
                   sla_exempt, exempt_reason, completed_at, close_requested_at, closed_at,
                   cancelled_at, cancel_reason, status, imported, version, imported_version
            from tickets order by cancelled_at is null, id`,
@@ -821,19 +808,12 @@ export async function runImport(
 
     const description = firstNonEmpty(sorted.map((r) => r.description));
     const faultTypes = [...new Set(sorted.flatMap((r) => r.faultTypes))].slice(0, 20);
-    const titleRaw = description.split(/\r?\n/)[0]?.trim() || faultTypes.join('、');
-    const title = (titleRaw || group.sr).slice(0, 200);
     const overtimeReason = firstNonEmpty(sorted.map((r) => r.overtimeReason));
     const overtimeCategoryRaw = firstNonEmpty(sorted.map((r) => r.overtimeCategory));
     const overtimeCategoryExplicit = !!(overtimeReason || overtimeCategoryRaw);
     const overtimeCategory = overtimeCategoryExplicit
       ? (VALID_OVERTIME.has(overtimeCategoryRaw) ? overtimeCategoryRaw : '其他')
       : null;
-    const priorityRow = sorted.find((r) => r.priority.trim());
-    const priority = priorityRow ? /^p([1-4])$/i.exec(priorityRow.priority.trim())?.[1] : undefined;
-    if (priorityRow && !priority) {
-      warnings.push({ row: priorityRow.row, column: '优先级', message: `认不出「${priorityRow.priority.trim().slice(0, 40)}」，${existing ? '保留原来的优先级' : '按 P3 导入'}。只认 P1、P2、P3、P4` });
-    }
     const slaExemptExplicit = sorted.some((r) => r.slaExemptRaw.trim() !== '');
     const slaExempt = sorted.some((r) => r.slaExempt);
 
@@ -844,15 +824,12 @@ export async function runImport(
       siteName,
       vendor,
       country,
-      title,
-      titleExplicit: !!titleRaw,
       description,
       faultTypes,
       deviceSn: firstNonEmpty(sorted.map((r) => r.deviceSn)) || null,
       rack: firstNonEmpty(sorted.map((r) => r.rack)) || null,
       reportedAt: effectiveReported!,
       slaDueAt,
-      priority: priority ? `P${priority}` : null,
       overtimeCategory,
       overtimeCategoryExplicit,
       overtimeReason: overtimeReason || null,
@@ -1057,6 +1034,7 @@ export async function runImport(
         await updateMany(db, 'parts', partPatches);
         await insertMany(db, 'parts', partRows);
         await updateMany(db, 'tickets', ticketPatches);
+        await syncDevices(db, updateIds);
         await insertMany(db, 'audit_log', audits);
         await db.query(`select pg_notify('ops', json_build_object('type', 'ticket', 'id', id)::text) from unnest($1::int[]) as id`, [ticketPatches.map((t) => t.id)]);
       }
@@ -1173,14 +1151,13 @@ async function updateMany(db: Db, table: 'tickets' | 'visits' | 'parts', rows: R
 
 const NO_SLA = { slaPolicyId: null as number | null, slaSource: 'none', slaDueAt: null as Date | null, slaStop: null as string | null, slaRiskHours: null as number | null };
 
-/** 批量计算截止时间。同一项目、优先级和机房只查一次数据库 */
+/** 批量计算截止时间。同一项目和机房只查一次数据库 */
 function slaCalculator(db: Db) {
-  const policies = new Map<string, Awaited<ReturnType<typeof selectSlaPolicy>>>();
+  const policies = new Map<number, Awaited<ReturnType<typeof selectSlaPolicy>>>();
   const places = new Map<number, { timezone: string; holidays: Set<string> }>();
-  return async (projectId: number, siteId: number, priority: string, reportedAt: Date): Promise<typeof NO_SLA> => {
-    const key = `${projectId}:${priority}`;
-    let chosen = policies.get(key);
-    if (!chosen) policies.set(key, chosen = await selectSlaPolicy(db, { projectId, priority }));
+  return async (projectId: number, siteId: number, reportedAt: Date): Promise<typeof NO_SLA> => {
+    let chosen = policies.get(projectId);
+    if (!chosen) policies.set(projectId, chosen = await selectSlaPolicy(db, { projectId }));
     const { slaPolicyId, slaSource, policy } = chosen;
     if (!policy || policy.kind === 'none') return { ...NO_SLA, slaPolicyId, slaSource };
     let place = places.get(siteId);
@@ -1206,21 +1183,20 @@ async function writeTickets(db: Db, user: User, planned: PlannedTicket[], ctx: W
 
     const visitFacts: VisitFacts[] = item.visits.map((v) => ({
       seq: v.seq, status: v.status, scheduledAt: v.scheduledAt, engineerId: v.engineerId,
-      onsiteConfirmed: false, workerCount: 0, workerConfirmed: false, result: v.result, reviewStatus: v.reviewStatus,
+      onsiteConfirmed: false, result: v.result, reviewStatus: v.reviewStatus,
     }));
     const partFacts: PartFacts[] = item.parts.map((p) => ({ status: p.status, deliverTo: p.deliverTo, badStatus: null }));
     const status = deriveStatus(
       { cancelledAt: item.cancelledAt, closedAt: item.closedAt, closeRequestedAt: item.closeRequestedAt },
       visitFacts, partFacts, site.onsiteConfirmRequired,
     );
-    const priority = item.priority ?? 'P3';
     // 表里没有截止时间时，未结束的工单按项目和客户的规则算。历史工单不补算，以免改变以前的达成率
     const open = !item.closedAt && !item.cancelledAt && !item.closeRequestedAt;
-    const sla = !item.slaDueAt && open ? await slaFor(project.id, site.id, priority, item.reportedAt) : NO_SLA;
+    const sla = !item.slaDueAt && open ? await slaFor(project.id, site.id, item.reportedAt) : NO_SLA;
     const slaDueAt = item.slaDueAt ?? sla.slaDueAt;
     rows.push({
-      priority, ...sla,
-      number: '', sr: item.sr, customerNo: item.customerNo, projectId: project.id, siteId: site.id, title: item.title, description: item.description,
+      ...sla,
+      number: '', sr: item.sr, customerNo: item.customerNo, projectId: project.id, siteId: site.id, description: item.description,
       faultTypes: item.faultTypes, deviceSn: item.deviceSn, rack: item.rack, reportedAt: item.reportedAt, slaDueAt,
       overtimeCategory: item.overtimeCategory, overtimeReason: item.overtimeReason, slaExempt: item.slaExempt, exemptReason: item.exemptReason,
       slaAlerted: slaDueAt && slaDueAt.getTime() < Date.now() ? 'overdue' : null,
@@ -1236,4 +1212,5 @@ async function writeTickets(db: Db, user: User, planned: PlannedTicket[], ctx: W
   await insertVisits(db, planned.flatMap((item, i) => item.visits.map((v) => ({ ticketId: idOf(i), ...v }))));
   await insertMany(db, 'parts', planned.flatMap((item, i) => item.parts.map(({ statusExplicit: _, ...p }) => ({ ticketId: idOf(i), ...p, requestedBy: user.id }))));
   await insertMany(db, 'audit_log', planned.map((_, i) => ({ ticketId: idOf(i), ticketVersion: 1, userId: user.id, action: '导入' })));
+  await syncDevices(db, planned.map((_, i) => idOf(i)));
 }

@@ -19,8 +19,8 @@ async function theirs() {
   const mine = await newTicket();
   await ok('tam', 'POST', `/tickets/${mine.id}/visits`, { engineerId: ids.l1a, scheduledAt: at(1) });
   const t = await newTicket({
-    sr: `SR-${SECRET}`, projectId: project, title: `${SECRET}标题`, description: SECRET, customerNo: SECRET, contact: SECRET, deviceSn: SECRET, deviceModel: SECRET, room: SECRET, rack: SECRET,
-    sopUrl: `https://example.com/${encodeURIComponent(SECRET)}`, faultTypes: [SECRET], parts: [{ name: `${SECRET}电源`, pn: SECRET, note: SECRET }],
+    sr: `SR-${SECRET}`, projectId: project, description: SECRET, customerNo: SECRET, contact: SECRET, deviceSn: SECRET, deviceModel: SECRET, room: SECRET, rack: SECRET,
+    faultTypes: [SECRET], parts: [{ name: `${SECRET}电源`, pn: SECRET, note: SECRET }],
   });
   const u = `/tickets/${t.id}`;
   const visit = (await ok('tam', 'POST', `${u}/visits`, { engineerId: ids.l1b, scheduledAt: at(1), externalPeople: SECRET })).id;
@@ -83,7 +83,7 @@ test('一线提交别人工单的编号：每个写入接口都拒绝，内容�
   const item = { itemKey: 'x', status: 'done' };
   /** 内容都填对，这样被拒绝的原因只能是没有权限 */
   const bodies: Record<string, unknown> = {
-    'PATCH /tickets/:id': { version: 1, patch: { title: 'x' }, reason: 'x' },
+    'PATCH /tickets/:id': { version: 1, patch: { description: 'x' }, reason: 'x' },
     'POST /tickets/:id/comments': { body: 'x' }, 'PATCH /tickets/:id/comments/:sub': { body: 'x' }, 'POST /tickets/:id/comments/:sub/withdraw': {},
     'POST /tickets/:id/visits': { engineerId: ids.l1a }, 'PATCH /tickets/:id/visits/:sub': { engineerId: ids.l1a },
     'POST /tickets/:id/visits/:sub/cancel': { reason: 'x' }, 'POST /tickets/:id/visits/:sub/arrive': {}, 'POST /tickets/:id/visits/:sub/finish': { result: 'fixed', findings: 'x' },
@@ -147,7 +147,7 @@ test('一线的接口密钥也一样：读不到、改不了别人的工单', as
   await insert(pool, 'api_keys', { userId: ids.l1a, name: 'x', tokenHash: createHash('sha256').update(token).digest('hex'), hint: 'xxxx', canWrite: true, expiresAt: at(24) });
   const today = at(0).slice(0, 10);
   const query: Record<string, string> = { '/api/v1/tickets': `?q=${encodeURIComponent(SECRET)}`, '/api/v1/schedule': `?date=${today}`, '/api/v1/stats': `?from=${today}&to=${today}`, '/api/v1/knowledge': `?q=${encodeURIComponent('公开案例')}`, '/api/v1/todo': '?scope=role' };
-  const bodies: Record<string, unknown> = { comments: { body: 'x' }, tickets: { title: 'x', reason: 'x' }, visits: { engineerId: ids.l1a, at: at(1) }, parts: { name: 'x' }, closures: { platform: '平台甲' } };
+  const bodies: Record<string, unknown> = { comments: { body: 'x' }, tickets: { description: 'x', reason: 'x' }, visits: { engineerId: ids.l1a, at: at(1) }, parts: { name: 'x' }, closures: { platform: '平台甲' } };
   const before = await snapshot();
   let n = 0;
   for (const [method, url] of allRoutes()) {
@@ -175,14 +175,14 @@ const WHO: [string, string][] = [
   ['tam l2 keeper l1a', `
     GET/POST /api-keys | GET /api-keys/:id/calls | POST /api-keys/:id/revoke | GET /access | GET /access/export | POST /access/status | GET /analyses/waiting | GET /catalog | GET /export | GET /holidays | GET /knowledge/cases | GET /knowledge/cases/:id |
     GET /knowledge/export/cases | GET /knowledge/export/sops | GET /knowledge/files/:id | GET /knowledge/sops | GET /knowledge/sops/:id | GET/POST /manual-todos | GET /me |
-    GET /my-visits | GET /notifications | POST /notifications/read | POST /password | GET/POST /phrases | DELETE/PATCH /phrases/:id | GET /roster | GET /roster/logs |
+    GET /my-visits | GET /notifications | POST /notifications/read | POST /password | GET /roster | GET /roster/logs |
     GET /roster/shift-types | GET /schedule | GET /tickets | GET /todo | GET/POST /views | DELETE/PATCH /views/:id | GET /views/counts | GET /views/names | PUT /views/prefs |
     GET /workbench`],
   ['tam l2 keeper', `
-    GET /contacts | GET /contacts/options | GET /message-templates | GET /people | GET /stats | GET /stats/export`],
+    GET /devices | GET /devices/:id | GET /contacts | GET /contacts/options | GET /message-templates | GET /people | GET /stats | GET /stats/export`],
   ['tam l2', `
     POST /access/import | GET /daily-report | POST /intake/parse | POST /knowledge/cases | POST /knowledge/cases/:id/active | GET /knowledge/draft | POST /knowledge/files |
-    POST /knowledge/import | POST /knowledge/sops | POST /knowledge/sops/:id/active | GET/POST /templates | PATCH /templates/:id | POST /tickets | GET /tickets/by-sn |
+    POST /knowledge/import | POST /knowledge/sops | POST /knowledge/sops/:id/active | GET /devices/by-sn | PATCH /devices/:id | POST /tickets | GET /tickets/sla-due |
     GET /tickets/by-sr`],
   ['tam', `
     POST /contacts | DELETE/PATCH /contacts/:id | POST /contacts/import/commit | POST /contacts/import/preview | POST /import | GET /import/batches | POST /import/compare |
@@ -229,11 +229,8 @@ test('每个接口各个角色能不能用，和约定的一样', async () => {
 
 test('网址类的字段只收 http 和 https，换大小写、夹换行或编码都不行', async () => {
   const bad = ['javascript:alert(1)', 'JaVaScRiPt:alert(1)', ' javascript:alert(1)', 'java\nscript:alert(1)', 'java\tscript:alert(1)', '\u0001javascript:alert(1)', 'javascript&colon;alert(1)', 'data:text/html,<script>1</script>', 'vbscript:x', 'file:///etc/passwd', '//example.com', 'example.com'];
-  const v = (await ok('tam', 'GET', `/tickets/${x.mine}`)).version;
   const sop = (await ok('l2', 'POST', '/knowledge/sops', { title: '示例手册', kind: '操作手册', body: 'x' })).id;
   for (const u of bad) for (const [method, url, body] of [
-    ['PATCH', `/tickets/${x.mine}`, { version: v, patch: { sopUrl: u } }],
-    ['POST', '/templates', { name: 'x', content: { sopUrl: u } }],
     ['POST', '/knowledge/sops', { title: 'x', kind: 'x', url: u }], ['POST', `/knowledge/sops/${sop}/versions`, { version: 1, title: 'x', kind: 'x', url: u }],
     ['POST', '/contacts', { duty: 'tam', name: 'x', groupUrl: u }],
   ] as const) {
@@ -241,8 +238,8 @@ test('网址类的字段只收 http 和 https，换大小写、夹换行或编�
     assert.equal(r.status, 400, `${url} 收下了 ${u}`); assert.match(JSON.stringify(r.body), /http 或 https/, url);
   }
   // 浏览器和服务器看法不同的写法也收下来看看：存进去的一定是 http 开头
-  assert.equal((await call('tam', 'PATCH', `/tickets/${x.mine}`, { version: v, patch: { sopUrl: 'https://example.com/"onclick=alert(1)' } })).status, 200);
-  assert.match((await ok('tam', 'GET', `/tickets/${x.mine}`)).sopUrl, /^https:\/\//);
+  const saved = await ok('l2', 'POST', '/knowledge/sops', { title: '示例链接', kind: 'x', url: 'https://example.com/"onclick=alert(1)' });
+  assert.match((await ok('l2', 'GET', `/knowledge/sops/${saved.id}`)).url, /^https:\/\//);
 });
 
 test('在工单里写群机器人的 @ 标签，发到群里时只是普通文字', async (t) => {

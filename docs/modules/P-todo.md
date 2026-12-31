@@ -1,5 +1,7 @@
 # 模块 P：待办工作台
 
+> 后来有改动：“工人已确认”这一项已经去掉。见 [U-ticket-fields.md](U-ticket-fields.md)。
+
 - 分支：`agy/todo`，测试库：`ops_test_p`
 - 前置：无，可以和其他模块同时做
 - 状态：已完成，由 Claude 编写。不需要新索引，迁移 016 没有使用

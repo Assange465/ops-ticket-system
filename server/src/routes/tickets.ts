@@ -9,7 +9,7 @@ import { can, ROLES, visibleSql, type User } from '../permissions.ts';
 import { clashes, crewSql, endSql, engineersSql, onDaySql, onVisitSql, startSql, supportersSql, visitCountsSql } from '../crew.ts';
 import * as s from '../schemas.ts';
 import { slaStateSql } from '../sla.ts';
-import { addComment, createTicket, editTicket, findBySr, getTicket, mutate } from '../tickets.ts';
+import { addComment, createTicket, editTicket, findBySr, getTicket, mutate, resolveSla } from '../tickets.ts';
 import { ticketNext } from '../todo.ts';
 import { defaultVendorConfig, reviewChecks, WAITING_ON, type RequiredPhotoKind, type VendorConfig } from '../workflow.ts';
 
@@ -57,7 +57,7 @@ export function ticketFilter(user: User, f: z.output<typeof listQuery>): { where
   const w = [`$1::int is not null and ${visibleSql(user, '$1')}`];
   if (f.q) {
     const like = p('%' + f.q.replace(/[\\%_]/g, '\\$&') + '%');
-    w.push(`(t.number ilike ${like} or t.sr ilike ${like} or t.customer_no ilike ${like} or t.title ilike ${like} or t.device_sn ilike ${like} or t.rack ilike ${like}
+    w.push(`(t.number ilike ${like} or t.sr ilike ${like} or t.customer_no ilike ${like} or t.summary ilike ${like} or t.title ilike ${like} or t.description ilike ${like} or t.device_sn ilike ${like} or t.rack ilike ${like}
       or s.name ilike ${like} or p.name ilike ${like}
       or exists (select 1 from parts x where x.ticket_id = t.id and (x.pn ilike ${like} or x.sn ilike ${like} or x.bad_sn ilike ${like} or x.rma_no ilike ${like} or x.name ilike ${like}))
       or exists (select 1 from visits x join visit_crew xc on xc.visit_id = x.id and xc.role <> 'support' join users xu on xu.id = xc.user_id where x.ticket_id = t.id and xu.name ilike ${like})
@@ -99,7 +99,7 @@ export const TICKET_FROM = `from tickets t join projects p on p.id = t.project_i
   left join users tam on tam.id = t.tam_id
   left join lateral (select v.seq, v.status, v.scheduled_at, v.engineer_id, ${engineersSql('v')} engineer_name from visits v
     where v.ticket_id = t.id and v.status <> 'cancelled' order by v.seq desc limit 1) cv on true`;
-export const TICKET_COLUMNS = `t.id, t.number, t.sr, t.customer_no, t.title, t.priority, t.high_risk, t.status, t.status_since, t.fault_types, t.device_sn, t.rack,
+export const TICKET_COLUMNS = `t.id, t.number, t.sr, t.customer_no, t.summary, t.high_risk, t.status, t.status_since, t.fault_types, t.device_sn, t.rack,
   t.reported_at, t.sla_due_at, ${slaStateSql} sla_state, t.stuck, t.stuck_reason, t.next_follow_up_at, t.closed_at, t.updated_at,
   p.name project_name, p.vendor, s.name site_name, s.country, tam.name tam_name, cv.seq visit_seq, cv.status visit_status, cv.scheduled_at, cv.engineer_id, cv.engineer_name,
   (select count(*)::int from parts x where x.ticket_id = t.id and x.status in ('requested','shortage','in_transit')) parts_waiting`;
@@ -115,8 +115,8 @@ export async function listTickets(user: User, f: z.output<typeof listQuery>) {
 /** 某一天的上门，按预约时间，不按报修时间。跨天的在第二天也算 */
 export async function dayVisits(user: User, date: string) {
   return many(pool, `
-    select v.id, v.ticket_id, v.seq, v.scheduled_at, v.status, v.engineer_id, v.arrived_at, v.left_at, v.worker_count, v.worker_confirmed, v.onsite_confirmed,
-      t.number, t.sr, t.title, t.status ticket_status, t.priority, t.sla_due_at, ${slaStateSql} sla_state, s.name site_name, s.country, s.timezone site_timezone, ${engineersSql('v')} engineer_name, ${supportersSql('v')} support_name,
+    select v.id, v.ticket_id, v.seq, v.scheduled_at, v.status, v.engineer_id, v.arrived_at, v.left_at, v.worker_count, v.onsite_confirmed,
+      t.number, t.sr, t.summary, t.status ticket_status, t.sla_due_at, ${slaStateSql} sla_state, s.name site_name, s.country, s.timezone site_timezone, ${engineersSql('v')} engineer_name, ${supportersSql('v')} support_name,
       ${crewSql('v')} crew, v.planned_minutes, ${startSql('v')} starts_at, ${endSql('v')} ends_at, ${startSql('v')} < $2::date::timestamp at time zone $3 carried,
       (select count(*)::int from parts x where x.ticket_id = t.id and x.status in ('requested','shortage','in_transit')) parts_waiting
     from visits v join tickets t on t.id = v.ticket_id join sites s on s.id = t.site_id
@@ -128,6 +128,15 @@ export async function dayVisits(user: User, date: string) {
 export default async function tickets(app: FastifyInstance) {
   app.get('/tickets', async (req) => {
     return listTickets(me(req), s.parse(listQuery, req.query));
+  });
+
+  /** 建单页：还没建单时，按规则算出的 SLA 截止时间 */
+  app.get('/tickets/sla-due', async (req) => {
+    need(req, 'create');
+    const q = s.parse(z.strictObject({ projectId: s.id, siteId: s.id, reportedAt: s.time }), req.query);
+    const { slaDueAt, slaSource, slaPolicyId } = await resolveSla(pool, q);
+    const policy = slaPolicyId && await one(pool, 'select code from sla_policies where id = $1', [slaPolicyId]);
+    return { slaDueAt, source: slaSource, code: policy ? policy.code : null };
   });
 
   // 工作台：按“在等什么”分组，每组最多列 50 张，数量是完整的
@@ -238,7 +247,7 @@ export default async function tickets(app: FastifyInstance) {
     const user = me(req);
     return { rows: await many(pool, `
       select v.id, v.ticket_id, v.seq, v.scheduled_at, v.status, v.arrived_at, v.review_status, v.review_note, v.onsite_confirmed,
-        t.number, t.sr, t.title, t.priority, t.high_risk, t.status ticket_status, t.sla_due_at, ${slaStateSql} sla_state, t.room, t.rack, t.u_position, t.device_sn,
+        t.number, t.sr, t.summary, t.high_risk, t.status ticket_status, t.sla_due_at, ${slaStateSql} sla_state, t.room, t.rack, t.u_position, t.device_sn,
         s.name site_name, s.address site_address, s.timezone site_timezone, ${engineersSql('v')} engineer_name,
         coalesce(vd.sr_label, 'SR') sr_label, coalesce(vd.review_required, true) review_required,
         (select count(*)::int from parts x where x.ticket_id = t.id and x.status = 'arrived') parts_ready,
@@ -273,7 +282,7 @@ export default async function tickets(app: FastifyInstance) {
     need(req, 'review');
     const raw = await many(pool, `
       select v.id, v.ticket_id, v.seq, v.arrived_at, v.left_at, v.result, v.findings, v.action_taken, v.next_plan, v.engineer_id,
-        t.number, t.sr, t.title, t.l2_id, p.vendor, s.name site_name, ${engineersSql('v')} engineer_name,
+        t.number, t.sr, t.summary, t.l2_id, p.vendor, s.name site_name, ${engineersSql('v')} engineer_name,
         not exists (select 1 from visits v2 where v2.ticket_id = v.ticket_id and v2.status <> 'cancelled' and v2.seq > v.seq) is_last,
         vd.id vendor_id, vd.sr_label, vd.review_required, vd.required_photos, vd.require_new_sn, vd.require_bad_sn, vd.close_platforms, vd.extra_fields
       from visits v join tickets t on t.id = v.ticket_id join projects p on p.id = t.project_id
@@ -334,7 +343,7 @@ export default async function tickets(app: FastifyInstance) {
         sr: r.sr,
         srLabel: cfg.srLabel,
         vendor: r.vendor,
-        title: r.title,
+        summary: r.summary,
         l2Id: r.l2Id,
         siteName: r.siteName,
         engineerName: r.engineerName,
@@ -350,7 +359,7 @@ export default async function tickets(app: FastifyInstance) {
     const { date } = s.parse(z.object({ date: s.day }), req.query);
     const rows = await many(pool, `
       select v.id, v.ticket_id, v.seq, v.arrived_at, v.left_at, v.result, v.findings, v.action_taken, v.next_plan, v.review_status,
-        t.number, t.sr, t.title, t.device_sn, p.name project_name, p.vendor, s.name site_name, ${engineersSql('v')} engineer_name, ${supportersSql('v')} support_name,
+        t.number, t.sr, t.summary, t.device_sn, p.name project_name, p.vendor, s.name site_name, ${engineersSql('v')} engineer_name, ${supportersSql('v')} support_name,
         (select string_agg(x.name || coalesce('（' || x.pn || '）', ''), '、') from parts x where x.ticket_id = t.id and x.status = 'used') used_parts
       from visits v join tickets t on t.id = v.ticket_id join projects p on p.id = t.project_id join sites s on s.id = t.site_id
       where v.status = 'finished' and t.cancelled_at is null

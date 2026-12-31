@@ -42,13 +42,12 @@ export function itemButtons(i: Item, k: Kit): ReactNode[] | null {
         async () => ['PATCH', base, { version: (await api('GET', base)).version, patch: { tamId: null } }])),
       remote(k, `${i.key}:remote`), move(true, t.status === 'waiting_revisit' ? '约下次' : '派人')];
     case 'confirm_onsite': return [move(), confirm('onsiteConfirmed', '驻场已确认', '已登记驻场确认')];
-    case 'confirm_worker': return [move(), confirm('workerConfirmed', '工人已确认', '已登记工人确认')];
     case 'part_late': return [move(true)];
     case 'not_arrived': return [phone, move(true)];
     case 'stay_long': return [phone];
-    case 'customer_close': return (i.closures ?? []).flatMap((c) => [
-      c.submit && B(`submit:${c.id}`, k.short ? '已提交' : `已在${c.platform}提交`, () => act(`submit:${c.id}`, undefined, `已在${c.platform}提交`, ['POST', `${base}/closures/${c.id}/submit`, { submitted: true }], () => ['POST', `${base}/closures/${c.id}/submit`, { submitted: false }])),
-      B(`closure:${c.id}`, k.short ? '已关单' : `${c.platform}已关单`, () => act(`closure:${c.id}`, i.key, `${c.platform}已关单`, ['POST', `${base}/closures/${c.id}`, { closed: true }], () => ['POST', `${base}/closures/${c.id}`, { closed: false }]))]);
+    case 'customer_close': return (i.closures ?? []).flatMap((c, n) => [
+      c.submit && B(`submit:${c.id}`, k.short ? '已提交' : `已在${c.platform}提交`, () => act(`submit:${c.id}`, undefined, `已在${c.platform}提交`, ['POST', `${base}/closures/${c.id}/submit`, { submitted: true }], () => ['POST', `${base}/closures/${c.id}/submit`, { submitted: false }]), !n),
+      B(`closure:${c.id}`, k.short ? '已关单' : `${c.platform}已关单`, () => act(`closure:${c.id}`, i.key, `${c.platform}已关单`, ['POST', `${base}/closures/${c.id}`, { closed: true }], () => ['POST', `${base}/closures/${c.id}`, { closed: false }]), !n && !c.submit)]);
     case 'close': return [B(i.key, '确认结单', () => show(i.key, i, (x, close) => <CloseDialog t={x} onClose={close} />), true)];
     case 'follow_up': return [unstick(k, `unstick:${t.id}`, i.key), stuck(k, i.key, i)];
     case 'part_handle': return [B(i.key, '处理', () => show(i.key, i, (x, close) => <HandleDialog ticketId={t.id} part={part(x)} onClose={close} />), true)];

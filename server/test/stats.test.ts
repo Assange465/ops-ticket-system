@@ -9,7 +9,7 @@ async function seedTicket(data: Record<string, unknown>) {
   return insert<{ id: number }>(pool, 'tickets', {
     projectId: ids.project,
     siteId: ids.freeSite,
-    title: '统计测试工单',
+    description: '统计测试工单',
     reportedAt: new Date('2025-12-05T10:00:00+08:00'),
     status: 'new',
     ...data,

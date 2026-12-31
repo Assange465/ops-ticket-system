@@ -24,12 +24,12 @@ export async function checkSla(): Promise<number> {
           and ${slaStateSql} in ('at_risk','overdue') and ${slaStateSql} is distinct from t.sla_alerted
         order by t.id for update of t skip locked)
       update tickets t set sla_alerted = hit.state from hit where t.id = hit.id
-      returning t.id, t.number, t.sr, t.title, t.tam_id, t.l2_id, hit.state, t.sla_due_at`);
+      returning t.id, t.number, t.sr, t.summary, t.tam_id, t.l2_id, hit.state, t.sla_due_at`);
     for (const t of due) {
       const people = await many<{ id: number }>(db, `select distinct c.user_id id from visits v join visit_crew c on c.visit_id = v.id where v.ticket_id = $1 and v.status in ('planned','in_progress')`, [t.id]);
-      const text = t.state === 'overdue' ? `${t.number} 已超过 SLA 截止时间：${t.title}` : `${t.number} 快到 SLA 截止时间：${t.title}`;
+      const text = t.state === 'overdue' ? `${t.number} 已超过 SLA 截止时间：${t.summary}` : `${t.number} 快到 SLA 截止时间：${t.summary}`;
       await notify(db, [t.tamId, t.l2Id, ...people.map((p) => p.id)], t.id, text);
-      hooks.push(`【${t.state === 'overdue' ? 'SLA 超时' : 'SLA 快超时'}】${t.number}：${t.title}${ticketLink(t.id)}`);
+      hooks.push(`【${t.state === 'overdue' ? 'SLA 超时' : 'SLA 快超时'}】${t.number}：${t.summary}${ticketLink(t.id)}`);
     }
     const follow = await many(db, `
       select t.id, t.number, t.follow_up_id, t.stuck_reason from tickets t

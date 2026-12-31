@@ -14,7 +14,6 @@ const FIELD_LABEL: Record<string, string> = {
   uPosition: 'U位',
   faultPosition: '故障部件位置',
   contact: '联系人',
-  sopUrl: 'SOP 链接',
   reportedAt: '报修时间',
   description: '故障描述',
 };
@@ -31,7 +30,6 @@ const LABEL_ENTRIES: [string, string[]][] = [
   ['uPosition', ['u位', 'u position', 'u槽', 'u']],
   ['faultPosition', ['故障部件位置', '槽位', 'slot', '故障位置', '部件位置']],
   ['contact', ['联系人', 'contact', '现场联系人', '机房联系人']],
-  ['sopUrl', ['sop', 'sop链接', 'sop地址', 'sop url', 'sop link']],
   ['reportedAt', ['报修时间', 'reported time', 'created', 'created time', 'created at', '报修日期', '提交时间']],
   ['description', ['故障描述', 'issue description', 'operation', 'failure', '故障详情', '问题描述', 'description']],
 ];
@@ -40,6 +38,7 @@ const BOUNDARY_LABELS = new Set([
   'from', 'to', 'cc', 'bcc', 'date', 'sent',
   '发件人', '收件人', '抄送', '密送', '日期', '发送时间', '时间',
   'priority', '优先级', '备注', 'note', 'remark',
+  'sop', 'sop链接', 'sop地址', 'sop url', 'sop link',
 ]);
 
 const LABEL_MAP = new Map<string, string>();
@@ -132,14 +131,6 @@ function cleanTitle(raw: string): string {
     }
   }
   return s;
-}
-
-/** 从一段文本里提取第一个合法的 http/https 链接，忽略 javascript:、data: 等 */
-function extractHttpUrl(raw: string): string | null {
-  for (const m of raw.matchAll(/https?:\/\/[^\s<>"')）\]】,，;；]+/gi)) {
-    if (URL.canParse(m[0])) return m[0];
-  }
-  return null;
 }
 
 function parseReportedTime(raw: string, timezone: string): string | null {
@@ -298,13 +289,6 @@ export function parseEmail(text: string, timezone: string): { fields: Found[]; w
     if (field === 'title') {
       finalValue = cleanTitle(trimmed);
       if (!finalValue) return;
-    } else if (field === 'sopUrl') {
-      const url = extractHttpUrl(trimmed);
-      if (!url) {
-        warnings.push(`第 ${lineNo} 行 SOP 链接不是有效的 http/https 地址，已忽略`);
-        return;
-      }
-      finalValue = url;
     } else if (field === 'reportedAt') {
       const parsed = parseReportedTime(trimmed, timezone);
       if (!parsed) {
@@ -403,15 +387,12 @@ export function parseEmail(text: string, timezone: string): { fields: Found[]; w
   }
   flushDesc();
 
-  // 如果没有明确的 SOP 标签，但识别出了其他带标签字段，则兜底提取正文中的首个 http/https 链接
-  if (!firstFound.has('sopUrl') && firstFound.size > 0) {
-    for (let i = 0; i < lines.length; i++) {
-      const url = extractHttpUrl(lines[i]);
-      if (url) {
-        firstFound.set('sopUrl', { field: 'sopUrl', value: url, line: i + 1 });
-        break;
-      }
-    }
+  // 没有单独的标题：主题放进故障描述的第一行，描述里已经有这句话时不重复
+  const title = firstFound.get('title');
+  if (title) {
+    const desc = firstFound.get('description');
+    if (!desc) firstFound.set('description', { ...title, field: 'description' });
+    else if (!desc.value.includes(title.value)) desc.value = `${title.value}\n${desc.value}`;
   }
 
   for (const [field, set] of seenValues.entries()) {
@@ -422,8 +403,8 @@ export function parseEmail(text: string, timezone: string): { fields: Found[]; w
   }
 
   const order = [
-    'sr', 'customerNo', 'title', 'site', 'room', 'rack', 'uPosition',
-    'deviceSn', 'deviceModel', 'faultPosition', 'contact', 'reportedAt', 'sopUrl', 'description',
+    'sr', 'customerNo', 'site', 'room', 'rack', 'uPosition',
+    'deviceSn', 'deviceModel', 'faultPosition', 'contact', 'reportedAt', 'description',
   ];
   const fields: Found[] = [];
   for (const key of order) {

@@ -1,5 +1,7 @@
 # 模块 D：自定义 SLA
 
+> 后来有改动：已经没有优先级，每个客户一条规则，建单页直接填截止时间。见 [U-ticket-fields.md](U-ticket-fields.md)。
+
 - 分支：`agy/custom-sla`，测试库：`ops_test_d`
 - 前置：无，可以和模块 F 同时做。模块 E 要等本模块合并
 - 只改这些文件：`server/migrations/003_custom_sla.sql`（新建）、`server/src/{sla,schemas,tickets,seed}.ts`、`server/src/routes/catalog.ts`、`server/test/{sla,custom-sla}.test.ts`（后者新建）、`web/src/pages/{Admin,NewTicket,Ticket}.tsx`

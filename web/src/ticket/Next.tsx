@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useLocation } from 'react-router';
 import { useAction } from '../api.ts';
-import { CloseDialog, ReviewDialog, VisitDialog } from '../dialogs.tsx';
+import { ReviewDialog, VisitDialog } from '../dialogs.tsx';
 import { groupBy, since } from '../format.ts';
 import { Gallery } from '../Photos.tsx';
 import { useSession } from '../session.tsx';
@@ -55,9 +55,7 @@ export function Next({ t, plan, open, close, nav }: P & { nav: ReturnType<typeof
   // 几件事都能改约时，只留一个
   const seen = new Set<string>();
   const once = (n: any) => { const label = n && String(n.props.children); return !!n && (!['改约', '打电话'].includes(label) || (!seen.has(label) && !!seen.add(label))); };
-  const closing = <Button key="close" kind="primary" onClick={() => open(<CloseDialog t={t} onClose={close} />)}>确认结单</Button>;
   const actions = (i: NextItem, first: boolean): ReactNode => {
-    if (i.kind === 'customer_close') return first ? closing : <Button onClick={() => open(<CloseDialog t={t} onClose={close} />)}>确认结单</Button>;
     if (i.kind === 'checklist') return B(i.key, '去做清单', () => jump('visit'), first);
     if (i.kind === 'vendor_analysis') return B(i.key, '去登记回复', () => jump('analysis')); // 主按钮在“厂商分析”里
     if (i.kind === 'rework') return B(i.key, '去看这次上门', () => jump('visit'), first);

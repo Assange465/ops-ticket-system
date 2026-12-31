@@ -83,7 +83,6 @@ export function createExportStream(user: User, filter: z.output<typeof listQuery
       t.number,
       ${slaStateSql} as sla_state,
       t.overtime_category,
-      t.priority,
       tam.name as tam_name,
       case when row_number() over (partition by t.id order by v.seq asc nulls first) = 1 then pt.part_status end as part_status
     from tickets t
@@ -147,7 +146,6 @@ export function createExportStream(user: User, filter: z.output<typeof listQuery
             r.overtime_category,
             r.tam_name,
             joinParts(r.part_status?.map((x: string) => PART_LABEL[x] ?? x)),
-            r.priority,
           ]);
         }
         yield chunk;

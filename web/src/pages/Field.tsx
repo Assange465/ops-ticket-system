@@ -7,6 +7,7 @@ import { CREW_ROLE, planned, type CrewMember } from '../crewData.ts';
 import { ArriveDialog, PartDialog, TimesDialog } from '../dialogs.tsx';
 import { dayOf, fmt, fmtClock, groupBy, inline, PART, siteTime, weekday } from '../format.ts';
 import { Gallery } from '../Photos.tsx';
+import { hasSop, SopLinks } from '../Sop.tsx';
 import { useSession } from '../session.tsx';
 import { Missing, pickIds, stepText, usePick, useStep } from '../ticket/field.tsx';
 import { More } from '../ticket/More.tsx';
@@ -58,7 +59,7 @@ function Card({ r, day, open, toggle }: { r: any; day: boolean; open: boolean; t
     <article className={`job-card ${slaUrgency(r)}`}>
       <button type="button" className="job" aria-expanded={open} onClick={toggle}>
         <span className="row spread"><b>{at} {r.siteName}</b><Sla state={r.slaState} due={r.slaDueAt} /></span>
-        <span className="row spread"><span>{r.title}{r.highRisk && <b>，高危操作</b>}{r.seq > 1 && `，第 ${r.seq} 次`}{r.reviewRequired === false && '，免审核'}</span><span className="fold" aria-hidden>{open ? '▴' : '▾'}</span></span>
+        <span className="row spread"><span>{r.summary}{r.highRisk && <b>，高危操作</b>}{r.seq > 1 && `，第 ${r.seq} 次`}{r.reviewRequired === false && '，免审核'}</span><span className="fold" aria-hidden>{open ? '▴' : '▾'}</span></span>
         {away && <small>系统时间 {dayOf(r.scheduledAt) === dayOf(r.scheduledAt, r.siteTimezone) ? fmtClock(r.scheduledAt) : fmt(r.scheduledAt)}</small>}
         {!open && <small>{place(r) && `${place(r)}。`}<span className="next-hint">{nextOf(r)}</span></small>}
       </button>
@@ -109,12 +110,13 @@ function Steps({ t, v, open, close, refresh }: { t: any; v: any; open: (d: React
             <div className="row"><span className={`tag ${p.status === 'arrived' ? 'ok' : ['requested', 'in_transit', 'shortage'].includes(p.status) ? 'warn' : ''}`}>{p.status === 'arrived' ? '可以取' : PART[p.status]}</span>
               {can.includes(p.id) && !shown.includes(p.id) && <Button busy={pick.busy} onClick={() => pick.take(p)}>取件</Button>}</div></li>))}</ul>}
         {photos.length > 0 && <Gallery items={photos} />}
+        {hasSop(t) && <dl><Row k="SOP"><SopLinks t={t} /></Row></dl>}
         <Missing t={t} items={step.missing} />
         {v.status === 'in_progress' && <VendorAnalysis t={t} />}
-        <details><summary>{[t.sopUrl && 'SOP', '单号', '负责人', t.description && '故障描述'].filter(Boolean).join('、')}</summary>
+        <details><summary>{['单号', '负责人', t.description && '故障描述'].filter(Boolean).join('、')}</summary>
           <dl><Row k={t.srLabel}><Copy v={t.sr} /></Row>{t.customerNo && <Row k="客户单号"><Copy v={t.customerNo} /></Row>}
             <Row k="TAM">{t.tamName ?? '未指定'}</Row>{t.l2Name && <Row k="二线">{t.l2Name}</Row>}
-            {t.sopUrl && <Row k="SOP"><a href={t.sopUrl} target="_blank" rel="noreferrer noopener">打开操作手册</a></Row>}{t.deviceModel && <Row k="型号">{t.deviceModel}</Row>}
+            {t.deviceModel && <Row k="型号">{t.deviceModel}</Row>}
             {extra.map(([k, x]) => <Row key={k} k={labels.get(k) ?? k}>{String(x)}</Row>)}{t.description && <Row k="故障描述">{t.description}</Row>}</dl>
           <TicketContacts ticketId={t.id} /></details>
       </div>

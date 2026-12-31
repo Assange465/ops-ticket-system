@@ -44,7 +44,7 @@ export function planOf(t: any, me: Me): Plan {
     switch (i.kind) {
       case 'review': return canReview(t, t.visits.find((v: any) => v.id === i.visitId), me);
       case 'rework': return i.mine;                   // 别人代为补充的按钮在那次上门里
-      case 'customer_close': return !!t.allowed.close; // 只能登记关单、不能结单的人，在“客户关单”里登记
+      case 'customer_close': return !!t.allowed.customerClose;
       case 'stay_long': return i.mine;
       case 'vendor_analysis': return !!t.allowed.edit;
       default: return true;
@@ -56,7 +56,7 @@ export function planOf(t: any, me: Me): Plan {
 }
 
 /** 紧接着的几件事算同一步，例如登记完关单接着结单 */
-const GROUP: Record<string, string> = { confirm_onsite: 'confirm', confirm_worker: 'confirm', customer_close: 'close', rework: 'field' };
+const GROUP: Record<string, string> = { confirm_onsite: 'confirm', customer_close: 'close', rework: 'field' };
 const groupOf = (kind: string) => GROUP[kind] ?? kind;
 
 /** 现在要这个人动手的事：每件事的 key 和它属于哪一步。kinds 只看这几种 */
@@ -80,7 +80,7 @@ export function said(method: string, url: string, body: any): string {
   if (/\/arrive$/.test(rest)) return '已登记到场';
   if (/\/finish$/.test(rest)) return '已提交现场结果';
   if (/^\/visits$/.test(rest)) return '已派人';
-  if (/^\/visits\/\d+$/.test(rest)) return Object.keys(body ?? {}).length === 1 ? (body.onsiteConfirmed ? '已登记驻场确认' : body.workerConfirmed ? '已登记工人确认' : '') : '已改约';
+  if (/^\/visits\/\d+$/.test(rest)) return Object.keys(body ?? {}).length === 1 ? (body.onsiteConfirmed ? '已登记驻场确认' : '') : '已改约';
   if (/^\/parts\/\d+\/pick$/.test(rest)) return '已登记取件';
   if (/^\/parts\/\d+\/return$/.test(rest)) return '已登记归还';
   if (/^\/parts\/\d+$/.test(rest)) return '备件已更新';

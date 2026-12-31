@@ -6,13 +6,12 @@ import { Sla, slaUrgency, Status } from './ui.tsx';
 
 export interface Pick { has: (id: number) => boolean; set: (ids: number[], on: boolean) => void }
 
-export const Priority = ({ value }: { value: string }) => <span className={value === 'P1' ? 'late' : undefined}>{value}</span>;
 /** 没有派人的用红字 */
 export const Engineer = ({ name, open = true }: { name?: string | null; open?: boolean }) => (name ? <>{name}</> : open ? <span className="late">未派</span> : null);
 
 /** 工作台和工单列表的前几列。手机上没有表头，每行变成两三行文字 */
 export const TicketHead = ({ due = '截止', pick }: { due?: string; pick?: ReactNode }) => (
-  <>{pick}<th className="c-due">{due}</th><th className="c-left">剩余</th><th className="c-no">单号</th><th className="c-prio">优先级</th><th className="c-title">故障</th><th className="c-site">机房</th></>);
+  <>{pick}<th className="c-due">{due}</th><th className="c-left">剩余</th><th className="c-no">单号</th><th className="c-title">故障</th><th className="c-site">机房</th></>);
 export function TicketCells({ t, link, due, left, more }: { t: any; link: object; due: ReactNode; left: ReactNode; more?: ReactNode }) {
   const to = link as { to: string }; // 单号和故障打开的是同一张工单，按 Tab 时只停一次
   return (
@@ -20,8 +19,7 @@ export function TicketCells({ t, link, due, left, more }: { t: any; link: object
       <td className="c-due num">{due}</td>
       <td className="c-left num">{left}</td>
       <td className="c-no"><Link {...to}>{t.sr}</Link></td>
-      <td className="c-prio"><Priority value={t.priority} /></td>
-      <td className="c-title"><Link {...to} tabIndex={-1}>{t.title}</Link>{(t.highRisk || more) && <small>{t.highRisk && <b>高危操作</b>}{t.highRisk && more && <span className="wide">，</span>}{more}</small>}</td>
+      <td className="c-title"><Link {...to} tabIndex={-1}>{t.summary}</Link>{(t.highRisk || more) && <small>{t.highRisk && <b>高危操作</b>}{t.highRisk && more && <span className="wide">，</span>}{more}</small>}</td>
       <td className="c-site">{t.siteName}<small>{[t.rack, t.country].filter(Boolean).join('，')}</small></td>
     </>);
 }
@@ -46,7 +44,7 @@ export function TicketRows({ rows, status = true, from = '工单列表', pick, t
   const link = useBatchLinks(from, rows.map((t) => t.id));
   return (
     <tbody>
-      {title && <tr className="group"><th className="c-pick"><PickAll rows={rows} pick={pick} label={`勾选${from}的工单`} /></th><th colSpan={status ? 9 : 8} scope="rowgroup">{title}</th></tr>}
+      {title && <tr className="group"><th className="c-pick"><PickAll rows={rows} pick={pick} label={`勾选${from}的工单`} /></th><th colSpan={status ? 8 : 7} scope="rowgroup">{title}</th></tr>}
       {rows.map((t) => {
         const open = !t.closedAt && !['closed', 'cancelled'].includes(t.status);
         return (

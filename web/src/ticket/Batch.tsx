@@ -89,7 +89,7 @@ export function NextOne({ t, nav, done, undo }: { t: any; nav: Nav; done: string
         const some = await Promise.all(ids.slice(i, i + 4).map((id) => qc.fetchQuery({ queryKey: [`/tickets/${id}`], queryFn: () => api('GET', `/tickets/${id}`), staleTime: 5000 })
           .catch((e: ApiError) => { if (e.status === 403 || e.status === 404) return null; throw e; })));
         const hit = some.find((x) => x && tasksOf(x, s.user, b.kinds).size > 0);
-        if (hit) return { id: hit.id, title: hit.title };
+        if (hit) return { id: hit.id, title: hit.summary };
       }
       return 'none' as const;
     })().then((r) => {

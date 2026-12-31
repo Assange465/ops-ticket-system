@@ -54,8 +54,8 @@ const sla = Object.fromEntries((await pool.query('select code, id from sla_polic
 const custA = await insert<{ id: number }>(pool, 'end_customers', { name: '星辰云客户', note: '演示最终客户甲' });
 const custB = await insert<{ id: number }>(pool, 'end_customers', { name: '海风数据客户', note: '演示最终客户乙' });
 await pool.query(
-  `insert into customer_sla (customer_id, priority, sla_policy_id) values ($1, null, $2), ($1, 'P1', $3), ($4, null, $5)`,
-  [custA.id, sla['5BD'], bh.id, custB.id, sla['5BD']],
+  `insert into customer_sla (customer_id, priority, sla_policy_id) values ($1, null, $2), ($3, null, $2)`,
+  [custA.id, sla['5BD'], custB.id],
 );
 const site = async (code: string, name: string, country: string, extra = {}) => ((await insert(pool, 'sites', { code, name, country, ...extra })) as any).id as number;
 const sg = await site('SG-01', '星港一号机房', '新加坡', { timezone: 'Asia/Singapore', address: '示例路 1 号', contact: '驻场值班台' });
@@ -74,8 +74,8 @@ for (const c of [
   { duty: '厂商接口人', name: '示例接口人', company: '示例厂商甲', channel: '邮件', contactValue: 'vendor@example.com', vendor: '示例厂商甲' },
 ]) await createContact(tam, c);
 for (const m of [
-  { name: '派单同步', purpose: '派单同步', includeSensitive: true, body: '【派单】{{SR}} {{标题}}\n机房：{{机房}}，{{位置}}\n设备：{{设备型号}} {{设备 SN}}\n预约：{{预约时间}}\n工程师：{{工程师}}\n截止：{{SLA 截止时间}}{{#备件}}\n备件：\n{{备件}}{{/备件}}' },
-  { name: '现场日报', purpose: '现场日报', includeSensitive: false, body: '{{工单编号}} {{标题}}\n到场：{{到场时间}}，离场：{{离场时间}}\n故障情况：{{故障情况}}\n处理：{{解决方案}}\n结果：{{处理结果}}{{#下步计划}}\n下步计划：{{下步计划}}{{/下步计划}}' },
+  { name: '派单同步', purpose: '派单同步', includeSensitive: true, body: '【派单】{{SR}} {{故障}}\n机房：{{机房}}，{{位置}}\n设备：{{设备型号}} {{设备 SN}}\n预约：{{预约时间}}\n工程师：{{工程师}}\n截止：{{SLA 截止时间}}{{#备件}}\n备件：\n{{备件}}{{/备件}}' },
+  { name: '现场日报', purpose: '现场日报', includeSensitive: false, body: '{{工单编号}} {{故障}}\n到场：{{到场时间}}，离场：{{离场时间}}\n故障情况：{{故障情况}}\n处理：{{解决方案}}\n结果：{{处理结果}}{{#下步计划}}\n下步计划：{{下步计划}}{{/下步计划}}' },
 ]) await createMessageTemplate(tam, m);
 await insert(pool, 'vendors', {
   name: '示例厂商甲',
@@ -115,19 +115,6 @@ await pool.query(`insert into holidays (country, day, name) values ('新加坡',
 
 for (let i = 1; i <= 6; i++) await insert(pool, 'stock_items', { name: i % 2 ? '7.68T NVMe 硬盘' : '64G 内存', category: i % 2 ? '硬盘' : '内存', pn: i % 2 ? 'NV-768' : 'DM-064', sn: `DEMO-STK-${100 + i}`, vendor: '示例厂商甲', warehouse: '星港备件仓' });
 
-const template = (name: string, scope: object, content: object) => insert(pool, 'ticket_templates', { name, ...scope, content: JSON.stringify(content), createdBy: tam.id, updatedBy: tam.id });
-await template('换硬盘', { vendor: '示例厂商甲' }, {
-  title: '{{机房}} {{机柜}} 硬盘故障更换', description: '硬盘故障灯亮，需要到场更换。\n设备型号：{{型号}}', faultTypes: ['硬盘故障'], priority: 'P3', sopUrl: 'https://example.com/sop/disk',
-  l2Id: l2.id, parts: [{ name: '7.68T NVMe 硬盘', pn: 'NV-768', qty: 1, deliverTo: 'warehouse' }], extra: { service_level: '标准' },
-});
-await template('远程排查后上门', {}, { title: '{{机柜}} 服务器告警，需要到场排查', description: '远程查看日志后仍不能确定原因，需要到场排查。', priority: 'P2' });
-const phrase = (use: string, title: string, body: string, faultType: string | null = null) => insert(pool, 'phrases', { use, title, body, faultType, createdBy: tam.id });
-await phrase('findings', '硬盘故障灯常亮', '到场后确认故障硬盘的故障灯常亮，系统里显示离线。', '硬盘故障');
-await phrase('findings', '内存报错', '日志里有内存可纠正错误，位置和报修的一致。', '内存故障');
-await phrase('action', '换硬盘', '更换故障硬盘，重新上线后状态正常，已开始重建。', '硬盘故障');
-await phrase('next_plan', '等备件再上门', '需要的备件到货后，再约时间上门更换。');
-await phrase('review_return', '照片不清楚', '照片看不清 SN，请重新拍一张。');
-
 // 这一周的排班：沈二川上夜班，陆南舟休息一天，周末只有值班
 await pool.query(`insert into roster_days (user_id, day, shift_type_id, start_time, end_time, updated_by)
   select u.id, d::date, st.id, st.start_time, st.end_time, $1
@@ -155,8 +142,8 @@ async function make(over: Record<string, any>): Promise<number> {
   const pid = (over.projectId as number | undefined) ?? pa;
   const defaultExtra = extraByProject.get(pid)?.(n) ?? {};
   const t = await createTicket(tam, {
-    sr: `SR-DEMO-${1000 + n}`, customerNo: `CUS-${500 + n}`, projectId: pa, siteId: sg, title: '硬盘故障更换', description: '巡检发现告警，需要到场更换。', faultTypes: ['硬盘故障'],
-    priority: 'P3', deviceSn: `DEMOSN${7000 + n}`, deviceModel: 'NX-4200', room: 'A3', rack: `R${10 + n}`, uPosition: '12-13', reportedAt: ago(6), l2Id: l2.id,
+    sr: `SR-DEMO-${1000 + n}`, customerNo: `CUS-${500 + n}`, projectId: pa, siteId: sg, description: '巡检发现告警，需要到场更换。', faultTypes: ['硬盘故障'],
+    deviceSn: `DEMOSN${7000 + n}`, deviceModel: 'NX-4200', room: 'A3', rack: `R${10 + n}`, uPosition: '12-13', reportedAt: ago(6), l2Id: l2.id,
     ...over,
     extra: { ...defaultExtra, ...(over.extra ?? {}) },
   });
@@ -188,43 +175,46 @@ async function fix(id: number, who: User, approve = true, parts?: act.FinishInpu
   }
 }
 
-await make({ title: '服务器无法开机，需要排查', faultTypes: ['故障排查'], priority: 'P2' });
-await make({ title: '电源模块告警', faultTypes: ['电源故障'], siteId: my, projectId: pb });
-const waiting = await make({ title: '内存报错，等待备件', faultTypes: ['内存故障'], parts: [{ name: '64G 内存', pn: 'DM-064', qty: 1 }] });
-const transit = await make({ title: 'GPU 掉卡，备件在途', faultTypes: ['GPU故障'], priority: 'P1', highRisk: true, parts: [{ name: 'GPU 模组', pn: 'GX-80', qty: 1 }] });
+await make({ description: '服务器无法开机，需要排查', faultTypes: ['故障排查'] });
+await make({ description: '电源模块告警', faultTypes: ['电源故障'], siteId: my, projectId: pb });
+const waiting = await make({ description: '内存报错，等待备件', faultTypes: ['内存故障'], parts: [{ name: '64G 内存', pn: 'DM-064', qty: 1 }] });
+const transit = await make({ description: 'GPU 掉卡，备件在途', faultTypes: ['GPU故障'], highRisk: true, parts: [{ name: 'GPU 模组', pn: 'GX-80', qty: 1 }] });
 await act.handlePart(keeper, transit, (await getTicket(tam, transit)).parts[0].id, { status: 'in_transit', eta: ahead(20) });
 void waiting;
-const today1 = await make({ title: '硬盘故障更换', parts: [{ name: '7.68T NVMe 硬盘', pn: 'NV-768', qty: 1 }], sopUrl: 'https://example.com/sop/disk' });
+const today1 = await make({ description: '硬盘故障更换', parts: [{ name: '7.68T NVMe 硬盘', pn: 'NV-768', qty: 1 }] });
 const stock = await one(pool, `select id from stock_items where pn = 'NV-768' and status = 'in_stock' limit 1`);
+const sopName = `${randomUUID()}.txt`, sopText = '示例 SOP\n1. 和驻场核对槽位和旧盘 SN。\n2. 拔出旧盘，等 30 秒再插新盘。\n3. 确认指示灯变绿，拍照留存。\n';
+await writeFile(path.join(config.uploadDir, sopName), sopText);
+await insert(pool, 'attachments', { ticketId: today1, kind: 'sop', filename: '硬盘更换SOP.txt', mime: 'text/plain; charset=utf-8', size: Buffer.byteLength(sopText), storedName: sopName, uploadedBy: tam.id });
 await act.handlePart(keeper, today1, (await getTicket(tam, today1)).parts[0].id, { stockItemId: stock!.id });
 await plan(today1, l1, ahead(1));
-await plan(await make({ title: '风扇异响检查', faultTypes: ['风扇故障'], siteId: free }), l1, ahead(3));
-await plan(await make({ title: '网卡更换', faultTypes: ['网卡故障'] }), l1, ahead(26), { onsiteConfirmed: false });
-await plan(await make({ title: '整机更换，需要搬运工人', faultTypes: ['整机更换'], siteId: my, projectId: pb }), l1b, ahead(24), { workerCount: 3 });
+await plan(await make({ description: '更换后风扇仍有异响，再查一次', faultTypes: ['风扇故障'], deviceSn: 'DEMOSN7001', rack: 'R11' }), l1, ahead(3));
+await plan(await make({ description: '网卡更换', faultTypes: ['网卡故障'] }), l1, ahead(26), { onsiteConfirmed: false });
+await plan(await make({ description: '整机更换，需要搬运工人', faultTypes: ['整机更换'], siteId: my, projectId: pb }), l1b, ahead(24), { workerCount: 3 });
 // 今晚 22:00 开始、两个人一起去，明天的日程里也有
 const tonight = DateTime.now().setZone(config.timezone).set({ hour: 22, minute: 0, second: 0, millisecond: 0 }).toJSDate();
-await act.addVisit(tam, await make({ title: '整柜服务器搬迁', faultTypes: ['整机更换'], siteId: free }), { scheduledAt: tonight, plannedMinutes: 480, onsiteConfirmed: true,
+await act.addVisit(tam, await make({ description: '整柜服务器搬迁', faultTypes: ['整机更换'], siteId: free }), { scheduledAt: tonight, plannedMinutes: 480, onsiteConfirmed: true,
   crew: [{ userId: l1.id, role: 'lead' }, { userId: l1b.id, role: 'engineer' }, { userId: l2.id, role: 'support' }] });
-const onsite = await make({ title: '主板故障更换', faultTypes: ['主板故障'], priority: 'P2', projectId: pc, reportedAt: ago(2) });
+const onsite = await make({ description: '主板故障更换', faultTypes: ['主板故障'], projectId: pc, reportedAt: ago(2) });
 await plan(onsite, l1, ago(0.5));
 await act.arrive(l1, onsite, await lastVisit(onsite));
-const again = await make({ title: '交换机板卡故障', faultTypes: ['板卡故障'], siteId: my, projectId: pb, reportedAt: ago(30) });
+const again = await make({ description: '交换机板卡故障', faultTypes: ['板卡故障'], siteId: my, projectId: pb, reportedAt: ago(30) });
 await plan(again, l1b, ago(3));
 const av = await lastVisit(again);
 await act.arrive(l1b, again, av);
 await attachDemoPhoto(again, av, 'onsite', l1b);
 await act.finish(l1b, again, av, { result: 'revisit', findings: '更换板卡后仍有丢包，怀疑背板。', nextPlan: '申请背板后再次上门', extra: { site_badge: 'B-REVISIT' } });
-const pending = await make({ title: '智能网卡故障', faultTypes: ['智能网卡故障'], reportedAt: ago(20) });
+const pending = await make({ description: '智能网卡故障', faultTypes: ['智能网卡故障'], reportedAt: ago(20) });
 await plan(pending, l1, ago(2));
 await fix(pending, l1, false);
-const customer = await make({ title: 'RAID 卡电池更换', faultTypes: ['RAID卡故障'], reportedAt: ago(200) });
+const customer = await make({ description: 'RAID 卡电池更换', faultTypes: ['RAID卡故障'], reportedAt: ago(200) });
 await plan(customer, l1, ago(4));
 await fix(customer, l1);
 await act.setStuck(l2, customer, { stuck: 'stuck', reason: '客户平台显示处理中，等待对方值班同事确认', followUpId: tam.id, nextFollowUpAt: ahead(4) });
 for (let i = 0; i < 14; i++) {
   const late = i % 5 === 0;
   const id = await make({
-    title: ['硬盘故障更换', '电源故障更换', '内存故障更换', '线缆重新整理'][i % 4], faultTypes: [['硬盘故障', '电源故障', '内存故障', '线缆故障'][i % 4]],
+    description: ['硬盘故障更换', '电源故障更换', '内存故障更换', '线缆重新整理'][i % 4], faultTypes: [['硬盘故障', '电源故障', '内存故障', '线缆故障'][i % 4]],
     projectId: i % 3 ? pa : pb, siteId: i % 3 ? sg : my, reportedAt: ago(late ? 24 * 14 + i : 24 + i * 2),
   });
   if (i % 7 === 6) await act.resolveRemote(l2, id, '远程重置后恢复。');
@@ -237,7 +227,7 @@ await pool.query('update projects set bad_disk_stays = true where id = $1', [pc]
 const inBatch: number[] = [];
 for (let i = 0; i < 7; i++) {
   const disk = i === 6;
-  const id = await make({ title: disk ? '重保机器换硬盘' : '电源模块更换', faultTypes: [disk ? '硬盘故障' : '电源故障'], projectId: disk ? pc : pa, reportedAt: ago(disk ? 3 : 40 + i), parts: [{ name: disk ? '7.68T NVMe 硬盘' : '电源模块', pn: disk ? 'NV-768' : 'PSU-2000', qty: 1, rmaNo: `RMA-DEMO-${100 + i}` }] });
+  const id = await make({ description: disk ? '重保机器换硬盘' : '电源模块更换', faultTypes: [disk ? '硬盘故障' : '电源故障'], projectId: disk ? pc : pa, reportedAt: ago(disk ? 3 : 40 + i), parts: [{ name: disk ? '7.68T NVMe 硬盘' : '电源模块', pn: disk ? 'NV-768' : 'PSU-2000', qty: 1, rmaNo: `RMA-DEMO-${100 + i}` }] });
   const p = (await getTicket(tam, id)).parts[0].id as number;
   await act.handlePart(keeper, id, p, { status: 'arrived', sn: `DEMO-NEW-${300 + i}` });
   await plan(id, l1, ago(2));

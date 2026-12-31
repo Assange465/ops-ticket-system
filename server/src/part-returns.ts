@@ -16,7 +16,7 @@ const label = (p: Row) => `备件「${p.name}」`;
 const touch = (db: Db, id: number, data: Row = {}) => update(db, 'return_batches', id, { ...data, updatedAt: new Date() });
 
 export const ITEM_COLUMNS = `x.id, x.ticket_id, x.name, x.pn, x.qty, x.sn, x.bad_sn, x.bad_pn, x.rma_no, x.waiting_since, x.return_note,
-  case when x.status = 'unused' then 'good' else 'bad' end kind, t.number, t.sr, t.title, p.vendor, p.name project_name, s.name site_name`;
+  case when x.status = 'unused' then 'good' else 'bad' end kind, t.number, t.sr, t.summary, p.vendor, p.name project_name, s.name site_name`;
 export const ITEM_FROM = `from parts x join tickets t on t.id = x.ticket_id join projects p on p.id = t.project_id join sites s on s.id = t.site_id`;
 
 /** 待还厂商、又不在任何批次里的件 */

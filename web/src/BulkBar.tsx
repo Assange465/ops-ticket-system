@@ -63,7 +63,7 @@ function Failed({ r, rows, onClose }: { r: Result; rows: any[]; onClose: () => v
   return (
     <div className="stack">
       <div className="note warn" role="alert"><span>{r.done} 张已处理，{r.failed.length} 张没有成功，仍然勾选着。</span></div>
-      <ul className="lines">{r.failed.map((f) => <li key={f.id}><div><Link to={`/tickets/${f.id}`} onClick={onClose}>{f.number ?? '这张工单'} {rows.find((x) => x.id === f.id)?.title}</Link><div><small>{f.message}</small></div></div></li>)}</ul>
+      <ul className="lines">{r.failed.map((f) => <li key={f.id}><div><Link to={`/tickets/${f.id}`} onClick={onClose}>{f.number ?? '这张工单'} {rows.find((x) => x.id === f.id)?.summary}</Link><div><small>{f.message}</small></div></div></li>)}</ul>
       <div className="actions"><Button kind="primary" onClick={onClose}>知道了</Button></div>
     </div>
   );

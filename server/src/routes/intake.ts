@@ -35,11 +35,11 @@ export default async function intake(app: FastifyInstance) {
     }
 
     const srField = fields.find((f) => f.field === 'sr');
-    let existing: { id: number; number: string; title: string; status: string } | null = null;
+    let existing: { id: number; number: string; summary: string; status: string } | null = null;
     if (srField) {
       const hit = await findBySr(pool, srField.value);
       if (hit) {
-        existing = { id: hit.id, number: hit.number, title: hit.title, status: hit.status };
+        existing = { id: hit.id, number: hit.number, summary: hit.summary, status: hit.status };
       }
     }
 

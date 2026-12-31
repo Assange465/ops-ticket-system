@@ -36,7 +36,6 @@ export const IMPORT_COLUMN_KEYS = [
   'overtimeCategory',
   'tamName',
   'partStatus',
-  'priority',
 ] as const;
 
 export type ImportColumnKey = (typeof IMPORT_COLUMN_KEYS)[number];
@@ -74,7 +73,6 @@ export const IMPORT_FIELD_LABELS: Record<ImportColumnKey, string> = {
   overtimeCategory: '超时原因分类',
   tamName: 'TAM',
   partStatus: '备件状态',
-  priority: '优先级（P1 到 P4）',
 };
 
 export interface ColumnInfo {
@@ -129,7 +127,6 @@ export interface ParsedRow {
   badSn: string;
   badPn: string;
   partStatus: string;
-  priority: string;
   errors: ImportError[];
 }
 
@@ -177,7 +174,6 @@ export const EXPORT_HEADERS = [
   '超时原因分类',
   'TAM',
   '备件状态',
-  '优先级',
 ] as const;
 
 const HEADER_ALIASES: [ImportColumnKey, string[]][] = [
@@ -213,7 +209,6 @@ const HEADER_ALIASES: [ImportColumnKey, string[]][] = [
   ['overtimeCategory', ['超时原因分类']],
   ['tamName', ['TAM']],
   ['partStatus', ['备件状态']],
-  ['priority', ['优先级', 'SLA等级', 'SLA级别', '工单等级', 'Priority']],
 ];
 
 /** 全角 ASCII 转半角，去掉括号内容和所有空白并转小写 */
@@ -445,7 +440,6 @@ export async function parseImportFile(
         badSn: getStr('badSn'),
         badPn: getStr('badPn'),
         partStatus: getStr('partStatus'),
-        priority: getStr('priority'),
         errors,
       });
     }

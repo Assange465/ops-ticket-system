@@ -58,7 +58,7 @@ export function urgency(at: string | null | undefined): '' | 'soon' | 'late' {
 export const since = (v: string) => span(Date.now() - Date.parse(v));
 
 export const STATUS: Record<string, string> = {
-  new: '待派单', waiting_parts: '待备件', waiting_onsite: '待驻场确认', waiting_worker: '待工人', scheduled: '已预约', in_progress: '维修中',
+  new: '待派单', waiting_parts: '待备件', waiting_onsite: '待驻场确认', scheduled: '已预约', in_progress: '维修中',
   waiting_revisit: '待二次上门', pending_review: '待审核', rework: '退回补充', waiting_customer: '待客户关单', closed: '已结单', cancelled: '已取消',
 };
 export const SLA: Record<string, string> = { none: '无 SLA', exempt: '已豁免', on_track: '正常', at_risk: '快超时', overdue: '已超时', met: '达成', missed: '未达成' };

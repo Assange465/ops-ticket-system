@@ -33,7 +33,7 @@ async function changed(db: Db, m: Row, ...more: (number | null)[]) {
 /** 看不到的工单只当没有关联，不给单号 */
 const select = (user: User) => `
   select m.id, m.title, m.note, m.owner_id, m.due_at, m.done_at, m.version, m.created_by, m.created_at, o.name owner_name, c.name created_by_name, d.name done_by_name,
-    m.ticket_id link_id, t.id ticket_id, t.number ticket_number, t.title ticket_title
+    m.ticket_id link_id, t.id ticket_id, t.number ticket_number, t.summary ticket_summary
   from manual_todos m join users o on o.id = m.owner_id join users c on c.id = m.created_by left join users d on d.id = m.done_by
     left join tickets t on t.id = m.ticket_id and $1::int is not null and ${visibleSql(user, '$1')}`;
 const present = (user: User) => ({ linkId, ...m }: Row): Row => ({ ...m, ticketHidden: !!linkId && !m.ticketId, canEdit: manages(user, m), canFinish: finishes(user, m) });

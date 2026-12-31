@@ -54,12 +54,12 @@ export async function ok(as: string, method: string, url: string, body?: unknown
 let n = 0;
 export async function newTicket(extra: Record<string, unknown> = {}, as = 'tam') {
   return ok(as, 'POST', '/tickets', {
-    sr: `SR-TEST-${++n}`, projectId: ids.project, siteId: ids.freeSite, title: '测试工单', reportedAt: new Date(Date.now() - 3600_000).toISOString(), ...extra,
+    sr: `SR-TEST-${++n}`, projectId: ids.project, siteId: ids.freeSite, description: '测试工单', reportedAt: new Date(Date.now() - 3600_000).toISOString(), ...extra,
   });
 }
 export const get = (id: number, as = 'admin') => ok(as, 'GET', `/tickets/${id}`);
 export const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
-export async function upload(as: string, id: number, query: string, data = PNG, filename = 'a.png') {
+export async function upload(as: string, id: number, query: string, data: Uint8Array = PNG, filename = 'a.png') {
   const b = 'xxBOUNDARYxx';
   const payload = Buffer.concat([Buffer.from(`--${b}\r\nContent-Disposition: form-data; name="file"; filename="${filename}"\r\nContent-Type: image/png\r\n\r\n`), data, Buffer.from(`\r\n--${b}--\r\n`)]);
   return call(as, 'POST', `/tickets/${id}/attachments?${query}`, payload, { 'content-type': `multipart/form-data; boundary=${b}` });

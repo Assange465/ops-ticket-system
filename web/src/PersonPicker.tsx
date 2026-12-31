@@ -52,6 +52,10 @@ export interface PersonPickerProps {
   excludeIds?: number[];
   /** 不是派活时不用提醒不在岗 */
   warn?: boolean;
+  /** 可以选多个人时，传已经选的人。点一下选中，再点一下取消，名单不会关上 */
+  chosen?: { userId: number; name: string }[];
+  /** 选中的人显示在输入框上面 */
+  children?: React.ReactNode;
 }
 
 function shiftBadgeText(p: RosterPerson): string {
@@ -100,6 +104,8 @@ export function PersonPicker({
   emptyLabel = '未指定',
   excludeIds,
   warn = true,
+  chosen,
+  children,
 }: PersonPickerProps) {
   const inputId = useId();
   const listId = useId();
@@ -234,8 +240,11 @@ export function PersonPicker({
     setOpen(true);
   };
 
+  const isChosen = (id: string) => !!chosen?.some((c) => String(c.userId) === id);
   const commitOption = (opt: { value: string; person: RosterPerson | null }) => {
     onChange(opt.value, opt.person);
+    // 多选时名单开着，接着点下一位
+    if (chosen) { setQuery(''); inputRef.current?.focus(); return; }
     setOpen(false);
     setQuery('');
     inputRef.current?.focus();
@@ -272,7 +281,7 @@ export function PersonPicker({
   };
 
   const displayValue = open ? query : (selectedPerson ? selectedPerson.name : '');
-  const warnText = warn && selectedPerson && usesRoster ? dutyWarningText(selectedPerson) : null;
+  const warnText = warn && usesRoster ? (chosen ? source.filter((p) => isChosen(String(p.id))) : selectedPerson ? [selectedPerson] : []).map(dutyWarningText).filter(Boolean).join('\n') : '';
 
   return (
     <div ref={wrapRef} className={`field picker-field ${wide ? 'wide' : ''} ${error ? 'bad' : ''}`}>
@@ -280,6 +289,7 @@ export function PersonPicker({
         {label}
         {required && <span className="req" aria-hidden> *</span>}
       </label>
+      {children}
       <div className="picker-control">
         <input
           ref={inputRef}
@@ -326,6 +336,7 @@ export function PersonPicker({
         role="listbox"
         popover="manual"
         aria-label={label}
+        aria-multiselectable={chosen ? true : undefined}
         className={`picker-pop ${open ? 'open' : ''}`}
         style={{
           top: `${pos.top}px`,
@@ -343,7 +354,7 @@ export function PersonPicker({
         ) : (
           options.map((opt, idx) => {
             const active = idx === safeActive;
-            const selected = opt.value === strValue;
+            const selected = chosen ? isChosen(opt.value) : opt.value === strValue;
             if (!opt.person) {
               return (
                 <li
@@ -376,7 +387,7 @@ export function PersonPicker({
               >
                 <div className="picker-opt-top">
                   <span className="picker-opt-name">
-                    <b>{p.name}</b>
+                    {chosen && <span className="picker-tick" aria-hidden>{selected ? '✓' : ''}</span>}<b>{p.name}</b>
                     {p.region && <small className="dim">（{p.region}）</small>}
                   </span>
                   {usesRoster && <span className={`tag ${tone}`}>{badge}</span>}
@@ -391,7 +402,7 @@ export function PersonPicker({
         )}
       </ul>
 
-      {warnText && <div className="note warn picker-warn" role="status">{warnText}</div>}
+      {warnText && <div className="note warn picker-warn pre" role="status">{warnText}</div>}
       {descId && <div id={descId} className={error ? 'err' : 'hint'}>{error ?? hint}</div>}
     </div>
   );

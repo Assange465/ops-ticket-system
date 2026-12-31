@@ -36,7 +36,8 @@ import returns from './routes/returns.ts';
 import roster from './routes/roster.ts';
 import security from './routes/security.ts';
 import stats from './routes/stats.ts';
-import templates from './routes/templates.ts';
+import devices from './routes/devices.ts';
+import prefill from './routes/prefill.ts';
 import tickets from './routes/tickets.ts';
 import todo from './routes/todo.ts';
 import views from './routes/views.ts';
@@ -115,7 +116,7 @@ export async function buildApp(opts: { logger?: boolean } = {}): Promise<Fastify
 
   await app.register(async (api) => {
     api.get('/health', async () => { await pool.query('select 1'); return { ok: true }; });
-    for (const routes of [auth, tickets, corrections, files, parts, catalog, events, stats, exchange, intake, returns, todo, manualTodos, checklists, analysis, contacts, messages, templates, roster, bulk, knowledge, access, views, security, apiKeys]) await api.register(routes);
+    for (const routes of [auth, tickets, corrections, files, parts, catalog, events, stats, exchange, intake, returns, todo, manualTodos, checklists, analysis, contacts, messages, devices, prefill, roster, bulk, knowledge, access, views, security, apiKeys]) await api.register(routes);
   }, { prefix: '/api' });
   if (config.apiAccess !== 'off') await app.register(open);
 

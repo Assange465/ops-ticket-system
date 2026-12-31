@@ -220,7 +220,7 @@ export async function draftFrom(user: User, ticketId: number) {
     ...visits.flatMap((v) => [...v.crew.map((c: Row) => c.name), v.externalPeople]), ...parts.flatMap((p) => [p.sn, p.badSn, p.pickedBy])]);
   const join = (list: (string | null)[]) => redact([...new Set(list.map((x) => x?.trim()).filter(Boolean))].join('\n'));
   return {
-    title: redact(t.title), symptom: join([t.description, ...visits.map((v) => v.findings)]), cause: '', solution: join([t.resolution, ...visits.filter((v) => v.result === 'fixed').map((v) => v.actionTaken)]),
+    title: redact(t.summary), symptom: join([t.description, ...visits.map((v) => v.findings)]), cause: '', solution: join([t.resolution, ...visits.filter((v) => v.result === 'fixed').map((v) => v.actionTaken)]),
     level: null, state: 'open', vendors: [t.vendor], models: t.deviceModel ? [t.deviceModel] : [], faultTypes: t.faultTypes, sourceTicketId: t.id, sourceTicketNumber: t.number,
   };
 }

@@ -6,15 +6,15 @@ import { Button, Check, ErrorNote } from './ui.tsx';
 
 // 模块 C：粘贴报修邮件识别。接口约定与验收标准见 docs/modules/C-email-intake.md
 export interface EmailDraft {
-  sr?: string; customerNo?: string; title?: string; description?: string; deviceSn?: string; deviceModel?: string;
-  room?: string; rack?: string; uPosition?: string; faultPosition?: string; contact?: string; sopUrl?: string;
+  sr?: string; customerNo?: string; description?: string; deviceSn?: string; deviceModel?: string;
+  room?: string; rack?: string; uPosition?: string; faultPosition?: string; contact?: string;
   /** ISO 时间，带时区 */
   reportedAt?: string;
   siteId?: number; projectId?: number;
 }
 
 interface ParsedField { field: string; value: string; line: number }
-interface ExistingTicket { id: number; number: string; title: string; status: string }
+interface ExistingTicket { id: number; number: string; summary: string; status: string }
 interface ParseResult {
   fields: ParsedField[];
   warnings: string[];
@@ -32,7 +32,6 @@ interface DraftItem {
 const LABELS: Record<string, string> = {
   sr: '厂商工单号 (SR)',
   customerNo: '客户工单号',
-  title: '工单标题',
   site: '机房',
   room: '包间',
   rack: '机柜',
@@ -42,7 +41,6 @@ const LABELS: Record<string, string> = {
   faultPosition: '故障部件位置',
   contact: '联系人',
   reportedAt: '报修时间',
-  sopUrl: 'SOP 链接',
   description: '故障描述',
 };
 
@@ -156,7 +154,7 @@ export function EmailPaste({ onFill }: { onFill: (draft: EmailDraft) => void }) 
                   <div>
                     <strong>该 SR 已有工单：{result.existing.number}</strong>
                     <span className="dim">（{STATUS[result.existing.status] ?? result.existing.status}）</span>
-                    <div>{result.existing.title}</div>
+                    <div>{result.existing.summary}</div>
                   </div>
                   <Link className="btn primary" to={`/tickets/${result.existing.id}`}>打开原工单</Link>
                 </div>

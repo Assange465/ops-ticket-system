@@ -32,7 +32,7 @@ export interface TemplateVariableMeta {
 export const TEMPLATE_VARIABLES: TemplateVariableMeta[] = [
   { name: '工单编号', sensitive: false, description: '系统工单编号，例如 WO20261231-001' },
   { name: 'SR', sensitive: true, description: '厂商工单号（敏感）' },
-  { name: '标题', sensitive: false, description: '工单标题' },
+  { name: '故障', aliases: ['标题'], sensitive: false, description: '故障类型，没有填类型时是描述的第一行' },
   { name: '厂商', sensitive: false, description: '项目所属厂商' },
   { name: '项目', sensitive: false, description: '项目名称' },
   { name: '最终客户', sensitive: true, description: '最终客户名称（敏感）' },
@@ -278,7 +278,7 @@ export function renderTemplate(body: string, ctx: RenderContext): string {
 
 const REDACTED = '（略）';
 /** 由人自由填写的内容，里面可能夹着敏感内容 */
-const FREE_TEXT = new Set(['标题', '项目', '机房', '机房地址', '位置', '设备型号', '故障类型', '故障情况', '解决方案', '下步计划', '备件']);
+const FREE_TEXT = new Set(['故障', '标题', '项目', '机房', '机房地址', '位置', '设备型号', '故障类型', '故障情况', '解决方案', '下步计划', '备件']);
 
 export function makeRedact(secrets: (string | null | undefined)[]): (text: string) => string {
   const words = new Set<string>();
@@ -386,7 +386,7 @@ export function buildRenderContext(
   const values: Record<string, string | null> = {
     工单编号: ticket.number ?? null,
     SR: maskSensitive(ticket.sr, includeSensitive),
-    标题: ticket.title ?? null,
+    故障: ticket.summary ?? null,
     厂商: ticket.vendor ?? null,
     项目: ticket.projectName ?? null,
     最终客户: maskSensitive(ticket.endCustomerName, includeSensitive),
@@ -587,7 +587,7 @@ export async function generateTicketMessage(
 ) {
   const ticket = await one(
     pool,
-    `select t.id, t.number, t.sr, t.title, t.description, t.fault_types,
+    `select t.id, t.number, t.sr, t.summary, t.description, t.fault_types,
             t.device_sn, t.device_model, t.room, t.rack, t.u_position,
             t.sla_due_at, t.resolution, t.remote_resolved, t.site_id,
             to_jsonb(t)->'extra' as ticket_extra,
@@ -719,7 +719,7 @@ export async function generateTicketMessage(
 
 const DAILY_LIMIT = 200;
 const FALLBACK_DAILY_TEMPLATE =
-  '{{工单编号}}｜{{标题}}（到达：{{到场时间}}，结果：{{处理结果}}）{{#故障情况}}\n故障情况：{{故障情况}}{{/故障情况}}{{#解决方案}}\n解决方案：{{解决方案}}{{/解决方案}}{{#下步计划}}\n下步计划：{{下步计划}}{{/下步计划}}';
+  '{{工单编号}}｜{{故障}}（到达：{{到场时间}}，结果：{{处理结果}}）{{#故障情况}}\n故障情况：{{故障情况}}{{/故障情况}}{{#解决方案}}\n解决方案：{{解决方案}}{{/解决方案}}{{#下步计划}}\n下步计划：{{下步计划}}{{/下步计划}}';
 
 export async function generateDailyMessages(
   day: string,
@@ -751,7 +751,7 @@ export async function generateDailyMessages(
             v.findings, v.action_taken, v.next_plan, v.external_people, v.status as visit_status,
             to_jsonb(v)->'extra' as visit_extra,
             ${engineersSql('v')} as engineer_name, ${supportersSql('v')} as support_name,
-            t.number, t.sr, t.title, t.description, t.fault_types,
+            t.number, t.sr, t.summary, t.description, t.fault_types,
             t.device_sn, t.device_model, t.room, t.rack, t.u_position,
             t.sla_due_at, t.resolution, t.remote_resolved, t.site_id,
             to_jsonb(t)->'extra' as ticket_extra,

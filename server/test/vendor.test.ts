@@ -137,7 +137,7 @@ test('免审核厂商完整流程：已修好与需要再次上门均自动通�
   // 客户未关单时仍不能直接结单
   const blocked = await call('tam', 'POST', `/tickets/${id}/close`, {});
   assert.equal(blocked.status, 409);
-  assert.equal(blocked.body.error, 'needs_reason');
+  assert.equal(blocked.body.error, 'blocked');
   for (const c of t.closures) await ok('tam', 'POST', `/tickets/${id}/closures/${c.id}`, { closed: true });
   await ok('tam', 'POST', `/tickets/${id}/close`, {});
   assert.equal((await get(id)).status, 'closed');
@@ -264,31 +264,31 @@ test('自定义字段配置校验与值校验：必填、类型、日期、选�
 
   // 必填缺失
   assert.equal((await call('tam', 'POST', '/tickets', {
-    sr: 'SR-EX-1', projectId: proj.id, siteId: ids.freeSite, title: '测试', reportedAt: later(-1),
+    sr: 'SR-EX-1', projectId: proj.id, siteId: ids.freeSite, description: '测试', reportedAt: later(-1),
   })).status, 400);
   // 类型错误（非字符串）
   assert.equal((await call('tam', 'POST', '/tickets', {
-    sr: 'SR-EX-2', projectId: proj.id, siteId: ids.freeSite, title: '测试', reportedAt: later(-1),
+    sr: 'SR-EX-2', projectId: proj.id, siteId: ids.freeSite, description: '测试', reportedAt: later(-1),
     extra: { access_no: 12345 },
   })).status, 400);
   // 下拉选项错误
   assert.equal((await call('tam', 'POST', '/tickets', {
-    sr: 'SR-EX-3', projectId: proj.id, siteId: ids.freeSite, title: '测试', reportedAt: later(-1),
+    sr: 'SR-EX-3', projectId: proj.id, siteId: ids.freeSite, description: '测试', reportedAt: later(-1),
     extra: { access_no: 'AC-1', service_lvl: '非法选项' },
   })).status, 400);
   // 非法日期
   assert.equal((await call('tam', 'POST', '/tickets', {
-    sr: 'SR-EX-4', projectId: proj.id, siteId: ids.freeSite, title: '测试', reportedAt: later(-1),
+    sr: 'SR-EX-4', projectId: proj.id, siteId: ids.freeSite, description: '测试', reportedAt: later(-1),
     extra: { access_no: 'AC-1', due_date: '2026-02-30' },
   })).status, 400);
   // 多余键
   assert.equal((await call('tam', 'POST', '/tickets', {
-    sr: 'SR-EX-5', projectId: proj.id, siteId: ids.freeSite, title: '测试', reportedAt: later(-1),
+    sr: 'SR-EX-5', projectId: proj.id, siteId: ids.freeSite, description: '测试', reportedAt: later(-1),
     extra: { access_no: 'AC-1', unknown_key: 'x' },
   })).status, 400);
   // 总大小超限（>16KB）
   assert.equal((await call('tam', 'POST', '/tickets', {
-    sr: 'SR-EX-6', projectId: proj.id, siteId: ids.freeSite, title: '测试', reportedAt: later(-1),
+    sr: 'SR-EX-6', projectId: proj.id, siteId: ids.freeSite, description: '测试', reportedAt: later(-1),
     extra: { access_no: 'a'.repeat(20_000) },
   })).status, 400);
 
@@ -323,9 +323,9 @@ test('自定义字段配置校验与值校验：必填、类型、日期、选�
   assert.equal(t.visits[0].extra.handover, 'HO-9', '删除离场字段后旧值必须保留');
 
   // 编辑普通字段（不带 extra）不被新增必填项挡住
-  await ok('tam', 'PATCH', `/tickets/${id}`, { version: t.version, patch: { title: '只改标题' } });
+  await ok('tam', 'PATCH', `/tickets/${id}`, { version: t.version, patch: { description: '只改描述' } });
   t = await get(id);
-  assert.equal(t.title, '只改标题');
+  assert.equal(t.description, '只改描述');
   assert.equal(t.extra.service_lvl, '加急');
 
   // 修改 extra 时才会检查新增必填项
@@ -406,7 +406,7 @@ test('删掉的字段保留名称；没改的旧选项不拦；补充时可以�
   await ok('admin', 'PATCH', `/vendors/${vd.id}`, { extraFields: [{ ...level, options: ['乙级'] }, field('memo', '补充说明', 'finish')] });
   const door = (await get(id)).vendorConfig.extraFields.find((f: any) => f.key === 'door');
   assert.deepEqual([door.label, door.active], ['门禁号', false], '停用后仍能查到字段名称');
-  assert.equal((await call('tam', 'POST', '/tickets', { sr: 'SR-OLD-2', projectId: proj.id, siteId: ids.freeSite, title: '测试', reportedAt: later(-1), extra: { door: 'D-2' } })).status, 400, '停用的字段不能再填');
+  assert.equal((await call('tam', 'POST', '/tickets', { sr: 'SR-OLD-2', projectId: proj.id, siteId: ids.freeSite, description: '测试', reportedAt: later(-1), extra: { door: 'D-2' } })).status, 400, '停用的字段不能再填');
 
   await ok('l1a', 'POST', `${url}/finish`, { ...result, extra: { level: '甲级', memo: '' } });
   assert.deepEqual((await get(id)).visits[0].extra, { level: '甲级' });

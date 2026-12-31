@@ -276,7 +276,7 @@ test('并行更新四种情况、空单元格不清值、上门变少跳过、�
     sr: 'SR-UPD-MANUAL',
     projectId: ids.project,
     siteId: ids.freeSite,
-    title: '手工工单',
+    description: '手工工单',
     reportedAt: '2025-12-01T01:00:00Z',
   });
 
@@ -295,7 +295,7 @@ test('并行更新四种情况、空单元格不清值、上门变少跳过、�
 
   // 在新系统里修改 SR-UPD-MOD
   const modRow = (await pool.query(`select id, version from tickets where sr = 'SR-UPD-MOD'`)).rows[0];
-  await ok('tam', 'PATCH', `/tickets/${modRow.id}`, { version: modRow.version, patch: { title: '新系统已改' } });
+  await ok('tam', 'PATCH', `/tickets/${modRow.id}`, { version: modRow.version, patch: { description: '新系统已改' } });
 
   // 准备监听 pg_notify
   const listener = new pg.Client({ connectionString: process.env.DATABASE_URL });
@@ -361,7 +361,7 @@ test('并行更新四种情况、空单元格不清值、上门变少跳过、�
     assert.equal((await pool.query('select count(*)::int n from visits where ticket_id = $1', [fewerId])).rows[0].n, 2);
 
     // 非导入工单未被改动
-    assert.equal((await pool.query('select title from tickets where id = $1', [manual.id])).rows[0].title, '手工工单');
+    assert.equal((await pool.query('select description from tickets where id = $1', [manual.id])).rows[0].description, '手工工单');
 
     // 再次导入同一文件：上次更新过的变为 unchanged，且返回 previousBatches 提醒
     const replay = await postImport('tam', 'mode=preview', updateCsv, { filename: 'update.csv', options: { update: true } });
@@ -388,12 +388,12 @@ test('并发编辑期间更新不丢数据', async () => {
 
   const csv2 = Buffer.from('SR,项目,机房,报修时间,故障描述\nSR-CONC-1,示例项目,示例机房一,2025-12-01 09:00,导入覆盖', 'utf8');
   await Promise.all([
-    ok('tam', 'PATCH', `/tickets/${row.id}`, { version: row.version, patch: { title: '人工并发修改' } }),
+    ok('tam', 'PATCH', `/tickets/${row.id}`, { version: row.version, patch: { description: '人工并发修改' } }),
     postImport('tam', 'mode=commit', csv2, { options: { update: true } }),
   ]);
 
   const afterRow = (await pool.query(`select title, description, version, imported_version from tickets where id = $1`, [row.id])).rows[0];
-  assert.equal(afterRow.title, '人工并发修改');
+  assert.equal(afterRow.description, '人工并发修改');
   // 若人工编辑先提交，导入必须检测到版本变更而不覆盖描述；若导入先提交，人工编辑依然保留 title
   assert.ok(afterRow.version >= 2);
 });
@@ -485,7 +485,7 @@ test('性能：20000 行导入在 10 秒内完成，期间可以正常建单', a
       sr: 'SR-CONCURRENT-NEW',
       projectId: ids.project,
       siteId: ids.freeSite,
-      title: '并发建单',
+      description: '并发建单',
       reportedAt: '2025-12-02T01:00:00Z',
     }),
   ]);

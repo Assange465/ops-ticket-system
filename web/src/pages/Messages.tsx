@@ -381,7 +381,7 @@ function TemplateDialog({
             rows={10}
             required
             maxLength={5000}
-            placeholder="例如：【{{机房}}】工单 {{工单编号}}：{{标题}}&#10;{{#下步计划}}下步计划：{{下步计划}}{{/下步计划}}"
+            placeholder="例如：【{{机房}}】工单 {{工单编号}}：{{故障}}&#10;{{#下步计划}}下步计划：{{下步计划}}{{/下步计划}}"
             value={v.body ?? ''}
             onChange={(e) => set({ body: e.target.value })}
           />

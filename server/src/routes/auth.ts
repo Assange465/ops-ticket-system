@@ -54,7 +54,7 @@ export default async function auth(app: FastifyInstance) {
     const u = me(req);
     return {
       user: u,
-      can: { create: can(u, 'create'), edit: can(u, 'edit'), stuck: can(u, 'stuck'), knowledge: can(u, 'knowledge'), access: can(u, 'access'), import: can(u, 'import'), manage: can(u, 'manage'), handlePart: can(u, 'handlePart'), review: can(u, 'review'), schedule: can(u, 'schedule'), templates: can(u, 'templates') },
+      can: { create: can(u, 'create'), edit: can(u, 'edit'), stuck: can(u, 'stuck'), knowledge: can(u, 'knowledge'), access: can(u, 'access'), import: can(u, 'import'), manage: can(u, 'manage'), handlePart: can(u, 'handlePart'), review: can(u, 'review'), schedule: can(u, 'schedule') },
       settings: { timezone: config.timezone, slaStop: config.slaStop, slaRiskHours: config.slaRiskHours, overtimeCategories: s.OVERTIME, sourceUrl: config.sourceUrl, personalDays: config.personalDays, apiAccess: config.apiAccess },
     };
   });

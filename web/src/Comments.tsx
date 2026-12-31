@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { useAction } from './api.ts';
 import { byWhom, fmt } from './format.ts';
-import { Phrases } from './Phrases.tsx';
 import { useSession } from './session.tsx';
 import { Button, ErrorNote } from './ui.tsx';
 
@@ -11,7 +10,7 @@ export function CommentForm({ t }: { t: any }) {
   const [body, setBody] = useState('');
   return (
     <form className="stack tight" onSubmit={async (e) => { e.preventDefault(); if (body.trim() && (await a.run('POST', `/tickets/${t.id}/comments`, { body }))) setBody(''); }}>
-      <Phrases use="comment" t={t} value={body} onChange={setBody}><textarea name="comment" aria-label="处理记录" rows={2} maxLength={5000} placeholder="写下进展，其他人马上能看到" value={body} onChange={(e) => setBody(e.target.value)} /></Phrases>
+      <textarea name="comment" aria-label="处理记录" rows={2} maxLength={5000} placeholder="写下进展，其他人马上能看到" value={body} onChange={(e) => setBody(e.target.value)} />
       <ErrorNote error={a.error} /><div className="row"><Button type="submit" busy={a.busy} disabled={!body.trim()}>添加记录</Button></div></form>
   );
 }

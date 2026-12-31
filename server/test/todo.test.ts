@@ -75,14 +75,12 @@ test('没有 TAM 的工单大家都看到，有人跟以后只剩这个人', asy
   await sql('update users set active = true where id = $1', ids.tam2);
 });
 
-test('驻场和工人确认：两件事合成一行，各自消失', async () => {
+test('驻场确认：确认后消失，撤销后重新出现；工人不用确认', async () => {
   const { id } = await newTicket({ siteId: ids.site });
   const v = await plan(id, 30, { workerCount: 2 });
-  assert.deepEqual(await kinds('tam', id), ['confirm_onsite', 'confirm_worker']);
+  assert.deepEqual(await kinds('tam', id), ['confirm_onsite']);
   assert.equal((await todo('tam')).rows.filter((r) => r.ticketId === id).length, 1);
   await ok('tam', 'PATCH', `/tickets/${id}/visits/${v}`, { onsiteConfirmed: true });
-  assert.deepEqual(await kinds('tam', id), ['confirm_worker']);
-  await ok('tam', 'PATCH', `/tickets/${id}/visits/${v}`, { workerConfirmed: true });
   assert.deepEqual(await kinds('tam', id), []);
   await ok('tam', 'PATCH', `/tickets/${id}/visits/${v}`, { onsiteConfirmed: false });
   assert.deepEqual(await kinds('tam', id), ['confirm_onsite'], '撤销后重新出现');

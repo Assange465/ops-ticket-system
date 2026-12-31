@@ -61,7 +61,7 @@ export function Loading({ error, retry }: { error?: Error | null; retry?: () => 
 export const Empty = ({ children }: { children: ReactNode }) => <div className="empty">{children}</div>;
 
 const TONE: Record<string, string> = {
-  new: 'warn', waiting_parts: 'warn', waiting_onsite: 'warn', waiting_worker: 'warn', waiting_revisit: 'warn', rework: 'bad',
+  new: 'warn', waiting_parts: 'warn', waiting_onsite: 'warn', waiting_revisit: 'warn', rework: 'bad',
   scheduled: 'info', in_progress: 'info', pending_review: 'info', waiting_customer: 'info', closed: 'ok', cancelled: 'mute',
 };
 export const Status = ({ value }: { value: string }) => <span className={`tag ${TONE[value] ?? ''}`}>{STATUS[value] ?? value}</span>;

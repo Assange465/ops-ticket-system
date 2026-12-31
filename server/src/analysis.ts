@@ -283,7 +283,7 @@ export async function listWaitingAnalyses(user: User, opts: { page: number; size
     pool,
     `select va.id, va.ticket_id, va.visit_id, va.seq, va.vendor_case_no, va.submitted_at, va.submitted_by,
         va.problem, va.can_collect_logs, va.no_log_reason, va.status, va.reminded_count, va.last_reminded_at,
-        t.number ticket_number, t.sr, t.title ticket_title, t.priority, t.status ticket_status,
+        t.number ticket_number, t.sr, t.summary ticket_summary, t.status ticket_status,
         p.name project_name, p.vendor, s.name site_name, tam.name tam_name, sb.name submitted_by_name
      from vendor_analyses va
      join tickets t on t.id = va.ticket_id

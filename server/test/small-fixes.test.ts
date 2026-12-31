@@ -62,9 +62,9 @@ test('导入时指定日和月的顺序', async () => {
   assert.equal((await post('/import', csv, { dateOrder: 'ymd' })).status, 400);
 });
 
-test('导入优先级；未结单又没有截止时间时按客户规则计算', async () => {
-  const [h4, bd3] = [ids['7×24×4H'], ids['3D']];
-  const cust = await ok('admin', 'POST', '/end-customers', { name: '导入客户', active: true, slaRules: [{ priority: 'P1', slaPolicyId: h4 }, { priority: null, slaPolicyId: bd3 }] });
+test('未结单又没有截止时间时按客户规则计算；表里的优先级不导入', async () => {
+  const h4 = ids['7×24×4H'];
+  const cust = await ok('admin', 'POST', '/end-customers', { name: '导入客户', active: true, slaPolicyId: h4 });
   await ok('admin', 'POST', '/projects', { code: 'IMP', name: '导入项目', vendor: '示例厂商', country: '新加坡', endCustomerId: cust.id, closePlatforms: [], badPartReturn: true, active: true });
   const day = new Date().toISOString().slice(0, 10);
   const head = 'SR,项目,机房,报修时间,SLA截止时间,SLA等级,维修状态,结单时间';
@@ -77,9 +77,8 @@ test('导入优先级；未结单又没有截止时间时按客户规则计算',
   const csv = [head, ...rows].join('\n');
   const res = await post('/import?mode=commit', csv);
   assert.equal(res.status, 200, JSON.stringify(res.body));
-  assert.match(res.body.warnings[0].message, /S1/);
   const [p1, due, s1, old] = await Promise.all(['I-P1', 'I-DUE', 'I-S1', 'I-OLD'].map(bySr));
-  assert.deepEqual([p1, due, s1, old].map((t) => [t.priority, t.sla_source, !!t.sla_due_at]), [['P1', 'customer', true], ['P2', 'none', true], ['P3', 'customer', true], ['P1', 'none', false]]);
+  assert.deepEqual([p1, due, s1, old].map((t) => [t.priority, t.sla_source, !!t.sla_due_at]), [['P3', 'customer', true], ['P3', 'none', true], ['P3', 'customer', true], ['P3', 'none', false]]);
   assert.equal(p1.sla_policy_id, h4);
 
   // 系统算出来的截止时间不算差异；同一文件再导入没有变化
@@ -87,10 +86,10 @@ test('导入优先级；未结单又没有截止时间时按客户规则计算',
   assert.deepEqual(cmp.body.diffs, []);
   assert.equal((await post('/import?mode=commit', csv, { update: true })).body.unchanged.length, 4);
 
-  // 后来补了合同截止时间：改优先级时不能再按规则冲掉
+  // 后来补了合同截止时间：改报修时间时不能再按规则冲掉
   await post('/import?mode=commit', csv.replace(',,p1,', `,${day} 20:00,p1,`), { update: true });
   const t = await bySr('I-P1');
   assert.equal(t.sla_source, 'none');
-  await ok('tam', 'PATCH', `/tickets/${t.id}`, { version: t.version, patch: { priority: 'P4' } });
+  await ok('tam', 'PATCH', `/tickets/${t.id}`, { version: t.version, patch: { reportedAt: `${day}T00:30:00+08:00` }, reason: '记错了' });
   assert.equal((await bySr('I-P1')).sla_due_at.getTime(), t.sla_due_at.getTime());
 });

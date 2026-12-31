@@ -493,7 +493,7 @@ function TemplateDialog({
                 <option value="">请选择工单</option>
                 {(ticketsQuery.data?.rows ?? []).map((t: any) => (
                   <option key={t.id} value={t.id}>
-                    {t.number}｜{t.vendor}｜{t.siteName}｜{t.title}
+                    {t.number}｜{t.vendor}｜{t.siteName}｜{t.summary}
                   </option>
                 ))}
               </Select>

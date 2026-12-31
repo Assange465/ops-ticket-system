@@ -1,5 +1,7 @@
 # 模块 C：粘贴邮件建单
 
+> 后来有改动：邮件主题现在放进故障描述的第一行，SOP 链接不再识别。见 [U-ticket-fields.md](U-ticket-fields.md)。
+
 - 分支：`agy/email-intake`
 - 只改这些文件：`server/src/parse-email.ts`（新建）、`server/src/routes/intake.ts`、`server/test/parse-email.test.ts`（新建）、`web/src/EmailPaste.tsx`
 

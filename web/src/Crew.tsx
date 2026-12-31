@@ -7,53 +7,41 @@ import { dayOf, fmt, fmtClock } from './format.ts';
 import { PersonPicker, type RosterPerson } from './PersonPicker.tsx';
 import { Area, Button, Dialog, Input, Select } from './ui.tsx';
 
-export interface Mate { userId: number; name: string; role: 'engineer' | 'support' }
-
 // ---------- 派人 ----------
 
-export interface CrewDraft { leadId: string; supportId: string; mates: Mate[] }
-export function draftOf(visit: any, l2Id?: number | null): CrewDraft {
-  if (!visit) return { leadId: '', supportId: l2Id ? String(l2Id) : '', mates: [] };
-  const mates = (visit.crew as CrewMember[]).filter((c) => c.userId !== visit.engineerId && c.userId !== visit.supportId);
-  return { leadId: String(visit.engineerId ?? ''), supportId: String(visit.supportId ?? ''), mates: mates.map(({ userId, name, role }) => ({ userId, name, role: role === 'support' ? 'support' : 'engineer' })) };
+export interface Mate { userId: number; name: string }
+/** 工程师的第一位是主负责人 */
+export interface CrewDraft { engineers: Mate[]; supports: Mate[] }
+export function draftOf(visit: any, t: { l2Id?: number | null; l2Name?: string | null }): CrewDraft {
+  if (!visit) return { engineers: [], supports: t.l2Id ? [{ userId: t.l2Id, name: t.l2Name ?? '二线' }] : [] };
+  const crew = visit.crew as CrewMember[];
+  const pick = (support: boolean, first: number | null) => crew.filter((c) => (c.role === 'support') === support)
+    .sort((a, b) => Number(b.userId === first) - Number(a.userId === first)).map(({ userId, name }) => ({ userId, name }));
+  return { engineers: pick(false, visit.engineerId), supports: pick(true, visit.supportId) };
 }
-/** 第一位现场支持放在其他支持的前面，和原来的顺序一致 */
 export const crewBody = (d: CrewDraft) => [
-  ...(d.leadId ? [{ userId: Number(d.leadId), role: 'lead' }] : []), ...d.mates.filter((m) => m.role === 'engineer').map((m) => ({ userId: m.userId, role: 'engineer' })),
-  ...(d.supportId ? [{ userId: Number(d.supportId), role: 'support' }] : []), ...d.mates.filter((m) => m.role === 'support').map((m) => ({ userId: m.userId, role: 'support' })),
+  ...d.engineers.map((m, i) => ({ userId: m.userId, role: i ? 'engineer' : 'lead' })), ...d.supports.map((m) => ({ userId: m.userId, role: 'support' })),
 ];
 
-const info = (p: RosterPerson | undefined, roster: boolean) => p && [roster && p.statusLabel, `当天 ${p.dayVisits} 单，手上 ${p.openVisits} 单`].filter(Boolean).join('，');
+/** 一个框里选几个人 */
+function People({ label, role, value, onChange, at, taken, lead, hint }: { label: string; role?: string; value: Mate[]; onChange: (v: Mate[]) => void; at?: string; taken: Mate[]; lead?: boolean; hint?: string }) {
+  const toggle = (_: string, p: RosterPerson | null) => { if (p) onChange(value.some((m) => m.userId === p.id) ? value.filter((m) => m.userId !== p.id) : [...value, { userId: p.id, name: p.name }]); };
+  return (
+    <PersonPicker label={label} role={role} at={at} value="" onChange={toggle} chosen={value} allowEmpty={false} excludeIds={taken.map((m) => m.userId)} placeholder={value.length ? '再选一位，或输入姓名搜索' : undefined} hint={hint}>
+      {value.length > 0 && <ul className="chosen" aria-label={`选中的${label}`}>{value.map((m, i) => (
+        <li key={m.userId}><span>{m.name}{lead && i === 0 && value.length > 1 && <small>主负责人</small>}</span>
+          {lead && i > 0 && <Button kind="quiet" aria-label={`把${m.name}设为主负责人`} onClick={() => onChange([m, ...value.filter((x) => x !== m)])}>设为主负责人</Button>}
+          <Button kind="quiet" aria-label={`移除${m.name}`} onClick={() => onChange(value.filter((x) => x !== m))}>✕</Button></li>))}</ul>}
+    </PersonPicker>
+  );
+}
 
 export function CrewFields({ value: d, onChange, at }: { value: CrewDraft; onChange: (d: CrewDraft) => void; at?: string }) {
-  const people = useApi<{ rows: RosterPerson[] }>(at ? `/roster/people?at=${encodeURIComponent(at)}` : '/roster/people', { keep: true }).data?.rows ?? [];
-  const roster = people.some((p) => p.status !== 'unscheduled');
-  const [adding, setAdding] = useState(false);
-  const taken = [d.leadId, d.supportId, ...d.mates.map((m) => m.userId)].filter(Boolean).map(Number);
-  const nameOf = (id: string) => people.find((p) => String(p.id) === id)?.name ?? '工程师';
-  const setMate = (id: number, patch: Partial<Mate>) => onChange({ ...d, mates: d.mates.map((m) => (m.userId === id ? { ...m, ...patch } : m)) });
-  /** 清空主负责人时，由下一位工程师接上 */
-  const setLead = (leadId: string) => {
-    const next = leadId ? undefined : d.mates.find((m) => m.role === 'engineer');
-    onChange(next ? { ...d, leadId: String(next.userId), mates: d.mates.filter((m) => m !== next) } : { ...d, leadId });
-  };
-  const promote = (m: Mate) => onChange({ ...d, leadId: String(m.userId),
-    mates: d.leadId ? d.mates.map((x) => (x === m ? { userId: Number(d.leadId), name: nameOf(d.leadId), role: 'engineer' } : x)) : d.mates.filter((x) => x !== m) });
   return (
-    <>
-      <div className="grid">
-        <PersonPicker label={d.mates.some((m) => m.role === 'engineer') ? '主负责人' : '一线工程师'} role="l1" at={at} value={d.leadId} onChange={setLead} excludeIds={taken} />
-        <PersonPicker label="现场支持" at={at} value={d.supportId} onChange={(supportId) => onChange({ ...d, supportId })} excludeIds={taken} />
-      </div>
-      {d.mates.length > 0 && <ul className="lines crew" aria-label="同行的人">{d.mates.map((m) => (
-        <li key={m.userId}><div><b>{m.name}</b><div><small>{info(people.find((p) => p.id === m.userId), roster)}</small></div></div>
-          <div className="row"><Select label={`${m.name}的分工`} value={m.role} onChange={(e) => setMate(m.userId, { role: e.target.value as Mate['role'] })}><option value="engineer">工程师</option><option value="support">现场支持</option></Select>
-            {m.role === 'engineer' && <Button onClick={() => promote(m)}>设为主负责人</Button>}
-            <Button kind="quiet" aria-label={`移除${m.name}`} onClick={() => onChange({ ...d, mates: d.mates.filter((x) => x !== m) })}>移除</Button></div></li>))}</ul>}
-      {adding ? <PersonPicker label="同行的人" at={at} value="" allowEmpty={false} excludeIds={taken} hint="选中后加到名单里，可以接着加下一位"
-        onChange={(id, p) => { if (!p) return; if (p.roles.includes('l1') && !d.leadId) onChange({ ...d, leadId: id }); else onChange({ ...d, mates: [...d.mates, { userId: p.id, name: p.name, role: p.roles.includes('l1') ? 'engineer' : 'support' }] }); }} />
-        : <div><Button onClick={() => setAdding(true)}>再加一个人</Button></div>}
-    </>
+    <div className="grid">
+      <People label="一线工程师" role="l1" at={at} lead value={d.engineers} taken={d.supports} onChange={(engineers) => onChange({ ...d, engineers })} hint={d.engineers.length > 1 ? undefined : '可以选几个人，第一位是主负责人'} />
+      <People label="现场支持" at={at} value={d.supports} taken={d.engineers} onChange={(supports) => onChange({ ...d, supports })} />
+    </div>
   );
 }
 

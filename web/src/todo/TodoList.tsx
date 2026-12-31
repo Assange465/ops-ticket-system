@@ -12,7 +12,7 @@ import { useSteady, type Item, type Line, type Todo } from './steady.ts';
 
 /** 用窗口处理完以后，这一行写什么 */
 const AFTER: Record<string, string> = {
-  dispatch: '已派人', confirm_onsite: '已改约', confirm_worker: '已改约', part_late: '已改约', not_arrived: '已改约', close: '已结单', follow_up: '已更新跟进', part_handle: '备件已更新', part_return: '已登记归还',
+  dispatch: '已派人', confirm_onsite: '已改约', part_late: '已改约', not_arrived: '已改约', close: '已结单', follow_up: '已更新跟进', part_handle: '备件已更新', part_return: '已登记归还',
 };
 /** 在这一页点一次就完成的事。undo 只是把同一个值改回去 */
 interface Done { id: string; ticketId: number; itemKey?: string; text: string; saving: boolean; undo?: Undo }
@@ -155,12 +155,12 @@ function TodoRow({ l, tab, done, setDone, open, link }: { l: Line; tab: string; 
     <tbody ref={li} className={`${urgent} ${l.gone ? 'gone' : ''}`}>
       {rows.map((r, i) => (
         <tr key={r.key} className={i ? 'sub' : undefined}>
-          {i ? <td className="c-blank" colSpan={6} /> : <TicketCells t={t} link={link(t.id)} due={<Due l={l} tab={tab} />} left={<Remaining l={l} tab={tab} />} />}
+          {i ? <td className="c-blank" colSpan={5} /> : <TicketCells t={t} link={link(t.id)} due={<Due l={l} tab={tab} />} left={<Remaining l={l} tab={tab} />} />}
           <td className="c-step">{r.step}</td>
           <td className="c-who">{!i && <Engineer name={t.engineerName} open={!l.gone} />}</td>
           <td className="c-acts"><div className="acts">{r.acts}</div></td>
         </tr>))}
-      {err && <tr className="sub"><td colSpan={9}><ErrorNote error={err} /></td></tr>}
+      {err && <tr className="sub"><td colSpan={8}><ErrorNote error={err} /></td></tr>}
     </tbody>
   );
 }

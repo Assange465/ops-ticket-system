@@ -51,16 +51,16 @@ main:has(.sheet) { padding: 0; gap: 0; }
 .sheet-table tbody tr { height: 48px; } .sheet-table tbody tr.sub { height: 36px; } .sheet-table tbody { border-bottom: 1px solid var(--line); } .tickets tbody tr { border-bottom: 1px solid var(--line); }
 .sheet-table tbody tr:hover { background: none; } .todo-sheet tbody:hover, .tickets tbody tr:not(.group):hover { background: var(--sunken); }
 .sheet-table td > small, .sheet-table .c-step small { display: block; } .sheet-table b { font-weight: 600; } .sheet-table .group small { font-weight: 400; }
-.sheet-table .c-due > small { white-space: nowrap; font-variant-numeric: normal; } .sheet-table :is(.c-title, .c-step, .c-who) { word-break: keep-all; } .sheet-table .c-title a { color: var(--ink); } .sheet-table :is(.c-left, .c-prio) { white-space: nowrap; }
+.sheet-table .c-due > small { white-space: nowrap; font-variant-numeric: normal; } .sheet-table :is(.c-title, .c-step, .c-who) { word-break: keep-all; } .sheet-table .c-title a { color: var(--ink); } .sheet-table .c-left { white-space: nowrap; }
 .todo-sheet tbody.late > tr > :first-child, .tickets tr.late > :first-child { box-shadow: inset 4px 0 var(--bad-bar); } .todo-sheet tbody.soon > tr > :first-child, .tickets tr.soon > :first-child { box-shadow: inset 4px 0 var(--warn-bar); }
 /* 行上的 late、soon 只管竖条，文字的颜色由单元格自己定 */
 .sheet-table :is(tbody, tr):is(.late, .soon), .job-card:is(.late, .soon), .next:is(.late, .soon), .todo-list > li:is(.late, .soon) { color: inherit; font-weight: inherit; }
 .sheet-table .gone, .mark { color: var(--dim); }
 .tickets .group { background: var(--sunken); } .tickets .group th { position: static; height: 34px; background: none; color: var(--ink); font-size: var(--m); font-weight: 400; } .tickets .group > :last-child > * { margin-right: 14px; } .sheet-table tbody tr.group { height: 34px; }
 .tickets .picked { background: var(--sunken); } .pick-cell { display: grid; place-items: center start; } input.pick { width: 16px; height: 16px; margin: 0; cursor: pointer; }
-.c-pick { width: 40px; } .c-due { width: 128px; } .c-left { width: 126px; } .c-no { width: 128px; } .c-prio { width: 54px; } .c-title { width: 15%; } .c-site { width: 126px; } .c-who { width: 72px; } .c-acts { width: 150px; } .c-status { width: 98px; } .c-visit { width: 140px; } .c-tam { width: 82px; } .tickets .c-title { width: auto; }
+.c-pick { width: 40px; } .c-due { width: 128px; } .c-left { width: 126px; } .c-no { width: 128px; } .c-title { width: 15%; } .c-site { width: 126px; } .c-who { width: 72px; } .c-acts { width: 150px; } .c-status { width: 98px; } .c-visit { width: 140px; } .c-tam { width: 82px; } .tickets .c-title { width: auto; }
 /* 宽的窗口：多出来的宽度分给各列，不全堆在一列里 */
-@media (min-width: 1600px) { .c-due, .c-left { width: 140px; } .c-no { width: 160px; } .c-prio { width: 64px; } .c-title { width: 16%; } .c-site { width: 170px; } .c-who { width: 110px; } .c-acts { width: 180px; } .tickets :is(.c-title, .c-site) { width: auto; } .c-status { width: 140px; } .c-visit { width: 190px; } .c-tam { width: 110px; } }
+@media (min-width: 1600px) { .c-due, .c-left { width: 140px; } .c-no { width: 160px; } .c-title { width: 16%; } .c-site { width: 170px; } .c-who { width: 110px; } .c-acts { width: 180px; } .tickets :is(.c-title, .c-site) { width: auto; } .c-status { width: 140px; } .c-visit { width: 190px; } .c-tam { width: 110px; } }
 @media (min-width: 1400px) { .cols.flow { grid-template-columns: minmax(0, 2fr) minmax(340px, 1fr); } }
 .sheet > .pager { padding: 8px 16px; } .sheet > .bulk { margin-top: auto; }
 .todo-fresh { position: sticky; top: 4px; height: 0; z-index: 3; display: grid; justify-items: center; }
@@ -112,7 +112,7 @@ body:has(.job-bar) .toasts { bottom: auto; top: 108px; }
   .sheet-table tr > td, .sheet-table tr > :first-child, .sheet-table tr > :last-child { display: block; width: auto; padding: 0; } .sheet-table td:empty, .sheet-table .c-blank { display: none; }
   .sheet-table td > small { display: inline; } .sheet-table td:is(.c-site, .c-title, .c-visit, .c-due) > small { margin-left: 8px; }
   .todo-sheet tbody:is(.late, .soon) > tr > :first-child, .tickets tr:is(.late, .soon) > :first-child { box-shadow: none; } .todo-sheet tbody.late, .tickets tr.late { box-shadow: inset 4px 0 var(--bad-bar); } .todo-sheet tbody.soon, .tickets tr.soon { box-shadow: inset 4px 0 var(--warn-bar); }
-  .sheet-table .wide { display: none; } .c-left { order: 1; } .c-due { order: 2; color: var(--dim); } .c-prio { order: 3; } .c-no { order: 4; margin-left: auto; } .c-due, .c-no { font-size: var(--s); }
+  .sheet-table .wide { display: none; } .c-left { order: 1; } .c-due { order: 2; color: var(--dim); } .c-no { order: 4; margin-left: auto; } .c-due, .c-no { font-size: var(--s); }
   .sheet-table tbody tr:not(.group, .sub)::before { content: ""; order: 5; flex-basis: 100%; } .c-title { order: 6; } .c-site { order: 7; color: var(--dim); }
   .sheet-table tbody tr:not(.group, .sub)::after { content: ""; order: 8; flex-basis: 100%; } .c-step { order: 9; flex: 1 1 0; } .c-who { order: 10; } .sheet-table .c-acts { order: 11; flex: 1 0 100%; }
   .tickets .c-title { font-weight: 600; } .tickets .c-title > small { font-weight: 400; } .c-status { order: 9; } .c-visit { order: 10; } .c-tam { order: 11; margin-left: auto; } .c-tam::before { content: "TAM "; color: var(--dim); font-size: var(--s); } .sheet-table .c-status > small { margin-left: 6px; }

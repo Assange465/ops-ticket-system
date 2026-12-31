@@ -7,7 +7,7 @@ before(setup);
 after(teardown);
 const later = (h: number) => new Date(Date.now() + h * 3600_000).toISOString();
 
-test('完整流程：备件 → 驻场 → 工人 → 上门 → 二次上门 → 审核 → 客户关单 → 结单', async () => {
+test('完整流程：备件 → 驻场 → 上门 → 二次上门 → 审核 → 客户关单 → 结单', async () => {
   const { id } = await newTicket({ siteId: ids.site, parts: [{ name: '硬盘', pn: 'HD-1' }] });
   let t = await get(id);
   assert.equal(t.status, 'waiting_parts');
@@ -19,8 +19,6 @@ test('完整流程：备件 → 驻场 → 工人 → 上门 → 二次上门 �
   await ok('keeper', 'PATCH', `/tickets/${id}/parts/${part}`, { status: 'arrived', sn: 'NEW-1' });
   assert.equal((await get(id)).status, 'waiting_onsite');
   await ok('tam', 'PATCH', `/tickets/${id}/visits/${v1}`, { onsiteConfirmed: true });
-  assert.equal((await get(id)).status, 'waiting_worker');
-  await ok('tam', 'PATCH', `/tickets/${id}/visits/${v1}`, { workerConfirmed: true });
   assert.equal((await get(id)).status, 'scheduled');
 
   await ok('l1a', 'POST', `/tickets/${id}/parts/${part}/pick`);
@@ -66,7 +64,7 @@ test('完整流程：备件 → 驻场 → 工人 → 上门 → 二次上门 �
   await ok('tam', 'POST', `/tickets/${id}/closures/${t.closures[0].id}`, { closed: true });
   const blocked = await call('tam', 'POST', `/tickets/${id}/close`, {});
   assert.equal(blocked.status, 409);
-  assert.equal(blocked.body.error, 'needs_reason');
+  assert.equal(blocked.body.error, 'blocked');
   await ok('tam', 'POST', `/tickets/${id}/closures/${t.closures[1].id}`, { closed: true });
   await ok('tam', 'POST', `/tickets/${id}/close`, {});
   t = await get(id);
@@ -83,7 +81,7 @@ test('完整流程：备件 → 驻场 → 工人 → 上门 → 二次上门 �
 
 test('没派人的工单不能结单', async () => {
   const { id } = await newTicket();
-  const r = await call('tam', 'POST', `/tickets/${id}/close`, { overrideReason: '强行结单' });
+  const r = await call('tam', 'POST', `/tickets/${id}/close`, {});
   assert.equal(r.status, 409);
   assert.equal(r.body.details.blockers[0].code, 'not_requested');
 });
@@ -118,16 +116,16 @@ test('同时编辑：不同字段都保留，同一字段提示冲突', async ()
   const { id } = await newTicket();
   const { version } = await get(id);
   await Promise.all([
-    ok('l2', 'PATCH', `/tickets/${id}`, { version, patch: { title: '新标题' } }),
-    ok('tam', 'PATCH', `/tickets/${id}`, { version, patch: { priority: 'P1' } }),
+    ok('l2', 'PATCH', `/tickets/${id}`, { version, patch: { description: '新描述' } }),
+    ok('tam', 'PATCH', `/tickets/${id}`, { version, patch: { highRisk: true } }),
   ]);
   const t = await get(id);
-  assert.equal(t.title, '新标题');
-  assert.equal(t.priority, 'P1');
-  const r = await call('l2', 'PATCH', `/tickets/${id}`, { version, patch: { title: '另一个标题' } });
+  assert.equal(t.description, '新描述');
+  assert.equal(t.highRisk, true);
+  const r = await call('l2', 'PATCH', `/tickets/${id}`, { version, patch: { description: '另一个描述' } });
   assert.equal(r.status, 409);
-  assert.equal(r.body.details.fields[0].current, '新标题');
-  assert.equal((await get(id)).title, '新标题');
+  assert.equal(r.body.details.fields[0].current, '新描述');
+  assert.equal((await get(id)).description, '新描述');
 });
 
 test('20 人同时建单和写记录，单号不重复，记录不丢失', async () => {
@@ -142,7 +140,7 @@ test('20 人同时建单和写记录，单号不重复，记录不丢失', async
 
 test('同一个 SR 不能重复建单，返回原工单；取消后可以重建', async () => {
   const a = await newTicket({ sr: 'SR-DUP-1' });
-  const results = await Promise.all([1, 2, 3].map(() => call('tam', 'POST', '/tickets', { sr: ' sr-dup-1 ', projectId: ids.project, siteId: ids.site, title: 'x', reportedAt: later(-1) })));
+  const results = await Promise.all([1, 2, 3].map(() => call('tam', 'POST', '/tickets', { sr: ' sr-dup-1 ', projectId: ids.project, siteId: ids.site, description: 'x', reportedAt: later(-1) })));
   for (const r of results) { assert.equal(r.status, 409); assert.equal(r.body.details.ticket.id, a.id); }
   await ok('tam', 'POST', `/tickets/${a.id}/cancel`, { reason: '建错了' });
   assert.notEqual((await newTicket({ sr: 'SR-DUP-1' })).id, a.id);
@@ -189,17 +187,31 @@ test('取消工单：没领走的库存放回，厂商发来的和领走的由�
   assert.deepEqual(await todo(), []);
 });
 
-test('结单时没有登记使用情况的备件，库管可以登记退回', async () => {
+test('修好后没有登记使用情况的备件：不能结单，库管登记退回后可以；远程解决时自动放回', async () => {
   const item = (await ok('keeper', 'POST', '/stock', { name: '风扇', pn: 'F1', sn: 'CLS-1', warehouse: '示例仓' })).id;
   const { id } = await newTicket({ parts: [{ name: '风扇' }] });
   const p = (await get(id)).parts[0].id;
   await ok('keeper', 'PATCH', `/tickets/${id}/parts/${p}`, { stockItemId: item });
   assert.equal((await call('keeper', 'POST', `/tickets/${id}/parts/${p}/return`, { to: 'warehouse' })).status, 409, '没有结单时要走正常流程');
-  await ok('l2', 'POST', `/tickets/${id}/resolve-remote`, { resolution: '重启后恢复' });
-  await ok('tam', 'POST', `/tickets/${id}/close`, { overrideReason: '客户已确认' });
+  const v = (await ok('tam', 'POST', `/tickets/${id}/visits`, { scheduledAt: later(1), engineerId: ids.l1a })).id;
+  await ok('l1a', 'POST', `/tickets/${id}/visits/${v}/arrive`, {});
+  await ok('l1a', 'POST', `/tickets/${id}/visits/${v}/finish`, { result: 'fixed', findings: 'x', actionTaken: '重启后恢复' });
+  await ok('l2', 'POST', `/tickets/${id}/visits/${v}/review`, { approve: true, note: '没有照片' });
+  for (const c of (await get(id)).closures) await ok('tam', 'POST', `/tickets/${id}/closures/${c.id}`, { closed: true });
+  const wait = await call('tam', 'POST', `/tickets/${id}/close`, {});
+  assert.deepEqual([wait.status, wait.body.details.blockers.map((b: any) => b.code)], [409, ['parts']], '备件没有登记完也不能结单');
   await ok('keeper', 'POST', `/tickets/${id}/parts/${p}/return`, { to: 'warehouse' });
+  await ok('tam', 'POST', `/tickets/${id}/close`, {});
   assert.equal((await pool.query('select status from stock_items where id = $1', [item])).rows[0].status, 'in_stock');
   assert.equal((await get(id)).parts[0].status, 'unused');
+
+  // 远程解决时没有人去现场，分配了还没领的直接放回库存，不会卡住结单
+  const far = await newTicket({ parts: [{ name: '风扇' }] });
+  await ok('keeper', 'PATCH', `/tickets/${far.id}/parts/${(await get(far.id)).parts[0].id}`, { stockItemId: item });
+  await ok('l2', 'POST', `/tickets/${far.id}/resolve-remote`, { resolution: '重启后恢复' });
+  assert.equal((await pool.query('select status from stock_items where id = $1', [item])).rows[0].status, 'in_stock');
+  for (const c of (await get(far.id)).closures) await ok('tam', 'POST', `/tickets/${far.id}/closures/${c.id}`, { closed: true });
+  await ok('tam', 'POST', `/tickets/${far.id}/close`, {});
 });
 
 test('以前取消时卡住的库存，升级后放回', async () => {

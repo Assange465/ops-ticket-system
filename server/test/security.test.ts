@@ -34,7 +34,7 @@ test('角色权限由服务器检查', async () => {
   const denied: [string, string, string, unknown][] = [
     ['keeper', 'POST', `/tickets/${id}/close`, {}],
     ['keeper', 'POST', `/tickets/${id}/cancel`, { reason: 'x' }],
-    ['keeper', 'PATCH', `/tickets/${id}`, { version: 1, patch: { title: 'x' } }],
+    ['keeper', 'PATCH', `/tickets/${id}`, { version: 1, patch: { description: 'x' } }],
     ['l1a', 'PATCH', `/tickets/${id}/visits/${v}`, { engineerId: null }],
     ['l1a', 'PATCH', `/tickets/${id}/parts/${part}`, { status: 'arrived' }],
     ['l1a', 'POST', `/tickets/${id}/visits/${v}/review`, { approve: true }],
@@ -57,7 +57,7 @@ test('一线不能审核自己；补登时间必须写原因', async () => {
 });
 
 test('拒绝脚本链接、伪装文件、多余字段和跨站请求', async () => {
-  const base = { projectId: ids.project, siteId: ids.site, title: 'x', reportedAt: new Date().toISOString() };
+  const base = { projectId: ids.project, siteId: ids.site, description: 'x', reportedAt: new Date().toISOString() };
   assert.equal((await call('tam', 'POST', '/tickets', { ...base, sr: 'S1', sopUrl: 'javascript:alert(1)' })).status, 400);
   assert.equal((await call('tam', 'POST', '/tickets', { ...base, sr: 'S1', status: 'closed' })).status, 400);
   assert.equal((await call('tam', 'POST', '/tickets', { ...base, sr: 'S1' }, { 'x-requested-with': '' })).status, 403);

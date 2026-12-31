@@ -15,7 +15,7 @@ import { zipEntries, zipRead } from './zip.ts';
 export const MAX_FILE = 50 * 1024 * 1024;
 const MAX_TEXT = 500_000;
 const TIMEOUT = 20_000;
-const TYPES = '只支持 JPG、PNG、WebP、HEIC、PDF、DOCX、XLSX、MP4、TXT、LOG';
+const TYPES = '只支持 JPG、PNG、WebP、HEIC、PDF、DOCX、XLSX、PPTX、MP4、TXT、LOG';
 
 export type TextState = 'ok' | 'empty' | 'failed' | 'none';
 interface Kind { mime: string; ext: string }
@@ -41,7 +41,7 @@ async function readText(full: string): Promise<string | null> {
 const SCRIPT = /^\s*(<!doctype|<html|<head|<body|<svg|<script|<\?xml|<\?php|#!)/i;
 
 /** 只看内容判断类型，不相信扩展名。TXT 和 LOG 没有特征，要能读成文字，扩展名也要对 */
-async function detect(full: string, size: number, filename: string): Promise<{ kind: Kind; text?: string } | null> {
+export async function detect(full: string, size: number, filename: string): Promise<{ kind: Kind; text?: string } | null> {
   const f = await open(full);
   try {
     const head = Buffer.alloc(32);
@@ -56,6 +56,7 @@ async function detect(full: string, size: number, filename: string): Promise<{ k
       const xml = (await zipRead(f, types, 1024 * 1024).catch(() => Buffer.alloc(0))).toString('utf8');
       if (xml.includes('wordprocessingml.document.main+xml')) return { kind: { mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', ext: 'docx' } };
       if (xml.includes('spreadsheetml.sheet.main+xml')) return { kind: { mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', ext: 'xlsx' } };
+      if (xml.includes('presentationml.presentation.main+xml')) return { kind: { mime: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', ext: 'pptx' } };
       return null;
     }
   } finally { await f.close(); }

@@ -1,5 +1,7 @@
 # 模块 Q：工单页顺序和连续处理
 
+> 后来有改动：结单窗口不再勾选平台，也不能写原因跳过检查。见 [U-ticket-fields.md](U-ticket-fields.md)。
+
 - 状态：已完成，由 Claude 编写。测试库：`ops_test_q`
 - **前置：模块 E、N、P 已合并，并且 main 里有 `server/migrations/007_comment_edits.sql`。** 要改同样的文件，不能提前开始
 - 模块 K 要等本模块合并后再开始
