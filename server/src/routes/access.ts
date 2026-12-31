@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { DateTime } from 'luxon';
 import { z } from 'zod';
-import { accessCsv, importAccess } from '../access/import.ts';
+import { accessCsv, accessWorkbook, importAccess } from '../access/import.ts';
 import { STATUSES } from '../access/rules.ts';
 import * as a from '../access/store.ts';
 import { me, need } from '../auth.ts';
@@ -10,7 +10,8 @@ import { badRequest } from '../errors.ts';
 import * as s from '../schemas.ts';
 
 const idOf = (req: FastifyRequest) => s.parse(z.object({ id: s.id }), req.params).id;
-const person = z.strictObject({ id: s.id.optional(), userId: s.id.nullish(), name: s.text(100), company: s.optText(100) });
+const person = z.strictObject({ id: s.id.optional(), userId: s.id.nullish(), name: s.text(100), company: s.optText(100),
+  idNo: s.optText(50), visa: s.optText(100), phone: s.optText(40), copyFrom: s.id.optional() });
 const request = z.strictObject({
   siteId: s.id, projectId: s.id.nullish(), ticketId: s.id.nullish(), reason: s.text(500), plannedIn: s.time, plannedOut: s.time, note: s.optText(1000),
   people: z.array(person).min(1, '至少要有一个人').max(200, '一张申请最多 200 人'), confirmed: z.boolean().default(false),
@@ -30,6 +31,14 @@ const filterOf = (req: FastifyRequest): a.Filter => {
 export default async function access(app: FastifyInstance) {
   app.get('/access', async (req) => a.list(me(req), filterOf(req), config.timezone));
   app.get('/access/export', async (req, reply) => {
+    const { personal, ...query } = req.query as Record<string, unknown>;
+    if (personal !== undefined) {
+      const user = need(req, 'access');
+      const { rows } = await a.list(user, filterOf({ query } as FastifyRequest), config.timezone, true);
+      const file = await accessWorkbook(rows, await a.personalExport(user, rows));
+      reply.header('content-type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').header('content-disposition', `attachment; filename*=UTF-8''${encodeURIComponent('入室登记（含证件和电话）.xlsx')}`);
+      return file;
+    }
     const { rows } = await a.list(me(req), filterOf(req), config.timezone, true);
     reply.header('content-type', 'text/csv; charset=utf-8').header('content-disposition', `attachment; filename*=UTF-8''${encodeURIComponent('入室登记.csv')}`);
     return accessCsv(rows);
@@ -40,6 +49,8 @@ export default async function access(app: FastifyInstance) {
     return a.create(need(req, 'access'), b, confirmed);
   });
   app.get('/access/:id', async (req) => a.detail(me(req), idOf(req)));
+  // 不用 POST，提交编号会把返回内容存进数据库
+  app.get('/access/:id/personal', async (req) => a.personal(me(req), idOf(req)));
   app.put('/access/:id', async (req) => {
     const { confirmed, version, ...b } = s.parse(request.extend({ version: s.id }), req.body);
     return a.edit(need(req, 'access'), idOf(req), version, b, confirmed);

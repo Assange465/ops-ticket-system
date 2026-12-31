@@ -267,7 +267,7 @@ await createCase(l2, { title: '更换电源后仍然报警', symptom: '更换电
 // 入室登记：一批人一起进场，进展不同
 const at = (h: number) => new Date(Date.now() + h * 3600_000);
 const crew = (names: string[], company: string) => names.map((name) => ({ name, company }));
-const soon = await createAccess(tam, { siteId: sg, projectId: pa, ticketId: analysed ?? null, reason: '设备维修', plannedIn: at(2), plannedOut: at(6), note: null, people: [{ userId: l1.id, name: l1.name }, ...crew(['John Smith', '钱小满', '孙一舟'], '示例服务公司')] }, true);
+const soon = await createAccess(tam, { siteId: sg, projectId: pa, ticketId: analysed ?? null, reason: '设备维修', plannedIn: at(2), plannedOut: at(6), note: null, people: [{ userId: l1.id, name: l1.name }, { name: 'John Smith', company: '示例服务公司', idNo: 'DEMO-ID-0001', visa: '工作签证，2028-06 到期', phone: '000-0000-0101' }, ...crew(['钱小满', '孙一舟'], '示例服务公司')] }, true);
 const crewIds = (await pool.query('select id from access_people where request_id = $1 order by position', [soon.id])).rows.map((r) => ({ id: r.id as number, from: 'todo' as const }));
 await setStatus(tam, { people: crewIds.slice(0, 3), status: 'approved' });
 await setStatus(tam, { people: crewIds.slice(3), status: 'rejected', reason: '名单里的公司写错了，要重新提交' });
