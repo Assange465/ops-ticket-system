@@ -27,6 +27,8 @@ docker compose logs app | grep 初始密码      # ADMIN_PASSWORD 留空时看�
 
 用 `admin` 登录，然后在“设置”里依次添加账号、机房、项目，检查 SLA 规则，填好各国节假日。
 
+需要盘点、调拨、扫码和低库存提醒时，再启用[库管系统](inventory.md)。
+
 ## HTTPS
 
 服务默认只监听本机。用 Caddy 时两行就够，证书会自动申请：
@@ -53,7 +55,7 @@ location / {
 ## 备份和恢复
 
 ```bash
-sh scripts/backup.sh                              # 数据库和附件，保留最近 30 天
+sh scripts/backup.sh                              # 数据库和附件（包括库管系统），保留最近 30 天
 sh scripts/restore.sh backups/20261231-020000     # 会覆盖现有数据，需要输入 yes 确认
 ```
 

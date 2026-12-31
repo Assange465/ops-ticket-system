@@ -7,7 +7,7 @@
 | A 统计报表 | 已合并 | agy | [A-reports.md](A-reports.md) |
 | B Excel/CSV 导入导出 | 已合并 | agy | [B-import-export.md](B-import-export.md) |
 | C 粘贴邮件建单 | 已合并 | agy | [C-email-intake.md](C-email-intake.md) |
-| 库存对接开源库管系统（迁移 002） | `claude/project-thread-ob69xa` | Claude | 进行中 |
+| 库存对接开源库管系统（迁移 002） | `claude/project-thread-ob69xa` | Claude | [inventory.md](../inventory.md) |
 | D 自定义 SLA（迁移 003） | `agy/custom-sla` | agy | [D-custom-sla.md](D-custom-sla.md) |
 | E 按厂商配置流程（迁移 004） | `agy/vendor-profiles` | agy | [E-vendor-profiles.md](E-vendor-profiles.md) |
 | F 旧系统数据迁移（迁移 005） | `agy/migration` | agy | [F-migration.md](F-migration.md) |

@@ -1,0 +1,24 @@
+{
+	admin off
+	servers {
+		# 外层 HTTPS 反向代理传来的真实协议和地址
+		trusted_proxies static private_ranges
+	}
+}
+:80 {
+	# 图片和附件：先问 InvenTree 是否已登录，再发送文件
+	handle /media/* {
+		forward_auth inventree:8000 {
+			uri /auth/
+		}
+		root * /data/inventree
+		header {
+			Content-Security-Policy "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox"
+			X-Content-Type-Options nosniff
+		}
+		file_server
+	}
+	handle {
+		reverse_proxy inventree:8000
+	}
+}
