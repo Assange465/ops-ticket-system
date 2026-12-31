@@ -1,7 +1,7 @@
 # 模块 E：按厂商配置流程
 
 - 分支：`agy/vendor-profiles`，测试库：`ops_test_e`
-- 前置：**模块 D 和库存对接（迁移 002）都合并到 `main` 之后才能开始**，三者会改到同一批文件
+- 前置：模块 D 和库存对接（迁移 002）已合并，从最新的 `main` 开始
 - 只改这些文件：`server/migrations/004_vendor_profiles.sql`（新建）、`server/src/{schemas,tickets,workflow,actions,seed}.ts`、`server/src/routes/{catalog,tickets}.ts`、`server/test/vendor.test.ts`（新建）、`web/src/form.tsx`、`web/src/pages/{Admin,NewTicket,Ticket,Field,Reviews}.tsx`
 - `actions.ts` 里“备件”那一段不要动
 
@@ -10,6 +10,8 @@
 ## 1. 厂商配置
 
 新表 `vendors`，迁移时按现有 `projects.vendor` 里不重复的名字各建一条。`projects.vendor` 继续保存名称，保存项目时如果没有对应厂商就自动建一条默认配置。厂商改名时同步更新项目。
+
+数据导入（`exchange/import.ts`，不要改）会直接新建项目，这时可能还没有对应的厂商配置，按默认配置处理，并在设置里显示出来让管理员补上。导入的工单没有自定义字段，编辑它们时不能报错。
 
 | 字段 | 含义 | 默认 |
 |---|---|---|
