@@ -7,6 +7,7 @@ import {
 } from './form.tsx';
 import { fmt, inline, isDiskName, PART, siteTime, span, toInput } from './format.ts';
 import { Upload } from './Photos.tsx';
+import { Phrases } from './Phrases.tsx';
 import { useSession } from './session.tsx';
 import { Area, Button, Check, Dialog, Input, Select } from './ui.tsx';
 import { undoneItems, useChecklist, VisitChecklist } from './VisitChecklist.tsx';
@@ -400,9 +401,9 @@ export function FinishDialog({ t: opened, visit, onClose }: Props & { visit: any
         )}
         <fieldset><legend>处理结果</legend><div className="choice">
           {[['fixed', '已修好'], ['revisit', '需要再次上门']].map(([k, label]) => <label key={k}><input type="radio" name="result" required value={k} checked={v.result === k} onChange={() => set({ result: k })} />{label}</label>)}</div></fieldset>
-        <Area label="故障情况" required maxLength={5000} {...bind('findings')} />
-        <Area label={v.result === 'revisit' ? '这次做了什么' : '解决方案'} required={v.result === 'fixed'} maxLength={5000} {...bind('actionTaken')} />
-        {v.result === 'revisit' && <Area label="下步计划" required maxLength={2000} {...bind('nextPlan')} />}
+        <Phrases use="findings" t={t} value={v.findings} onChange={(findings) => set({ findings })}><Area label="故障情况" required maxLength={5000} {...bind('findings')} /></Phrases>
+        <Phrases use="action" t={t} value={v.actionTaken} onChange={(actionTaken) => set({ actionTaken })}><Area label={v.result === 'revisit' ? '这次做了什么' : '解决方案'} required={v.result === 'fixed'} maxLength={5000} {...bind('actionTaken')} /></Phrases>
+        {v.result === 'revisit' && <Phrases use="next_plan" t={t} value={v.nextPlan} onChange={(nextPlan) => set({ nextPlan })}><Area label="下步计划" required maxLength={2000} {...bind('nextPlan')} /></Phrases>}
         {undone.length > 0 && (v.result === 'revisit'
           ? <Area label={`检查清单还有 ${undone.length} 项没做，原因`} required maxLength={500} hint={undone.join('、')} {...bind('checklistNote')} />
           : <><div className="note warn" role="status">检查清单还有 {undone.length} 项没做，做完才能提交“已修好”。</div><VisitChecklist ticketId={t.id} visitId={visit.id} status="in_progress" /></>)}
@@ -432,12 +433,13 @@ export function FinishDialog({ t: opened, visit, onClose }: Props & { visit: any
 export function ReviewDialog({ t, visit, approve, onClose }: Props & { visit: any; approve: boolean }) {
   const a = useAction(approve ? '已通过' : '已退回，工程师会收到通知');
   const failed = (visit.checks ?? []).filter((c: any) => !c.ok);
-  const { v, bind } = useFields({ note: approve ? '' : failed.length ? `请补充：${failed.map((c: any) => c.label).join('、')}` : '' });
+  const { v, set, bind } = useFields({ note: approve ? '' : failed.length ? `请补充：${failed.map((c: any) => c.label).join('、')}` : '' });
   return (
     <Dialog title={approve ? '审核通过' : '退回补充'} onClose={onClose}>
       <Form submit={approve ? '通过' : '退回'} danger={!approve} busy={a.busy} error={a.error} onSubmit={async () => { if (await a.run('POST', `/tickets/${t.id}/visits/${visit.id}/review`, { approve, note: v.note })) onClose(); }}>
         {approve && failed.length > 0 && <div className="note warn">这些项目还不合格：{failed.map((c: any) => c.label).join('、')}。仍要通过，请写明原因。</div>}
-        <Area label={approve ? '说明' : '需要补充什么'} required={!approve || failed.length > 0} maxLength={1000} autoFocus {...bind('note')} />
+        {approve ? <Area label="说明" required={failed.length > 0} maxLength={1000} autoFocus {...bind('note')} />
+          : <Phrases use="review_return" t={t} value={v.note} onChange={(note) => set({ note })}><Area label="需要补充什么" required maxLength={1000} autoFocus {...bind('note')} /></Phrases>}
       </Form>
     </Dialog>
   );

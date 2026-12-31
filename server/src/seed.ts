@@ -108,6 +108,19 @@ await pool.query(`insert into holidays (country, day, name) values ('新加坡',
 
 for (let i = 1; i <= 6; i++) await insert(pool, 'stock_items', { name: i % 2 ? '7.68T NVMe 硬盘' : '64G 内存', category: i % 2 ? '硬盘' : '内存', pn: i % 2 ? 'NV-768' : 'DM-064', sn: `DEMO-STK-${100 + i}`, vendor: '示例厂商甲', warehouse: '星港备件仓' });
 
+const template = (name: string, scope: object, content: object) => insert(pool, 'ticket_templates', { name, ...scope, content: JSON.stringify(content), createdBy: tam.id, updatedBy: tam.id });
+await template('换硬盘', { vendor: '示例厂商甲' }, {
+  title: '{{机房}} {{机柜}} 硬盘故障更换', description: '硬盘故障灯亮，需要到场更换。\n设备型号：{{型号}}', faultTypes: ['硬盘故障'], priority: 'P3', sopUrl: 'https://example.com/sop/disk',
+  l2Id: l2.id, parts: [{ name: '7.68T NVMe 硬盘', pn: 'NV-768', qty: 1, deliverTo: 'warehouse' }], extra: { service_level: '标准' },
+});
+await template('远程排查后上门', {}, { title: '{{机柜}} 服务器告警，需要到场排查', description: '远程查看日志后仍不能确定原因，需要到场排查。', priority: 'P2' });
+const phrase = (use: string, title: string, body: string, faultType: string | null = null) => insert(pool, 'phrases', { use, title, body, faultType, createdBy: tam.id });
+await phrase('findings', '硬盘故障灯常亮', '到场后确认故障硬盘的故障灯常亮，系统里显示离线。', '硬盘故障');
+await phrase('findings', '内存报错', '日志里有内存可纠正错误，位置和报修的一致。', '内存故障');
+await phrase('action', '换硬盘', '更换故障硬盘，重新上线后状态正常，已开始重建。', '硬盘故障');
+await phrase('next_plan', '等备件再上门', '需要的备件到货后，再约时间上门更换。');
+await phrase('review_return', '照片不清楚', '照片看不清 SN，请重新拍一张。');
+
 await mkdir(config.uploadDir, { recursive: true });
 async function attachDemoPhoto(ticketId: number, visitId: number, kind: 'fault' | 'onsite' | 'part', who: User) {
   const storedName = `${randomUUID()}.png`;

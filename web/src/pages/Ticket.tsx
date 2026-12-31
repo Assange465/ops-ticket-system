@@ -49,6 +49,7 @@ export function Ticket() {
 type P = { t: any; open: Open; close: () => void };
 
 function Head({ t, open, close }: P) {
+  const s = useSession();
   return (
     <header className="stack tight">
       <div className="head"><h1>{t.title}</h1>
@@ -57,6 +58,7 @@ function Head({ t, open, close }: P) {
           <Button onClick={() => open(<MessageDialog ticketId={t.id} onClose={close} />)}>对外消息</Button>
           {t.allowed.stuck && !t.stuck && <Button onClick={() => open(<StuckDialog t={t} onClose={close} />)}>卡单或转单</Button>}
           {t.allowed.reopen && <Button onClick={() => open(<ReasonDialog title="重新打开工单" submit="重新打开" url={`/tickets/${t.id}/reopen`} done="已重新打开" onClose={close}><p>已登记的上门、备件和审核都会保留。</p></ReasonDialog>)}>重新打开</Button>}
+          {s.can.create && <Link className="btn" to={`/tickets/new?from=${t.id}`}>照这张再建一张</Link>}
           {t.allowed.cancel && <Button kind="danger" onClick={() => open(<ReasonDialog title="取消工单" submit="取消工单" danger url={`/tickets/${t.id}/cancel`} done="工单已取消" onClose={close}><p>取消后不能恢复，已安排的上门会一起取消。</p></ReasonDialog>)}>取消工单</Button>}
         </div></div>
       <div className="row"><Status value={t.status} /><Sla state={t.slaState} due={t.slaDueAt} /><span className={`tag ${t.priority === 'P1' ? 'bad' : ''}`}>{t.priority}</span>{t.highRisk && <span className="tag bad">高危操作</span>}
