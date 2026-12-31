@@ -60,13 +60,17 @@ export function useAction(done?: string) {
     retry: (n, e) => n < 3 && unsure(e), retryDelay: (n) => 1000 * 2 ** n,
   });
   const last = useRef({ same: '', key: '' });
+  const sending = useRef('');
   return {
     busy: m.isPending, error: m.error, reset: m.reset,
     async run(method: string, url: string, body?: unknown): Promise<any | undefined> {
       // 没有答复的提交，内容没变再点一次时沿用原来的编号
       const same = JSON.stringify([method, url, body]);
+      // 连点两下：第一次还没答复，第二次不用再发
+      if (!(body instanceof FormData) && sending.current === same) return undefined;
       const key = last.current.same === same ? last.current.key : newKey();
       last.current = { same, key };
+      sending.current = same;
       try {
         const r = await m.mutateAsync({ method, url, body, key });
         last.current = { same: '', key: '' };
@@ -76,6 +80,8 @@ export function useAction(done?: string) {
       } catch (e) {
         if (!unsure(e as ApiError)) last.current = { same: '', key: '' };
         return undefined;
+      } finally {
+        if (sending.current === same) sending.current = '';
       }
     },
   };
