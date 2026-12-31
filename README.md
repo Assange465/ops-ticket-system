@@ -19,13 +19,15 @@
 
 ```bash
 git clone https://github.com/Assange465/ops-ticket-system && cd ops-ticket-system
-cp .env.example .env        # 先改 DB_PASSWORD 和 ADMIN_PASSWORD
 docker compose up -d --build --wait
+docker compose logs app | grep 初始密码
 ```
 
-打开 http://localhost:3000 ，用 `admin` 登录。HTTPS、备份、恢复和升级见 [部署说明](docs/deploy.md)。
+打开 http://localhost:3000 ，用 `admin` 登录。这样启动只有自己的电脑能访问。
 
-想先看效果，可以在空库里写入虚构的演示数据：`docker compose exec app node server/src/seed.ts`。演示账号有公开的密码，不要在正式环境使用。
+**要放到服务器上给别人用，先看 [上线和安全](docs/security.md)。** 备份、恢复和升级见 [部署说明](docs/deploy.md)。
+
+想先看效果，可以在空库里写入虚构的演示数据：`docker compose exec app node server/src/seed.ts`。演示账号的密码是公开的，系统能被别人访问时会自动停用它们。
 
 ## 开发
 

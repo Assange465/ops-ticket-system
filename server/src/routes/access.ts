@@ -6,8 +6,11 @@ import { STATUSES } from '../access/rules.ts';
 import * as a from '../access/store.ts';
 import { me, need } from '../auth.ts';
 import { config } from '../config.ts';
-import { badRequest } from '../errors.ts';
+import { AppError, badRequest } from '../errors.ts';
 import * as s from '../schemas.ts';
+import { pool } from '../db.ts';
+import { notify, roleIds } from '../notify.ts';
+import { record } from '../security.ts';
 
 const idOf = (req: FastifyRequest) => s.parse(z.object({ id: s.id }), req.params).id;
 const person = z.strictObject({ id: s.id.optional(), userId: s.id.nullish(), name: s.text(100), company: s.optText(100),
@@ -30,12 +33,24 @@ const filterOf = (req: FastifyRequest): a.Filter => {
 
 export default async function access(app: FastifyInstance) {
   app.get('/access', async (req) => a.list(me(req), filterOf(req), config.timezone));
+  // 账号被盗时，不能一下子把所有人的证件都取走
+  const slow = (max: number, name: string) => {
+    const check = app.createRateLimit({ max, timeWindow: '10 minutes', keyGenerator: (req) => `${name}:${req.user!.id}` });
+    return async (req: FastifyRequest) => { const q = await check(req); if (!q.isAllowed && q.isExceeded) throw new AppError(429, 'rate_limited', '查看证件太频繁，请 10 分钟后再试'); };
+  };
+  const [viewQuota, exportQuota] = [slow(100, 'personal'), slow(10, 'personal-export')];
   app.get('/access/export', async (req, reply) => {
     const { personal, ...query } = req.query as Record<string, unknown>;
     if (personal !== undefined) {
       const user = need(req, 'access');
+      await exportQuota(req);
       const { rows } = await a.list(user, filterOf({ query } as FastifyRequest), config.timezone, true);
-      const file = await accessWorkbook(rows, await a.personalExport(user, rows));
+      const shown = await a.personalExport(user, rows);
+      const file = await accessWorkbook(rows, shown);
+      if (shown.size) {
+        await record(pool, req, 'personal_export', { userId: user.id, detail: `${shown.size} 人` });
+        await notify(pool, await roleIds(pool, 'admin'), null, `${user.name}导出了 ${shown.size} 人的证件号码、签证和电话`, user.id);
+      }
       reply.header('content-type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').header('content-disposition', `attachment; filename*=UTF-8''${encodeURIComponent('入室登记（含证件和电话）.xlsx')}`);
       return file;
     }
@@ -50,7 +65,7 @@ export default async function access(app: FastifyInstance) {
   });
   app.get('/access/:id', async (req) => a.detail(me(req), idOf(req)));
   // 不用 POST，提交编号会把返回内容存进数据库
-  app.get('/access/:id/personal', async (req) => a.personal(me(req), idOf(req)));
+  app.get('/access/:id/personal', async (req) => { const user = me(req); await viewQuota(req); return a.personal(user, idOf(req)); });
   app.put('/access/:id', async (req) => {
     const { confirmed, version, ...b } = s.parse(request.extend({ version: s.id }), req.body);
     return a.edit(need(req, 'access'), idOf(req), version, b, confirmed);

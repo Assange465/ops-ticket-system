@@ -8,6 +8,7 @@ import { insert, many, one, pool, tx, type Db, type Row } from '../db.ts';
 import { AppError, badRequest, forbidden, notFound } from '../errors.ts';
 import { notify } from '../notify.ts';
 import { can, type User } from '../permissions.ts';
+import { record } from '../security.ts';
 
 const PREFIX = 'ops_';
 const SHAPE = /^Bearer +(ops_[A-Za-z0-9_-]{43})$/i;
@@ -23,6 +24,11 @@ declare module 'fastify' {
 
 const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
 
+/** 过期的密钥可能还留在工具里一直重试，所以同一件事 15 分钟只记一次 */
+const failed = async (req: FastifyRequest, userId: number | null, detail: string) =>
+  void (await one(pool, `select 1 from security_log where event = 'key_failed' and user_id is not distinct from $1 and ip = $2 and detail = $3 and created_at > now() - interval '15 minutes' limit 1`, [userId, req.ip, detail])
+    ?? await record(pool, req, 'key_failed', { userId, detail }));
+
 /** 对外接口的登录检查。返回的函数放在 onRequest 里，用在标了 open: 'key' 的地址上 */
 export function keyAuth(app: FastifyInstance) {
   // 只数失败的次数。密钥对的不受影响，云端 AI 工具的用户会共用出口 IP
@@ -30,15 +36,19 @@ export function keyAuth(app: FastifyInstance) {
   return async (req: FastifyRequest): Promise<User> => {
     const token = SHAPE.exec(req.headers.authorization ?? '')?.[1];
     const k = token && await one<User & Row>(pool, `
-      select u.id, u.username, u.name, u.roles, u.must_change_password, u.active, k.id key_id, k.can_write, k.revoked_at, k.expires_at <= now() expired,
+      select u.id, u.username, u.name, u.roles, u.must_change_password, u.active, k.id key_id, k.name key_name, k.can_write, k.revoked_at, k.expires_at <= now() expired,
         coalesce(k.last_used_at < now() - interval '1 minute', true) stale
       from api_keys k join users u on u.id = k.user_id where k.token_hash = $1`, [sha256(token)]);
     const why = !token ? '请在 Authorization 里带上接口密钥，格式是 Bearer 加空格加密钥'
       : !k || !k.active ? '接口密钥不对' : k.revokedAt ? '这个接口密钥已经失效，请重新建一个' : k.expired ? '这个接口密钥已经过期，请重新建一个'
       : k.mustChangePassword ? '请先登录网页修改初始密码' : '';
     if (!k || why) {
-      const quota = await failures(req);
-      if (!quota.isAllowed && quota.isExceeded) throw new AppError(429, 'rate_limited', '密钥错误次数太多，请 5 分钟后再试');
+      // 没有带密钥的不算在猜
+      const quota = token ? await failures(req) : null;
+      const over = quota && !quota.isAllowed && quota.isExceeded;
+      if (k) await failed(req, k.id, `${k.keyName}：${k.active ? why : '账号已停用'}`);
+      else if (over) await failed(req, null, '同一个地址多次用不存在的密钥');
+      if (over) throw new AppError(429, 'rate_limited', '密钥错误次数太多，请 5 分钟后再试');
       throw new AppError(401, 'invalid_key', why);
     }
     if (k.stale) await pool.query('update api_keys set last_used_at = now(), last_used_ip = $2 where id = $1', [k.keyId, req.ip]);
@@ -59,7 +69,7 @@ export const listKeys = (user: User, all: boolean) => {
 };
 
 /** 新建时要再输一次密码：别人拿到没锁屏的电脑，也不能留下一个长期有效的入口 */
-export async function createKey(user: User, b: { name: string; write: boolean; days: number; password: string }): Promise<{ id: number; token: string }> {
+export async function createKey(req: FastifyRequest, user: User, b: { name: string; write: boolean; days: number; password: string }): Promise<{ id: number; token: string }> {
   if (config.apiAccess === 'off') throw forbidden('接口已经关闭，请联系管理员');
   if (b.write && config.apiAccess === 'read') throw forbidden('现在只允许新建只读的密钥');
   const u = (await one(pool, 'select password_hash from users where id = $1', [user.id]))!;
@@ -72,6 +82,7 @@ export async function createKey(user: User, b: { name: string; write: boolean; d
     const k = await insert(db, 'api_keys', {
       userId: user.id, name: b.name, tokenHash: sha256(token), hint: token.slice(-4), canWrite: b.write, expiresAt: new Date(Date.now() + b.days * 86400_000),
     });
+    await record(db, req, 'key_created', { userId: user.id, detail: `${b.name}，${b.write ? '可以修改' : '只能查看'}，${b.days} 天` });
     await notify(db, [user.id], null, `你的账号新建了接口密钥「${b.name}」。不是你操作的，请马上吊销它并修改密码`);
     return k.id as number;
   });
@@ -83,9 +94,10 @@ async function ownKey(user: User, id: number): Promise<Row> {
   if (!k) throw notFound('没有找到这个密钥');
   return k;
 }
-export async function revokeKey(user: User, id: number): Promise<void> {
+export async function revokeKey(req: FastifyRequest, user: User, id: number): Promise<void> {
   const k = await ownKey(user, id);
   const done = await one(pool, 'update api_keys set revoked_at = now(), revoked_by = $2 where id = $1 and revoked_at is null returning id', [id, user.id]);
+  if (done) await record(pool, req, 'key_revoked', { userId: user.id, targetId: k.userId, detail: k.name });
   if (done && k.userId !== user.id) await notify(pool, [k.userId], null, `管理员吊销了你的接口密钥「${k.name}」`);
 }
 /** 改密码、重置密码、停用账号后，这个人的密钥全部失效 */

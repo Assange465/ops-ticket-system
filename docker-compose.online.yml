@@ -1,0 +1,55 @@
+# 放到服务器上给别人用时加上这个文件，由 scripts/setup.sh 写进 .env 的 COMPOSE_FILE。
+# 只有 HTTPS 对外开放；工单系统和数据库的端口都不开放。上线步骤见 docs/security.md
+services:
+  app:
+    ports: !reset []
+    networks: [default, data]
+    environment:
+      COOKIE_SECURE: "true"
+      TRUST_PROXY: "true"
+      PUBLIC_URL: https://${DOMAIN:?请先执行 sh scripts/setup.sh 网址}
+      PERSONAL_DATA_KEY: ${PERSONAL_DATA_KEY:?请先执行 sh scripts/setup.sh 网址}
+  db:
+    ports: !reset []
+    networks: [data]
+    environment:
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?请先执行 sh scripts/setup.sh 网址}
+
+  https:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    logging: { driver: json-file, options: { max-size: 50m, max-file: "10" } }
+    depends_on:
+      app:
+        condition: service_healthy
+    environment:
+      DOMAIN: ${DOMAIN:?请先执行 sh scripts/setup.sh 网址}
+      TLS_MODE: ${TLS_MODE:-auto}
+      INVENTORY_DOMAIN: ${INVENTORY_DOMAIN:-http://inventory.invalid}
+      INVENTORY_TLS_MODE: ${INVENTORY_DOMAIN:+${TLS_MODE:-auto}}
+      ALLOW_IPS: ${ALLOW_IPS:-0.0.0.0/0 ::/0}
+    volumes:
+      - ./docker/https/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./certs:/certs:ro
+      - https-data:/data
+      - https-config:/config
+    ports:
+      - "80:80"
+      - "443:443"
+    read_only: true
+    cap_drop: [ALL]
+    # DAC_OVERRIDE：证书私钥只有服务器上的用户能读，容器里也要能读到
+    cap_add: [NET_BIND_SERVICE, DAC_OVERRIDE]
+    healthcheck:
+      test: ["CMD", "nc", "-z", "127.0.0.1", "443"]
+      interval: 10s
+      retries: 10
+
+networks:
+  # 只有工单系统能连到数据库，数据库也连不到外面
+  data:
+    internal: true
+volumes:
+  https-data:
+  https-config:

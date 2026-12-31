@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { DEMO_PASSWORD } from './auth.ts';
 import { badRequest } from './errors.ts';
 import { ROLES } from './permissions.ts';
 import { BAD_TO } from './workflow.ts';
@@ -161,7 +162,7 @@ export const returnSign = z.strictObject({
   missing: z.array(z.strictObject({ itemId: id, reason: text(500) })).max(500).default([]),
 });
 
-export const password = z.string().min(10, '至少 10 位').max(200);
+export const password = z.string().min(10, '至少 10 位').max(200).refine((p) => p !== DEMO_PASSWORD, '这是演示账号公开的密码，请换一个');
 export const username = z.string().trim().regex(/^[A-Za-z0-9_.@-]{2,60}$/, '只能用字母、数字和 _ . @ -，2 到 60 位');
 export const userFields = z.strictObject({
   username, name: text(80), roles: z.array(z.enum(ROLES as [string, ...string[]])).min(1, '至少选一个角色').transform((a) => [...new Set(a)]),

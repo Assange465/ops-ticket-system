@@ -5,6 +5,7 @@ import { Form, idOrNull, PHOTO_KIND_LABEL, splitTags, timeOr, useFields, type Ex
 import { fmt, ROLE, toInput } from '../format.ts';
 import { useSession } from '../session.tsx';
 import { Area, Button, Check, Dialog, Empty, ErrorNote, Input, Loading, Pager, Select } from '../ui.tsx';
+import { SecurityLog } from './SecurityLog.tsx';
 
 export function Admin() {
   const s = useSession();
@@ -13,7 +14,7 @@ export function Admin() {
     <>
       <h1>设置</h1>
       <nav className="tabs" aria-label="设置">
-        {[['users', '账号'], ['vendors', '厂商'], ['customers', '最终客户'], ['projects', '项目'], ['sites', '机房'], ['sla', 'SLA 规则'], ['holidays', '节假日']].map(([k, v]) => (
+        {[['users', '账号'], ['vendors', '厂商'], ['customers', '最终客户'], ['projects', '项目'], ['sites', '机房'], ['sla', 'SLA 规则'], ['holidays', '节假日'], ['security', '登录记录']].map(([k, v]) => (
           <NavLink key={k} to={`/admin/${k}`}>{v}</NavLink>
         ))}
       </nav>
@@ -25,6 +26,7 @@ export function Admin() {
         <Route path="sites" element={<Sites />} />
         <Route path="sla" element={<Policies />} />
         <Route path="holidays" element={<Holidays />} />
+        <Route path="security" element={<SecurityLog />} />
         <Route path="*" element={<Navigate to="/admin/users" replace />} />
       </Routes>
     </>

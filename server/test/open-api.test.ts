@@ -98,6 +98,21 @@ test('过期、吊销、停用账号和改密码以后，密钥马上失效', as
   assert.equal((await api(c.token, 'GET', '/todo')).status, 401);
 });
 
+test('新建、吊销和用不了的密钥都记进登录记录，同一件事不重复记', async () => {
+  const log = async (event: string) => (await ok('admin', 'GET', `/security-log?event=${event}`)).rows as any[];
+  const { id, token } = await newKey('keeper', { name: '记录用的密钥', write: true });
+  assert.equal((await log('key_created'))[0].detail, '记录用的密钥，可以修改，30 天');
+  await ok('admin', 'POST', `/api-keys/${id}/revoke`);
+  await ok('admin', 'POST', `/api-keys/${id}/revoke`);
+  const revoked = (await log('key_revoked')).filter((r) => r.detail === '记录用的密钥');
+  assert.deepEqual(revoked.map((r) => [r.userName, r.targetName]), [['测试admin', '测试keeper']]);
+  for (let i = 0; i < 3; i++) assert.equal((await api(token, 'GET', '/todo')).status, 401);
+  const failed = (await log('key_failed')).filter((r) => r.detail.startsWith('记录用的密钥'));
+  assert.equal(failed.length, 1);
+  assert.equal(failed[0].username, 'keeper');
+  assert.ok(!JSON.stringify((await pool.query('select * from security_log')).rows).includes(token));
+});
+
 test('每人最多 10 个有效的密钥；管理员能看和吊销所有人的', async () => {
   for (let i = 0; i < 10; i++) await quick('l1b');
   const full = await call('l1b', 'POST', '/api-keys', { name: 'x', days: 1, password: PASSWORD });
@@ -354,6 +369,8 @@ test('密钥错误太多次会暂停，正确的密钥不受影响', async () =>
   for (let i = 0; i < 31; i++) last = (await api(wrong, 'GET', '/tickets')).status;
   assert.equal(last, 429);
   assert.equal((await api(keys.tamRead, 'GET', '/tickets')).status, 200);
+  assert.equal((await api(null, 'GET', '/tickets')).status, 401, '没有带密钥的不算猜');
+  assert.equal((await pool.query(`select count(*)::int n from security_log where event = 'key_failed' and user_id is null`)).rows[0].n, 1);
 });
 
 test('API_ACCESS 可以整个关掉，或者只留查看', async () => {

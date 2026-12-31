@@ -1,7 +1,7 @@
 // 入室人员的证件号码、签证和电话。
 // 数据库里只有加密后的内容；列表和详情只给末四位；看完整内容要单独请求，每次都留记录；计划离开后过一段时间自动清除。
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { config } from '../config.ts';
 import { pool, tx, many, type Row } from '../db.ts';
@@ -14,33 +14,42 @@ export const KEYS = Object.keys(PERSONAL) as Key[];
 /** many() 读出来的列名 */
 export const SEALED = { idNo: 'idSealed', visa: 'visaSealed', phone: 'phoneSealed' } as const;
 
-let saved: Buffer | undefined;
-/** 优先用 PERSONAL_DATA_KEY。没有设置时自动生成一个，和附件放在一起，不在数据库里 */
-function key(): Buffer {
+let saved: Buffer[] | undefined;
+/**
+ * 优先用 PERSONAL_DATA_KEY。没有设置时自动生成一个，和附件放在一起，不在数据库里。
+ * 写入用第一个；读的时候都试一遍，试用一段时间后才设置 PERSONAL_DATA_KEY，以前的内容也读得出来。
+ */
+function keys(): Buffer[] {
   if (saved) return saved;
-  if (config.personalKey) return (saved = createHash('sha256').update(config.personalKey).digest());
+  const own = config.personalKey ? [createHash('sha256').update(config.personalKey).digest()] : [];
   const file = path.join(config.uploadDir, '.personal-data.key');
+  if (own.length && !existsSync(file)) return (saved = own);
   mkdirSync(config.uploadDir, { recursive: true });
   try { writeFileSync(file, randomBytes(32).toString('hex'), { mode: 0o600, flag: 'wx' }); } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e; }
   const hex = readFileSync(file, 'utf8').trim();
   if (!/^[0-9a-f]{64}$/.test(hex)) throw new Error(`${file} 的内容不对，请从备份里恢复`);
-  return (saved = Buffer.from(hex, 'hex'));
+  return (saved = [...own, Buffer.from(hex, 'hex')]);
 }
+/** 测试里换密钥时用 */
+export const forgetKeys = () => { saved = undefined; };
 
 export function seal(k: Key, v: string | null | undefined): string | null {
   if (!v) return null;
   const iv = randomBytes(12);
-  const c = createCipheriv('aes-256-gcm', key(), iv).setAAD(Buffer.from(k));
+  const c = createCipheriv('aes-256-gcm', keys()[0]!, iv).setAAD(Buffer.from(k));
   return Buffer.concat([iv, c.update(v, 'utf8'), c.final(), c.getAuthTag()]).toString('base64');
 }
 /** 密钥换过或内容损坏时读不出来，返回 undefined，不影响页面上的其他内容 */
 export function unseal(k: Key, v: string | null | undefined): string | null | undefined {
   if (!v) return null;
-  try {
-    const b = Buffer.from(v, 'base64');
-    const d = createDecipheriv('aes-256-gcm', key(), b.subarray(0, 12)).setAAD(Buffer.from(k)).setAuthTag(b.subarray(-16));
-    return Buffer.concat([d.update(b.subarray(12, -16)), d.final()]).toString('utf8');
-  } catch { return undefined; }
+  const b = Buffer.from(v, 'base64');
+  for (const key of keys()) {
+    try {
+      const d = createDecipheriv('aes-256-gcm', key, b.subarray(0, 12)).setAAD(Buffer.from(k)).setAuthTag(b.subarray(-16));
+      return Buffer.concat([d.update(b.subarray(12, -16)), d.final()]).toString('utf8');
+    } catch { /* 换下一个密钥 */ }
+  }
+  return undefined;
 }
 const LOST = '读不出来，请重新填写';
 const mask = (k: Key, sealed: string | null) => {

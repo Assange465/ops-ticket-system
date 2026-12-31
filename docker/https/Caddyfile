@@ -1,0 +1,62 @@
+{
+	admin off
+	skip_install_trust
+	# 用 IP 地址打开时，浏览器不会说明要访问哪个网站
+	default_sni {$DOMAIN}
+	servers {
+		protocols h1 h2
+		timeouts {
+			read_header 20s
+			idle 5m
+		}
+	}
+}
+
+# TLS_MODE=auto：自动申请证书，需要域名，80 和 443 端口能从公网访问
+(tls_auto) {
+}
+# TLS_MODE=internal：自己签发证书，用在内网，每台设备要先安装根证书
+(tls_internal) {
+	tls internal
+}
+# TLS_MODE=files：用公司已有的证书，放在 certs 目录
+(tls_files) {
+	tls /certs/fullchain.pem /certs/privkey.pem
+}
+
+# 没有启用库管系统时，它的网址不用证书
+(tls_) {
+}
+
+(common) {
+	# ALLOW_IPS：只让这些网段访问。申请证书不受影响
+	@outside not remote_ip {$ALLOW_IPS}
+	respond @outside "你的网络不在允许访问的范围里，请联系管理员" 403
+	# 访问记录。去掉问号后面的内容，里面可能有搜索的人名
+	log {
+		output stdout
+		format filter {
+			request>uri regexp \?.* ""
+			request>headers delete
+			resp_headers delete
+		}
+	}
+}
+
+{$DOMAIN} {
+	import tls_{$TLS_MODE}
+	import common
+	reverse_proxy app:3000 {
+		# 收到就转发，页面才能实时更新
+		flush_interval -1
+	}
+}
+
+# 库管系统，可选。没有启用时这个网址不存在，不会有人访问到
+{$INVENTORY_DOMAIN} {
+	import tls_{$INVENTORY_TLS_MODE}
+	import common
+	header Strict-Transport-Security "max-age=31536000"
+	header X-Robots-Tag "noindex, nofollow"
+	reverse_proxy inventree-proxy:80
+}

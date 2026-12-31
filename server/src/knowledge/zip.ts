@@ -1,5 +1,6 @@
 import type { FileHandle } from 'node:fs/promises';
 import { inflateRawSync } from 'node:zlib';
+import { badRequest } from '../errors.ts';
 
 export interface ZipEntry { name: string; method: number; packed: number; size: number; offset: number }
 
@@ -35,4 +36,14 @@ export async function zipRead(f: FileHandle, e: ZipEntry, max: number): Promise<
   if (e.method === 0) return data.subarray(0, max);
   if (e.method !== 8) throw new Error('不支持的压缩方式');
   return inflateRawSync(data, { maxOutputLength: max });
+}
+
+const MAX_UNPACKED = 200 * 1024 * 1024;
+/** 压缩包很小、解开却有几十 GB 时会占满内存，先检查再交给读表格的库。大小是文件自己写的，所以真的解一遍，超过写明的大小就算损坏 */
+export async function checkZip(buf: Buffer): Promise<void> {
+  const file = { read: async (b: Buffer, at: number, len: number, from: number) => ({ bytesRead: buf.copy(b, at, from, from + len) }) } as unknown as FileHandle;
+  const list = await zipEntries(file, buf.length);
+  if (!list) return; // 不是正常的压缩包，读表格的库会报错
+  if (list.length > 5000 || list.reduce((n, e) => n + e.size, 0) > MAX_UNPACKED) throw badRequest('表格解压后太大，请分成几个文件再导入');
+  for (const e of list) if (e.method === 8 && e.size) await zipRead(file, e, e.size).catch(() => { throw badRequest('无法读取 Excel 文件，请确认是有效的 .xlsx 文件'); });
 }

@@ -29,7 +29,15 @@
 
 ## 启用
 
-服务器建议 4 GB 内存，库管系统自己大约用 800 MB。先按 [部署说明](deploy.md) 装好工单系统，然后在 `.env` 里加上：
+服务器建议 4 GB 内存，库管系统自己大约用 800 MB。
+
+**在服务器上**：把两个网址一起交给 `setup.sh`，它会生成密码并配好 HTTPS。其余步骤见[上线和安全](security.md)。
+
+```bash
+sh scripts/setup.sh ops.example.com auto stock.example.com
+```
+
+**自己电脑上试用**：在 `.env` 里加上：
 
 ```bash
 COMPOSE_FILE=docker-compose.yml:docker-compose.inventory.yml
@@ -39,6 +47,8 @@ INVENTORY_PUBLIC_URL=http://localhost:3001
 ```
 
 `INVENTORY_PUBLIC_URL` 是在浏览器里打开库管系统的网址。它只响应这一个网址，填错会打不开。
+
+然后启动：
 
 ```bash
 sh scripts/backup.sh                    # 已经在用工单系统时，先备份
@@ -67,16 +77,17 @@ docker compose up -d --build --wait     # 第一次要建数据库，约 2 分�
 
 备件上原有的 SN 条码可以直接扫：每件入库后约 1 分钟，SN 会自动登记成它的条码。原包装上是别的条码时，先在库存项页面里取消现有条码的关联，再关联新的。
 
-## HTTPS
+## 安全
 
-给库管系统单独用一个域名。用 Caddy 时：
+库管系统的账号和工单系统是分开的，要单独管：
 
-```
-inventory.example.com
-reverse_proxy 127.0.0.1:3001
-```
+- 上线后用 `admin` 登录，在系统设置的登录部分打开“强制启用多因素安全认证”。
+- 有人离职时，两套系统的账号都要停用。
+- `admin` 的密码不要和工单系统一样。改 `.env` 里的 `INVENTREE_ADMIN_PASSWORD` 不会改掉已有账号的密码，请在页面里改。
+- InvenTree 自带的第二套管理后台（`/admin`）已经关闭，建账号在页面的管理中心里做。
+- 镜像自带的配置允许任何网站跨站访问，`docker-compose.inventory.yml` 里已经关掉，不要改回去。
 
-然后把 `.env` 里的 `INVENTORY_PUBLIC_URL` 改成 `https://inventory.example.com`，`COOKIE_SECURE` 改成 `true`，再执行 `docker compose up -d`。
+用自己的反向代理时，给库管系统单独一个域名，转发到 `127.0.0.1:3001`，并把 `INVENTORY_PUBLIC_URL` 改成对应的 `https://` 网址，`COOKIE_SECURE` 改成 `true`。
 
 ## 备份和升级
 

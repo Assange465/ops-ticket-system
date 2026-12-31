@@ -22,8 +22,8 @@ export default async function apiKeys(app: FastifyInstance) {
   app.post('/api-keys', { config: { once: true, rateLimit: { max: 10, timeWindow: '5 minutes' } } }, async (req, reply) => {
     const b = s.parse(z.strictObject({ name: s.text(50), write: z.boolean().default(false), days: z.number().int().min(1).max(k.MAX_DAYS, `最长 ${k.MAX_DAYS} 天`), password: z.string().max(200) }), req.body);
     reply.code(201);
-    return k.createKey(me(req), b);
+    return k.createKey(req, me(req), b);
   });
-  app.post('/api-keys/:id/revoke', async (req) => { await k.revokeKey(me(req), idOf(req)); return { ok: true }; });
+  app.post('/api-keys/:id/revoke', async (req) => { await k.revokeKey(req, me(req), idOf(req)); return { ok: true }; });
   app.get('/api-keys/:id/calls', async (req) => ({ rows: await k.listCalls(me(req), idOf(req)) }));
 }

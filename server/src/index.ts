@@ -4,8 +4,10 @@ import { config } from './config.ts';
 import { migrate, pool } from './db.ts';
 import { startInventory } from './inventory.ts';
 import { startJobs } from './jobs.ts';
+import { secureStart } from './security.ts';
 
 await migrate();
+await secureStart();
 await ensureAdmin();
 const app = await buildApp();
 await app.listen({ port: config.port, host: config.host });

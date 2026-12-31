@@ -1,7 +1,14 @@
+# 自己电脑上试用和开发时直接用这个文件。放到服务器上给别人用，先执行 scripts/setup.sh，见 docs/security.md
+x-safe: &safe
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+  # 日志写满一定大小就换，不会占满磁盘
+  logging: { driver: json-file, options: { max-size: 20m, max-file: "5" } }
+
 services:
   app:
+    <<: *safe
     build: .
-    restart: unless-stopped
     depends_on:
       db:
         condition: service_healthy
@@ -12,24 +19,38 @@ services:
       DATABASE_URL: postgres://ops:${DB_PASSWORD:-ops}@db:5432/ops
       UPLOAD_DIR: /data/uploads
       PORT: 3000
+      BIND: ${BIND:-127.0.0.1}
+      # .env 里有、但工单系统用不到的密码，不带进容器
+      DB_PASSWORD: ""
+      BACKUP_PASSWORD: ""
+      INVENTREE_ADMIN_PASSWORD: ""
+      INVENTREE_DB_PASSWORD: ""
     volumes:
       - uploads:/data/uploads
     ports:
       - "${BIND:-127.0.0.1}:${PORT:-3000}:3000"
+    # 程序文件只读，只有附件目录能写
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    pids_limit: 512
+    mem_limit: ${APP_MEMORY:-1536m}
   db:
+    <<: *safe
     image: postgres:17-alpine
-    restart: unless-stopped
     environment:
-      POSTGRES_USER: ops
       POSTGRES_PASSWORD: ${DB_PASSWORD:-ops}
       POSTGRES_DB: ops
     volumes:
       - db:/var/lib/postgresql/data
-      - ./docker/create-test-db.sql:/docker-entrypoint-initdb.d/test.sql:ro
+      - ./docker/init-db.sh:/docker-entrypoint-initdb.d/init.sh:ro
     ports:
       - "127.0.0.1:5432:5432"
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ops"]
+      # 第一次建库时先在容器内部启动一次，那时还不能用，所以检查网络端口
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ops"]
       interval: 5s
       retries: 20
 volumes:

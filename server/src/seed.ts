@@ -4,7 +4,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { create as createAccess, setStatus } from './access/store.ts';
 import * as act from './actions.ts';
-import { hashPassword } from './auth.ts';
+import { DEMO_PASSWORD as PASSWORD, hashPassword } from './auth.ts';
 import { DateTime } from 'luxon';
 import { config } from './config.ts';
 import { insert, migrate, one, pool } from './db.ts';
@@ -21,7 +21,10 @@ import { checkSla } from './jobs.ts';
 
 const DEMO_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 
-const PASSWORD = 'demo-pass-2026';
+if (config.online && !config.allowDemo) {
+  console.error('这个系统别人能访问到，不写入演示数据：演示账号的密码是公开的。只在自己电脑上试用时再写入');
+  process.exit(1);
+}
 await migrate();
 if (await one(pool, 'select 1 from tickets limit 1')) {
   console.error('库里已经有工单，不写入演示数据');
