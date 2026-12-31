@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import type { AddressInfo } from 'node:net';
 import { after, before, test } from 'node:test';
 import { app, call, get, ids, newTicket, ok, pool, setup, teardown, upload } from './helper.ts';
 
@@ -85,4 +86,38 @@ test('登录、限流、改密码后旧登录失效、停用账号', async () =>
   assert.equal(last, 429);
   // 一个人被限制时，同一 IP 的其他人仍能登录
   assert.equal((await call(null, 'POST', '/login', { username: 'keeper', password: 'correct-horse-1' })).status, 200);
+});
+
+test('一台设备改了密码，或者账号停用，别的设备上开着的页面马上断开推送', async () => {
+  await app.listen({ port: 0, host: '127.0.0.1' });
+  const base = `http://127.0.0.1:${(app.server.address() as AddressInfo).port}/api`;
+  const headers = { 'x-requested-with': 'ops', 'content-type': 'application/json' };
+  const login = async (username: string, password: string) => {
+    const r = await fetch(`${base}/login`, { method: 'POST', headers, body: JSON.stringify({ username, password }) });
+    assert.equal(r.status, 200); return r.headers.getSetCookie()[0]!.split(';')[0]!;
+  };
+  /** 打开推送，记下收到的内容和有没有断开 */
+  const open = async (cookie: string) => {
+    const r = await fetch(`${base}/events`, { headers: { cookie } }); assert.equal(r.status, 200);
+    const p = { got: '', closed: false };
+    void (async () => { for await (const chunk of r.body!) p.got += Buffer.from(chunk).toString(); p.closed = true; })().catch(() => { p.closed = true; });
+    return p;
+  };
+  const until = async (ok: () => boolean, what: string) => { for (let i = 0; i < 100 && !ok(); i++) await new Promise((r) => setTimeout(r, 30)); assert.ok(ok(), what); };
+  const make = async (username: string) => { const { id } = await ok('admin', 'POST', '/users', { username, name: username, roles: ['l1'], password: 'initial-pass-1' }); await pool.query('update users set must_change_password = false where id = $1', [id]); return id as number; };
+  const [a, b] = [await make('two.a'), await make('two.b')];
+  const pc = await login('two.a', 'initial-pass-1'); const phone = await login('two.a', 'initial-pass-1'); const other = await login('two.b', 'initial-pass-1');
+  const [onPhone, onOther] = [await open(phone), await open(other)];
+  const res = await fetch(`${base}/password`, { method: 'POST', headers: { ...headers, cookie: pc }, body: JSON.stringify({ current: 'initial-pass-1', next: 'second-pass-22' }) });
+  assert.equal(res.status, 200);
+  await until(() => onPhone.closed, '手机上的推送应该断开'); assert.equal(onOther.closed, false);
+  assert.equal((await fetch(`${base}/events`, { headers: { cookie: phone } })).status, 401);
+  // 改角色不用重新登录，页面收到通知后重新读取权限
+  await ok('admin', 'PATCH', `/users/${b}`, { roles: ['l2'] });
+  await until(() => onOther.got.includes('event: session'), '改角色要通知页面'); assert.equal(onOther.closed, false);
+  await ok('admin', 'PATCH', `/users/${b}`, { active: false }); await until(() => onOther.closed, '停用后要断开');
+  // 同一个浏览器退出，只断开这一个登录
+  const [x, y] = [await login('two.a', 'second-pass-22'), await login('two.a', 'second-pass-22')]; const [px, py] = [await open(x), await open(y)];
+  await fetch(`${base}/logout`, { method: 'POST', headers: { 'x-requested-with': 'ops', cookie: x } });
+  await until(() => px.closed, '退出后要断开'); assert.equal(py.closed, false); assert.ok(a);
 });

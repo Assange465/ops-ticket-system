@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { COOKIE, createSession, DEMO_PASSWORD, destroySession, dummyHash, hashPassword, isOldHash, me, userFromToken, verifyPassword } from '../auth.ts';
+import { COOKIE, createSession, DEMO_PASSWORD, destroySession, destroySessions, dummyHash, hashPassword, isOldHash, me, userFromToken, verifyPassword } from '../auth.ts';
 import { config } from '../config.ts';
 import { one, pool, tx } from '../db.ts';
 import { AppError, badRequest } from '../errors.ts';
@@ -69,7 +69,7 @@ export default async function auth(app: FastifyInstance) {
     // 改密码后，其他设备上的登录和接口密钥全部失效
     const token = await tx(async (db) => {
       await db.query('update users set password_hash = $2, must_change_password = false where id = $1', [u.id, hash]);
-      await db.query('delete from sessions where user_id = $1', [u.id]);
+      await destroySessions(db, u.id);
       await revokeAllKeys(db, u.id, u.id);
       await record(db, req, 'password', { userId: u.id });
       return createSession(db, u.id);

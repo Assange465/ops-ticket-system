@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { hashPassword, me, need } from '../auth.ts';
+import { destroySessions, hashPassword, me, need, sessionChanged } from '../auth.ts';
 import { insert, many, one, pool, tx, update, type Db, type Row } from '../db.ts';
 import { badRequest, conflict, notFound } from '../errors.ts';
 import { revokeAllKeys } from '../open/keys.ts';
@@ -473,7 +473,8 @@ export default async function catalog(app: FastifyInstance) {
       if (changes.length) await record(db, req, 'user_changed', { userId: admin.id, targetId: id, detail: changes.join('；') });
       if (password) await record(db, req, 'password_reset', { userId: admin.id, targetId: id });
       // 停用或重置密码后，已登录的设备和接口密钥立即失效
-      if (u.active === false || (password && id !== admin.id)) await db.query('delete from sessions where user_id = $1', [id]);
+      if (u.active === false || (password && id !== admin.id)) await destroySessions(db, id);
+      else if (u.roles) await sessionChanged(db, id);
       if (u.active === false || password) await revokeAllKeys(db, id, admin.id);
     });
     return { ok: true };

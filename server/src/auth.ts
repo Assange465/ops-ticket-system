@@ -57,7 +57,17 @@ export async function createSession(db: Db, userId: number): Promise<string> {
     [sha256(token), userId, config.sessionDays]);
   return token;
 }
-export const destroySession = (token: string) => pool.query('delete from sessions where token_hash = $1', [sha256(token)]);
+/** 告诉这个人开着的页面：登录可能没了，或者角色变了。每个页面自己再查一次，见 routes/events.ts */
+export const sessionChanged = (db: Db, userId: number) => db.query(`select pg_notify('ops', $1)`, [JSON.stringify({ type: 'session', users: [userId] })]);
+export async function destroySession(token: string): Promise<void> {
+  const s = await one(pool, 'delete from sessions where token_hash = $1 returning user_id', [sha256(token)]);
+  if (s) await sessionChanged(pool, s.userId);
+}
+/** 退出这个人的全部设备 */
+export async function destroySessions(db: Db, userId: number): Promise<void> {
+  await db.query('delete from sessions where user_id = $1', [userId]);
+  await sessionChanged(db, userId);
+}
 
 export async function userFromRequest(req: FastifyRequest): Promise<User | null> {
   return userFromToken(req.cookies[COOKIE]);
