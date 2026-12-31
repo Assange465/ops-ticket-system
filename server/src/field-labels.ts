@@ -29,6 +29,8 @@ export const LABELS: Record<string, string> = {
   vendorCaseNo: '厂商案例号', submittedAt: '提交时间', problem: '问题描述', canCollectLogs: '能收集日志', noLogReason: '收不了日志的原因', conclusion: '厂商的结论', nextStep: '下一步', answeredAt: '回复时间', nextProblem: '还要哪些日志', submitted: '提交',
   // 入室登记
   people: '人员', company: '公司', idNo: '证件号码', visa: '签证', copyFrom: '沿用以前的登记', plannedIn: '计划进入', plannedOut: '计划离开', confirmed: '确认', from: '开始日期',
+  // 月度入室信息
+  month: '月份', permitted: '授权内容', validFrom: '有效期起', validTo: '有效期止', method: '申请方法',
   // 排班
   shortName: '简称', startTime: '上班时间', endTime: '下班时间', color: '颜色', onDuty: '算作在岗班次', sortOrder: '顺序', shiftTypeId: '班次', days: '日期', overwrite: '覆盖', confirm: '确认', expected: '原来的排班', targetWeekStart: '目标周', updatedAt: '修改时间',
   // 检查清单、模板、消息、负责人

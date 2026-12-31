@@ -41,7 +41,7 @@ async function readText(full: string): Promise<string | null> {
 const SCRIPT = /^\s*(<!doctype|<html|<head|<body|<svg|<script|<\?xml|<\?php|#!)/i;
 
 /** 只看内容判断类型，不相信扩展名。TXT 和 LOG 没有特征，要能读成文字，扩展名也要对 */
-async function detect(full: string, size: number, filename: string): Promise<{ kind: Kind; text?: string } | null> {
+export async function detect(full: string, size: number, filename: string): Promise<{ kind: Kind; text?: string } | null> {
   const f = await open(full);
   try {
     const head = Buffer.alloc(32);

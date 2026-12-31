@@ -268,3 +268,4 @@ details.panel > dl + .btn { margin-top: 12px; } .progress > .event { padding: 6p
 .crew .row { align-items: end; } .crew .field { min-width: 110px; } .crew .field label { font-size: var(--s); color: var(--dim); }
 .plan-time { display: grid; grid-template-columns: minmax(0, 1fr) 92px; gap: 8px; align-items: start; }
 .member { display: block; } .member .member { display: inline; } .member a { white-space: nowrap; } .carried { color: var(--warn); font-weight: 600; }
+.entries td:nth-child(n+3) { word-break: normal; } .entries td:nth-child(2) { min-width: 8em; }

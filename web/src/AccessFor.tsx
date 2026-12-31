@@ -2,10 +2,27 @@ import { useState, type ReactNode } from 'react';
 import { useApi } from './api.ts';
 import { range, SelfButton, StatusTag, type AccessRequest } from './pages/access/common.tsx';
 import { AccessDetail, AccessForm, type Prefill } from './pages/access/forms.tsx';
+import { EntryFiles, EntryState, type SiteEntry } from './pages/SiteEntries.tsx';
 import { Button, ErrorNote } from './ui.tsx';
 
+export const AccessFor = (p: { ticketId: number; brief?: boolean }) => <><Requests {...p} /><Entries {...p} /></>;
+
+/** 这个机房已经授权的月度入室信息，没有过期的 */
+function Entries({ ticketId, brief }: { ticketId: number; brief?: boolean }) {
+  const rows = useApi<{ rows: SiteEntry[] }>(`/tickets/${ticketId}/site-entries`).data?.rows ?? [];
+  if (!rows.length) return null;
+  const list = <ul className="lines">{rows.map((e) => (
+    <li key={e.id}><div>{e.room}　<EntryState e={e} />
+      {e.people.length > 0 && <div><small>{e.people.join('、')}</small></div>}
+      {e.permitted && <div className="pre"><small>{e.permitted}</small></div>}
+      {(e.method || e.contact) && <div><small>{[e.method, e.contact].filter(Boolean).join('；')}</small></div>}
+      <EntryFiles e={e} /></div></li>))}</ul>;
+  if (brief) return <details><summary>月度入室信息（{rows.length}）</summary>{list}</details>;
+  return <section className="panel"><h2>月度入室信息</h2>{list}</section>;
+}
+
 /** 工单页：关联的入室登记和进展，点按钮就是填好的表单。不影响工单状态 */
-export function AccessFor({ ticketId, brief }: { ticketId: number; brief?: boolean }) {
+function Requests({ ticketId, brief }: { ticketId: number; brief?: boolean }) {
   const { data, error } = useApi<{ canEdit: boolean; rows: AccessRequest[]; prefill: Prefill }>(`/tickets/${ticketId}/access`);
   const [dialog, setDialog] = useState<ReactNode>(null);
   const close = () => setDialog(null);
