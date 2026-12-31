@@ -4,7 +4,9 @@ import { insert, many, one, toSnake, tx, pool, type Db, type Row } from '../db.t
 import { badRequest, conflict } from '../errors.ts';
 import type { User } from '../permissions.ts';
 import { OVERTIME } from '../schemas.ts';
-import { nextNumbers, normalizeSr } from '../tickets.ts';
+import { computeDue } from '../sla.ts';
+import { nextNumbers, normalizeSr, selectSlaPolicy } from '../tickets.ts';
+import type { DateOrder } from './time.ts';
 import { deriveStatus, type PartFacts, type VisitFacts } from '../workflow.ts';
 import type { SheetInfo } from './csv.ts';
 import { PART_LABEL, parseImportFile, type ColumnInfo, type ImportColumnKey, type ImportError, type ImportWarning, type ParsedRow } from './parse.ts';
@@ -23,6 +25,7 @@ interface ExistingTicket {
   rack: string | null;
   reportedAt: Date;
   slaDueAt: Date | null;
+  priority: string;
   overtimeCategory: string | null;
   overtimeReason: string | null;
   slaExempt: boolean;
@@ -118,6 +121,8 @@ interface PlannedTicket {
   rack: string | null;
   reportedAt: Date;
   slaDueAt: Date | null;
+  /** 表里没填或认不出时为空 */
+  priority: string | null;
   overtimeCategory: string | null;
   overtimeCategoryExplicit: boolean;
   overtimeReason: string | null;
@@ -312,6 +317,7 @@ function computeUpdatePlan(
   setIfNonEmpty('rack', item.rack);
   setIfNonEmpty('reportedAt', item.reportedAt);
   setIfNonEmpty('slaDueAt', item.slaDueAt);
+  setIfNonEmpty('priority', item.priority);
   if (item.overtimeCategoryExplicit) setIfNonEmpty('overtimeCategory', item.overtimeCategory);
   setIfNonEmpty('overtimeReason', item.overtimeReason);
   if (item.slaExemptExplicit) {
@@ -467,6 +473,7 @@ export async function runImport(
     sheet?: string;
     mapping?: Record<string, ImportColumnKey | null>;
     update?: boolean;
+    dateOrder?: DateOrder;
   },
 ): Promise<ImportResult> {
   const fileSha256 = createHash('sha256').update(buf).digest('hex');
@@ -476,6 +483,7 @@ export async function runImport(
   const parsed = await parseImportFile(buf, config.timezone, {
     sheet: opts.sheet,
     mapping: opts.mapping,
+    dateOrder: opts.dateOrder,
     requireSr: opts.mode === 'commit',
   });
 
@@ -528,7 +536,7 @@ export async function runImport(
       ? many<ExistingTicket>(
           pool,
           `select id, number, sr, customer_no, project_id, site_id, title, description, fault_types,
-                  device_sn, rack, reported_at, sla_due_at, overtime_category, overtime_reason,
+                  device_sn, rack, reported_at, sla_due_at, priority, overtime_category, overtime_reason,
                   sla_exempt, exempt_reason, completed_at, close_requested_at, closed_at,
                   cancelled_at, cancel_reason, status, imported, version, imported_version
            from tickets order by cancelled_at is null, id`,
@@ -802,6 +810,11 @@ export async function runImport(
     const overtimeCategory = overtimeCategoryExplicit
       ? (VALID_OVERTIME.has(overtimeCategoryRaw) ? overtimeCategoryRaw : '其他')
       : null;
+    const priorityRow = sorted.find((r) => r.priority.trim());
+    const priority = priorityRow ? /^p([1-4])$/i.exec(priorityRow.priority.trim())?.[1] : undefined;
+    if (priorityRow && !priority) {
+      warnings.push({ row: priorityRow.row, column: '优先级', message: `认不出「${priorityRow.priority.trim().slice(0, 40)}」，${existing ? '保留原来的优先级' : '按 P3 导入'}。只认 P1、P2、P3、P4` });
+    }
     const slaExemptExplicit = sorted.some((r) => r.slaExemptRaw.trim() !== '');
     const slaExempt = sorted.some((r) => r.slaExempt);
 
@@ -820,6 +833,7 @@ export async function runImport(
       rack: firstNonEmpty(sorted.map((r) => r.rack)) || null,
       reportedAt: effectiveReported!,
       slaDueAt,
+      priority: priority ? `P${priority}` : null,
       overtimeCategory,
       overtimeCategoryExplicit,
       overtimeReason: overtimeReason || null,
@@ -1009,6 +1023,8 @@ export async function runImport(
           // 截止时间变了才重设提醒：已经过去的不再补发，延后的重新计时
           if (plan.changes.some((c) => c.field === 'slaDueAt')) {
             finalPatch.slaAlerted = plan.ticketPatch.slaDueAt.getTime() < now.getTime() ? 'overdue' : null;
+            // 文件里给了合同截止时间，以后改优先级或项目时不能再按规则重算
+            Object.assign(finalPatch, { slaPolicyId: null, slaSource: 'none', slaStop: null, slaRiskHours: null });
           }
           ticketPatches.push({ id: fresh.id, ...finalPatch });
           audits.push({ ticketId: fresh.id, ticketVersion: newVersion, userId: user.id, action: '导入更新', changes: plan.changes });
@@ -1113,11 +1129,34 @@ async function updateMany(db: Db, table: 'tickets' | 'visits' | 'parts', rows: R
   }
 }
 
+const NO_SLA = { slaPolicyId: null as number | null, slaSource: 'none', slaDueAt: null as Date | null, slaStop: null as string | null, slaRiskHours: null as number | null };
+
+/** 批量计算截止时间。同一项目、优先级和机房只查一次数据库 */
+function slaCalculator(db: Db) {
+  const policies = new Map<string, Awaited<ReturnType<typeof selectSlaPolicy>>>();
+  const places = new Map<number, { timezone: string; holidays: Set<string> }>();
+  return async (projectId: number, siteId: number, priority: string, reportedAt: Date): Promise<typeof NO_SLA> => {
+    const key = `${projectId}:${priority}`;
+    let chosen = policies.get(key);
+    if (!chosen) policies.set(key, chosen = await selectSlaPolicy(db, { projectId, priority }));
+    const { slaPolicyId, slaSource, policy } = chosen;
+    if (!policy || policy.kind === 'none') return { ...NO_SLA, slaPolicyId, slaSource };
+    let place = places.get(siteId);
+    if (!place) {
+      const site = (await one<{ timezone: string; country: string }>(db, 'select timezone, country from sites where id = $1', [siteId]))!;
+      const days = await many<{ day: string }>(db, 'select day from holidays where country = $1', [site.country]);
+      places.set(siteId, place = { timezone: site.timezone, holidays: new Set(days.map((d) => d.day)) });
+    }
+    return { slaPolicyId, slaSource, slaDueAt: computeDue(policy, reportedAt, place.timezone, place.holidays), slaStop: policy.stopAt ?? null, slaRiskHours: policy.riskHours ?? null };
+  };
+}
+
 async function writeTickets(db: Db, user: User, planned: PlannedTicket[], ctx: WriteContext, batchId: number): Promise<void> {
   if (!planned.length) return;
   const usedProjectCodes = new Set(ctx.existingProjects.map((p) => p.code.toLowerCase()));
   const usedSiteCodes = new Set(ctx.existingSites.map((s) => s.code.toLowerCase()));
 
+  const slaFor = slaCalculator(db);
   const rows: Row[] = [];
   for (const item of planned) {
     const project = await ensureProject(db, item, ctx, usedProjectCodes);
@@ -1132,11 +1171,17 @@ async function writeTickets(db: Db, user: User, planned: PlannedTicket[], ctx: W
       { cancelledAt: item.cancelledAt, closedAt: item.closedAt, closeRequestedAt: item.closeRequestedAt },
       visitFacts, partFacts, site.onsiteConfirmRequired,
     );
+    const priority = item.priority ?? 'P3';
+    // 表里没有截止时间时，未结束的工单按项目和客户的规则算。历史工单不补算，以免改变以前的达成率
+    const open = !item.closedAt && !item.cancelledAt && !item.closeRequestedAt;
+    const sla = !item.slaDueAt && open ? await slaFor(project.id, site.id, priority, item.reportedAt) : NO_SLA;
+    const slaDueAt = item.slaDueAt ?? sla.slaDueAt;
     rows.push({
+      priority, ...sla,
       number: '', sr: item.sr, customerNo: item.customerNo, projectId: project.id, siteId: site.id, title: item.title, description: item.description,
-      faultTypes: item.faultTypes, deviceSn: item.deviceSn, rack: item.rack, reportedAt: item.reportedAt, slaDueAt: item.slaDueAt,
+      faultTypes: item.faultTypes, deviceSn: item.deviceSn, rack: item.rack, reportedAt: item.reportedAt, slaDueAt,
       overtimeCategory: item.overtimeCategory, overtimeReason: item.overtimeReason, slaExempt: item.slaExempt, exemptReason: item.exemptReason,
-      slaAlerted: item.slaDueAt && item.slaDueAt.getTime() < Date.now() ? 'overdue' : null,
+      slaAlerted: slaDueAt && slaDueAt.getTime() < Date.now() ? 'overdue' : null,
       status, completedAt: item.completedAt, closeRequestedAt: item.closeRequestedAt, closedAt: item.closedAt,
       cancelledAt: item.cancelledAt, cancelReason: item.cancelReason, imported: true, importedVersion: 1, importBatchId: batchId, createdBy: user.id,
     });

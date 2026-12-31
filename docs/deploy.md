@@ -15,7 +15,7 @@ cp .env.example .env
 | 名称 | 填什么 |
 |---|---|
 | `DB_PASSWORD` | 随机的字母和数字，例如 `openssl rand -hex 24` 的结果。第一次启动后再改就不会生效 |
-| `ADMIN_PASSWORD` | 管理员初始密码，至少 10 位。留空会随机生成 |
+| `ADMIN_PASSWORD` | 管理员初始密码，至少 10 位，不能是常见弱密码。留空会随机生成 |
 | `COOKIE_SECURE` | 用 HTTPS 访问时改成 `true` |
 | `TRUST_PROXY` | 前面有反向代理时改成 `true` |
 | `PUBLIC_URL` | 对外网址，群通知里的工单链接会用到 |

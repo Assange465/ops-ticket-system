@@ -3,7 +3,7 @@ import { promisify } from 'node:util';
 import type { FastifyRequest } from 'fastify';
 import { config } from './config.ts';
 import { one, pool, type Db } from './db.ts';
-import { AppError, forbidden } from './errors.ts';
+import { AppError, badRequest, forbidden } from './errors.ts';
 import { can, type Action, type User } from './permissions.ts';
 
 const scrypt = promisify(scryptCb) as (pw: string, salt: Buffer, len: number, opts: object) => Promise<Buffer>;
@@ -11,7 +11,19 @@ const PARAMS = { N: 2 ** 15, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
 export const COOKIE = 'ops_session';
 export const MIN_PASSWORD = 10;
 
+const COMMON = 'password|passw0rd|admin|administrator|root|user|login|welcome|letmein|iloveyou|monkey|dragon|football|sunshine|princess|superman|qwerty|qwertyuiop|asdfghjkl|zxcvbnm|1qaz2wsx|1q2w3e4r|1q2w3e4r5t|qazwsx|qazwsxedc|abc|abcd|test|changeme|default|secret|master|woaini|mima|huawei|yunwei';
+/** 常见弱密码：全是重复或连续的字符，或者一个常见词前后只加了数字和符号 */
+export function isWeakPassword(password: string): boolean {
+  const p = password.toLowerCase();
+  if (new Set(p).size <= 3) return true;
+  const step = [...p].slice(1).map((c, i) => c.charCodeAt(0) - p.charCodeAt(i));
+  if (step.filter((d) => d === 1 || (p[0] >= '0' && p[0] <= '9' && d === -9)).length === step.length || step.every((d) => d === -1)) return true;
+  const plain = p.replace(/@/g, 'a').replace(/\$/g, 's');
+  return [p, plain].some((x) => new RegExp(`^[^a-z]*(${COMMON})+[^a-z]*$`).test(x));
+}
+
 export async function hashPassword(password: string): Promise<string> {
+  if (isWeakPassword(password)) throw badRequest('这个密码太常见，容易被猜中，请换一个');
   const salt = randomBytes(16);
   const key = await scrypt(password, salt, 32, PARAMS);
   return `scrypt$${salt.toString('base64')}$${key.toString('base64')}`;
