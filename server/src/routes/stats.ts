@@ -128,21 +128,24 @@ async function loadStats(user: User, query: unknown) {
       order by n desc, name asc`,
       args,
     ),
-    many<{ name: string; visits: number; revisits: number }>(
+    // 每个参加的人各算一次。现场支持填了工时才算到过现场
+    many<{ name: string; visits: number; revisits: number; minutes: number }>(
       pool,
       `select
         u.name as name,
         count(*)::int as visits,
-        count(*) filter (where x.rn > 1)::int as revisits
+        count(*) filter (where x.rn > 1)::int as revisits,
+        coalesce(sum(c.actual_minutes), 0)::int as minutes
       from (
         select
-          v.engineer_id,
+          v.id,
           row_number() over (partition by v.ticket_id order by v.seq) as rn
         ${baseFrom}
         join visits v on v.ticket_id = t.id and v.status = 'finished'
         where ${where}
       ) x
-      join users u on u.id = x.engineer_id
+      join visit_crew c on c.visit_id = x.id and (c.role <> 'support' or c.actual_minutes is not null)
+      join users u on u.id = c.user_id
       group by u.id, u.name
       order by visits desc, name asc`,
       args,

@@ -2,6 +2,7 @@ import { insert, many, one, pool, tx, update, type Db, type Row } from '../db.ts
 import { AppError, badRequest, conflict, notFound } from '../errors.ts';
 import { makeRedact } from '../messages.ts';
 import { can, visibleSql, type User } from '../permissions.ts';
+import { crewSql } from '../crew.ts';
 import { mutate } from '../tickets.ts';
 
 export const LEVELS = ['P1', 'P2', 'P3', 'P4'] as const;
@@ -212,11 +213,11 @@ export async function draftFrom(user: User, ticketId: number) {
     where t.id = $1 and $2::int is not null and ${visibleSql(user, '$2')}`, [ticketId, user.id]);
   if (!t) throw notFound();
   const visits = await many(pool, `
-    select v.findings, v.action_taken, v.result, v.external_people, e.name engineer, u.name support from visits v left join users e on e.id = v.engineer_id left join users u on u.id = v.support_id
+    select v.findings, v.action_taken, v.result, v.external_people, ${crewSql('v')} crew from visits v
     where v.ticket_id = $1 and v.status = 'finished' order by v.seq`, [ticketId]);
   const parts = await many(pool, 'select sn, bad_sn, u.name picked_by from parts p left join users u on u.id = p.picked_by where p.ticket_id = $1', [ticketId]);
   const redact = makeRedact([t.sr, t.number, t.customerNo, t.deviceSn, t.customerName, t.contact, t.siteContact, t.tamName, t.l2Name,
-    ...visits.flatMap((v) => [v.engineer, v.support, v.externalPeople]), ...parts.flatMap((p) => [p.sn, p.badSn, p.pickedBy])]);
+    ...visits.flatMap((v) => [...v.crew.map((c: Row) => c.name), v.externalPeople]), ...parts.flatMap((p) => [p.sn, p.badSn, p.pickedBy])]);
   const join = (list: (string | null)[]) => redact([...new Set(list.map((x) => x?.trim()).filter(Boolean))].join('\n'));
   return {
     title: redact(t.title), symptom: join([t.description, ...visits.map((v) => v.findings)]), cause: '', solution: join([t.resolution, ...visits.filter((v) => v.result === 'fixed').map((v) => v.actionTaken)]),

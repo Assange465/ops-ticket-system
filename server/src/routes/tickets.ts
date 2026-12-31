@@ -6,6 +6,7 @@ import { config } from '../config.ts';
 import { insert, many, one, pool } from '../db.ts';
 import { forbidden } from '../errors.ts';
 import { can, visibleSql, type User } from '../permissions.ts';
+import { clashes, crewSql, endSql, engineersSql, onDaySql, onVisitSql, startSql, supportersSql, visitCountsSql } from '../crew.ts';
 import * as s from '../schemas.ts';
 import { slaStateSql } from '../sla.ts';
 import { createTicket, editTicket, findBySr, getTicket, mutate } from '../tickets.ts';
@@ -37,7 +38,7 @@ export function ticketFilter(user: User, f: z.output<typeof listQuery>): { where
     w.push(`(t.number ilike ${like} or t.sr ilike ${like} or t.customer_no ilike ${like} or t.title ilike ${like} or t.device_sn ilike ${like} or t.rack ilike ${like}
       or s.name ilike ${like} or p.name ilike ${like}
       or exists (select 1 from parts x where x.ticket_id = t.id and (x.pn ilike ${like} or x.sn ilike ${like} or x.bad_sn ilike ${like} or x.rma_no ilike ${like} or x.name ilike ${like}))
-      or exists (select 1 from visits x join users xu on xu.id = x.engineer_id where x.ticket_id = t.id and xu.name ilike ${like})
+      or exists (select 1 from visits x join visit_crew xc on xc.visit_id = x.id and xc.role <> 'support' join users xu on xu.id = xc.user_id where x.ticket_id = t.id and xu.name ilike ${like})
       or exists (select 1 from comments x where x.ticket_id = t.id and x.withdrawn_at is null and x.body ilike ${like}))`);
   }
   if (f.ids) w.push(`t.id = any(${p(f.ids)}::int[])`);
@@ -48,7 +49,7 @@ export function ticketFilter(user: User, f: z.output<typeof listQuery>): { where
   if (f.vendor) w.push(`p.vendor = ${p(f.vendor)}`);
   if (f.open) w.push('t.closed_at is null and t.cancelled_at is null');
   if (f.stuck) w.push('t.stuck is not null');
-  if (f.mine) w.push(`($1 in (t.tam_id, t.l2_id, t.follow_up_id) or exists (select 1 from visits m where m.ticket_id = t.id and m.status <> 'cancelled' and $1 in (m.engineer_id, m.support_id)))`);
+  if (f.mine) w.push(`($1 in (t.tam_id, t.l2_id, t.follow_up_id) or exists (select 1 from visits m where m.ticket_id = t.id and m.status <> 'cancelled' and ${onVisitSql('m', '$1')}))`);
   if (f.from) w.push(`t.reported_at >= ${p(f.from)}::date::timestamp at time zone ${p(config.timezone)}`);
   if (f.to) w.push(`t.reported_at < (${p(f.to)}::date + 1)::timestamp at time zone ${p(config.timezone)}`);
   return { where: w.join(' and '), args };
@@ -56,11 +57,11 @@ export function ticketFilter(user: User, f: z.output<typeof listQuery>): { where
 
 export const TICKET_FROM = `from tickets t join projects p on p.id = t.project_id join sites s on s.id = t.site_id
   left join users tam on tam.id = t.tam_id
-  left join lateral (select v.seq, v.status, v.scheduled_at, v.engineer_id, e.name engineer_name from visits v left join users e on e.id = v.engineer_id
+  left join lateral (select v.seq, v.status, v.scheduled_at, v.engineer_id, ${engineersSql('v')} engineer_name from visits v
     where v.ticket_id = t.id and v.status <> 'cancelled' order by v.seq desc limit 1) cv on true`;
 export const TICKET_COLUMNS = `t.id, t.number, t.sr, t.customer_no, t.title, t.priority, t.high_risk, t.status, t.status_since, t.fault_types, t.device_sn, t.rack,
   t.reported_at, t.sla_due_at, ${slaStateSql} sla_state, t.stuck, t.stuck_reason, t.next_follow_up_at, t.closed_at, t.updated_at,
-  p.name project_name, p.vendor, s.name site_name, s.country, tam.name tam_name, cv.seq visit_seq, cv.status visit_status, cv.scheduled_at, cv.engineer_name,
+  p.name project_name, p.vendor, s.name site_name, s.country, tam.name tam_name, cv.seq visit_seq, cv.status visit_status, cv.scheduled_at, cv.engineer_id, cv.engineer_name,
   (select count(*)::int from parts x where x.ticket_id = t.id and x.status in ('requested','shortage','in_transit')) parts_waiting`;
 
 export default async function tickets(app: FastifyInstance) {
@@ -124,6 +125,8 @@ export default async function tickets(app: FastifyInstance) {
     return { id: c.id };
   });
 
+  // 这些人在这段时间里还有没有别的上门。只提醒，不拦
+  app.post('/visits/clashes', async (req) => ({ rows: await clashes(pool, s.parse(s.clashQuery, (need(req, 'schedule'), req.body))) }));
   app.post('/tickets/:id/visits', (req) => act.addVisit(me(req), tid(req), s.parse(s.visitCreate, req.body)));
   app.patch('/tickets/:id/visits/:sub', async (req) => {
     const { id, sub: v } = sub(req);
@@ -185,14 +188,14 @@ export default async function tickets(app: FastifyInstance) {
     return { rows: await many(pool, `
       select v.id, v.ticket_id, v.seq, v.scheduled_at, v.status, v.arrived_at, v.review_status, v.review_note, v.onsite_confirmed,
         t.number, t.sr, t.title, t.priority, t.high_risk, t.status ticket_status, t.sla_due_at, ${slaStateSql} sla_state, t.room, t.rack, t.u_position, t.device_sn,
-        s.name site_name, s.address site_address, s.timezone site_timezone, e.name engineer_name,
+        s.name site_name, s.address site_address, s.timezone site_timezone, ${engineersSql('v')} engineer_name,
         coalesce(vd.sr_label, 'SR') sr_label, coalesce(vd.review_required, true) review_required,
         (select count(*)::int from parts x where x.ticket_id = t.id and x.status = 'arrived') parts_ready,
         (select count(*)::int from parts x where x.ticket_id = t.id and x.status in ('requested','shortage','in_transit')) parts_waiting
       from visits v join tickets t on t.id = v.ticket_id join projects p on p.id = t.project_id
         left join vendors vd on lower(vd.name) = lower(p.vendor)
-        join sites s on s.id = t.site_id left join users e on e.id = v.engineer_id
-      where $1 in (v.engineer_id, v.support_id) and t.cancelled_at is null and t.closed_at is null
+        join sites s on s.id = t.site_id
+      where ${onVisitSql('v', '$1')} and t.cancelled_at is null and t.closed_at is null
         and (v.status in ('planned','in_progress') or v.review_status = 'returned')
       order by v.scheduled_at asc nulls last, v.id limit 200`, [user.id]) };
   });
@@ -203,13 +206,13 @@ export default async function tickets(app: FastifyInstance) {
     const { date } = s.parse(z.object({ date: s.day }), req.query);
     return { rows: await many(pool, `
       select v.id, v.ticket_id, v.seq, v.scheduled_at, v.status, v.engineer_id, v.arrived_at, v.left_at, v.worker_count, v.worker_confirmed, v.onsite_confirmed,
-        t.number, t.sr, t.title, t.status ticket_status, t.priority, t.sla_due_at, ${slaStateSql} sla_state, s.name site_name, s.country, s.timezone site_timezone, e.name engineer_name, su.name support_name,
+        t.number, t.sr, t.title, t.status ticket_status, t.priority, t.sla_due_at, ${slaStateSql} sla_state, s.name site_name, s.country, s.timezone site_timezone, ${engineersSql('v')} engineer_name, ${supportersSql('v')} support_name,
+        ${crewSql('v')} crew, v.planned_minutes, ${startSql('v')} starts_at, ${endSql('v')} ends_at, ${startSql('v')} < $2::date::timestamp at time zone $3 carried,
         (select count(*)::int from parts x where x.ticket_id = t.id and x.status in ('requested','shortage','in_transit')) parts_waiting
       from visits v join tickets t on t.id = v.ticket_id join sites s on s.id = t.site_id
-        left join users e on e.id = v.engineer_id left join users su on su.id = v.support_id
-      where v.status <> 'cancelled' and v.scheduled_at >= $2::date::timestamp at time zone $3 and v.scheduled_at < ($2::date + 1)::timestamp at time zone $3
+      where v.status <> 'cancelled' and ${onDaySql('v', '$2', '$3')}
         and $1::int is not null and ${visibleSql(user, '$1')}
-      order by e.name nulls first, v.scheduled_at`, [user.id, date, config.timezone]) };
+      order by engineer_name nulls first, starts_at`, [user.id, date, config.timezone]) };
   });
 
   // 派人时显示每个人当天和手上还有几张单
@@ -219,9 +222,7 @@ export default async function tickets(app: FastifyInstance) {
     const { date } = s.parse(z.object({ date: s.day.optional() }), req.query);
     return { rows: await many(pool, `
       select u.id, u.name, u.roles, u.region,
-        (select count(*)::int from visits v where v.engineer_id = u.id and v.status in ('planned','in_progress')) open_visits,
-        (select count(*)::int from visits v where $1::date is not null and v.engineer_id = u.id and v.status <> 'cancelled'
-          and v.scheduled_at >= $1::date::timestamp at time zone $2 and v.scheduled_at < ($1::date + 1)::timestamp at time zone $2) day_visits
+        ${visitCountsSql('$1', '$2')}
       from users u where u.active order by u.name`, [date ?? null, config.timezone]) };
   });
 
@@ -230,12 +231,12 @@ export default async function tickets(app: FastifyInstance) {
     need(req, 'review');
     const raw = await many(pool, `
       select v.id, v.ticket_id, v.seq, v.arrived_at, v.left_at, v.result, v.findings, v.action_taken, v.next_plan, v.engineer_id,
-        t.number, t.sr, t.title, t.l2_id, p.vendor, s.name site_name, e.name engineer_name,
+        t.number, t.sr, t.title, t.l2_id, p.vendor, s.name site_name, ${engineersSql('v')} engineer_name,
         not exists (select 1 from visits v2 where v2.ticket_id = v.ticket_id and v2.status <> 'cancelled' and v2.seq > v.seq) is_last,
         vd.id vendor_id, vd.sr_label, vd.review_required, vd.required_photos, vd.require_new_sn, vd.require_bad_sn, vd.close_platforms, vd.extra_fields
       from visits v join tickets t on t.id = v.ticket_id join projects p on p.id = t.project_id
         left join vendors vd on lower(vd.name) = lower(p.vendor)
-        join sites s on s.id = t.site_id left join users e on e.id = v.engineer_id
+        join sites s on s.id = t.site_id
       where v.review_status = 'pending' and t.cancelled_at is null and t.closed_at is null order by v.left_at limit 200`);
     if (!raw.length) return { rows: [] };
     const visitIds = raw.map((r) => r.id);
@@ -307,10 +308,9 @@ export default async function tickets(app: FastifyInstance) {
     const { date } = s.parse(z.object({ date: s.day }), req.query);
     const rows = await many(pool, `
       select v.id, v.ticket_id, v.seq, v.arrived_at, v.left_at, v.result, v.findings, v.action_taken, v.next_plan, v.review_status,
-        t.number, t.sr, t.title, t.device_sn, p.name project_name, p.vendor, s.name site_name, e.name engineer_name, su.name support_name,
+        t.number, t.sr, t.title, t.device_sn, p.name project_name, p.vendor, s.name site_name, ${engineersSql('v')} engineer_name, ${supportersSql('v')} support_name,
         (select string_agg(x.name || coalesce('（' || x.pn || '）', ''), '、') from parts x where x.ticket_id = t.id and x.status = 'used') used_parts
       from visits v join tickets t on t.id = v.ticket_id join projects p on p.id = t.project_id join sites s on s.id = t.site_id
-        left join users e on e.id = v.engineer_id left join users su on su.id = v.support_id
       where v.status = 'finished' and t.cancelled_at is null
         and v.left_at >= $1::date::timestamp at time zone $2 and v.left_at < ($1::date + 1)::timestamp at time zone $2
       order by p.vendor, p.name, v.left_at`, [date, config.timezone]);

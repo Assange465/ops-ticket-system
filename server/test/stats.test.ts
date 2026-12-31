@@ -166,8 +166,8 @@ test('统计口径：已取消不计入、超时后结单算未达成、豁免�
     { name: '示例厂商乙', n: 1, slaRate: null },
   ]);
   assert.deepEqual(dec.engineers, [
-    { name: '测试l1a', visits: 2, revisits: 0 },
-    { name: '测试l1b', visits: 1, revisits: 1 },
+    { name: '测试l1a', visits: 2, revisits: 0, minutes: 0 },
+    { name: '测试l1b', visits: 1, revisits: 1, minutes: 0 },
   ]);
 
   // 周列表：12-01(1,1)、12-08(2,0)、12-15(3,null)、12-22(0,null)、12-29(0,null)

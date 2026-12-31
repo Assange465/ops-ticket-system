@@ -10,6 +10,7 @@ import {
 import { insert, many, one, pool, update, type Db, type Row } from './db.ts';
 import { badRequest, conflict, notFound } from './errors.ts';
 import { visibleSql, type User } from './permissions.ts';
+import { engineersSql, supportersSql } from './crew.ts';
 
 export const TEMPLATE_PURPOSES = [
   '派单同步',
@@ -414,7 +415,7 @@ export function buildRenderContext(
     values,
     extra: mergeExtra(ticket.ticketExtra, visit?.visitExtra),
     redact: includeSensitive ? undefined : makeRedact([
-      ticket.sr, ticket.deviceSn, ticket.endCustomerName, visit?.engineerName, visit?.supportName, visit?.externalPeople,
+      ticket.sr, ticket.deviceSn, ticket.endCustomerName, ...String(visit?.engineerName ?? '').split('、'), ...String(visit?.supportName ?? '').split('、'), visit?.externalPeople,
       ...parts.flatMap((p) => [p.sn, p.badSn, p.pickedByName]),
     ]),
   };
@@ -609,10 +610,8 @@ export async function generateTicketMessage(
       `select v.id, v.seq, v.scheduled_at, v.arrived_at, v.left_at, v.result,
               v.findings, v.action_taken, v.next_plan, v.external_people, v.status,
               to_jsonb(v)->'extra' as visit_extra,
-              e.name as engineer_name, su.name as support_name
+              ${engineersSql('v')} as engineer_name, ${supportersSql('v')} as support_name
        from visits v
-       left join users e on e.id = v.engineer_id
-       left join users su on su.id = v.support_id
        where v.id = $1 and v.ticket_id = $2`,
       [opts.visitId, ticketId],
     );
@@ -624,10 +623,8 @@ export async function generateTicketMessage(
       `select v.id, v.seq, v.scheduled_at, v.arrived_at, v.left_at, v.result,
               v.findings, v.action_taken, v.next_plan, v.external_people, v.status,
               to_jsonb(v)->'extra' as visit_extra,
-              e.name as engineer_name, su.name as support_name
+              ${engineersSql('v')} as engineer_name, ${supportersSql('v')} as support_name
        from visits v
-       left join users e on e.id = v.engineer_id
-       left join users su on su.id = v.support_id
        where v.ticket_id = $1 and v.status <> 'cancelled'
        order by v.seq desc
        limit 1`,
@@ -753,7 +750,7 @@ export async function generateDailyMessages(
     `select v.id as visit_id, v.ticket_id, v.seq, v.scheduled_at, v.arrived_at, v.left_at, v.result,
             v.findings, v.action_taken, v.next_plan, v.external_people, v.status as visit_status,
             to_jsonb(v)->'extra' as visit_extra,
-            e.name as engineer_name, su.name as support_name,
+            ${engineersSql('v')} as engineer_name, ${supportersSql('v')} as support_name,
             t.number, t.sr, t.title, t.description, t.fault_types,
             t.device_sn, t.device_model, t.room, t.rack, t.u_position,
             t.sla_due_at, t.resolution, t.remote_resolved, t.site_id,
@@ -766,8 +763,6 @@ export async function generateDailyMessages(
      join projects p on p.id = t.project_id
      join sites s on s.id = t.site_id
      left join end_customers ec on ec.id = p.end_customer_id
-     left join users e on e.id = v.engineer_id
-     left join users su on su.id = v.support_id
      where v.status <> 'cancelled'
        and t.cancelled_at is null
        and v.arrived_at is not null
