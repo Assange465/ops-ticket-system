@@ -25,7 +25,8 @@ import { AccessFor } from '../AccessFor.tsx';
 import { TicketContacts } from '../TicketContacts.tsx';
 import { TicketTodos } from '../ManualTodos.tsx';
 import { KnowledgeFor } from '../KnowledgeFor.tsx';
-import { Button, Dialog, ErrorNote, Input, Loading, Sla, Status } from '../ui.tsx';
+import { Button, Dialog, ErrorNote, Input, Loading, Sla, Status, toast } from '../ui.tsx';
+import { copyText } from '../copy.ts';
 
 type Open = (d: ReactNode) => void;
 const RESULT: Record<string, string> = { fixed: '已修好', revisit: '需要再次上门' };
@@ -290,7 +291,11 @@ function History({ t }: { t: any }) {
 /** 点一下就复制 */
 export function Copy({ v, words }: { v: string | null; words?: boolean }) {
   const [ok, setOk] = useState(false);
-  return v ? <button type="button" className={words ? 'copy' : 'copy mono'} title="点击复制" onClick={() => navigator.clipboard?.writeText(v).then(() => { setOk(true); setTimeout(() => setOk(false), 1500); })}>{v}{ok && ' 已复制'}</button> : <>未填写</>;
+  const [manual, setManual] = useState(false);
+  if (!v) return <>未填写</>;
+  const copy = () => void copyText(v).then(() => { setOk(true); setTimeout(() => setOk(false), 1500); }, () => { setManual(true); toast('浏览器不允许自动复制，已选中，请手动复制'); });
+  if (manual) return <input className="wide" readOnly autoFocus aria-label="手动复制" value={v} onFocus={(e) => e.target.select()} onBlur={() => setManual(false)} />;
+  return <button type="button" className={words ? 'copy' : 'copy mono'} title="点击复制" onClick={copy}>{v}{ok && ' 已复制'}</button>;
 }
 /** 能认出的电话可以直接拨打 */
 export const Contact = ({ text }: { text: string }) => <>{splitPhones(text).map((x, i) => (x.tel ? <a key={i} href={`tel:${x.tel}`}>{x.text}</a> : <span key={i}>{x.text}</span>))}</>;
@@ -321,7 +326,7 @@ function Info({ t, open, close, phone }: P & { phone: boolean }) {
       <details className="panel o11" open={!phone}><summary><h2>SLA</h2></summary><dl>
         <Row k="规则">{t.slaCode ?? '无'}</Row><Row k="来源">{t.slaSourceLabel ?? '无'}</Row>
         {t.slaStop && <Row k="停表">{t.slaStop === 'resolved' ? '现场修好时间' : '确认结单时间'}</Row>}
-        <Row k="报修">{fmt(t.reportedAt)}</Row><Row k="截止">{fmt(t.slaDueAt) || '不计算'}</Row>
+        <Row k="报修">{fmt(t.reportedAt)}</Row><Row k="截止">{fmt(t.slaDueAt) || '不计算'}{t.slaDueAt && (t.slaDueFixed || !t.slaPolicyId) && <div><small>手工填写或导入的，不按规则重算</small></div>}</Row>
         {t.completedAt && <Row k="修好">{fmt(t.completedAt)}</Row>}{t.closedAt && <Row k="结单">{fmt(t.closedAt)}，{t.closedByName}</Row>}
         {t.overtimeCategory && <Row k="超时原因">{t.overtimeCategory}{t.overtimeReason && `：${t.overtimeReason}`}</Row>}{t.slaExempt && <Row k="豁免">{t.exemptReason}</Row>}
         {t.closeOverrideReason && <Row k="提前结单">{t.closeOverrideReason}</Row>}</dl>

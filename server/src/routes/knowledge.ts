@@ -16,7 +16,7 @@ const params = z.object({ id: s.id });
 const idOf = (req: FastifyRequest) => s.parse(params, req.params).id;
 const tags = z.array(z.string().trim().min(1).max(40)).max(20).transform((a) => [...new Set(a)]).default([]);
 const common = { title: s.text(200), vendors: tags, models: tags, faultTypes: tags, files: z.array(s.id).max(50, '最多 50 个附件').transform((a) => [...new Set(a)]).default([]) };
-const sop = z.strictObject({ ...common, kind: s.text(50), summary: s.optText(1000), body: z.string().max(200_000, '正文最多 20 万字').default(''), url: s.httpUrl, note: s.optText(500) });
+const sop = z.strictObject({ ...common, kind: s.text(50), summary: s.optText(1000), body: z.string().max(200_000, '最多 20 万字').default(''), url: s.httpUrl, note: s.optText(500) });
 const faultCase = z.strictObject({
   ...common, symptom: s.text(20_000), cause: s.optText(20_000), solution: s.optText(20_000), level: z.enum(k.LEVELS).nullish(), state: z.enum(['open', 'solved']).default('open'),
 });
@@ -37,10 +37,10 @@ const sopMd = (r: Row) => [
 
 export default async function knowledge(app: FastifyInstance) {
   app.get('/knowledge/sops', async (req) => { me(req); return k.listSops(s.parse(listQuery, req.query)); });
-  app.post('/knowledge/sops', async (req, reply) => { reply.code(201); return k.createSop(need(req, 'knowledge'), s.parse(sop, req.body)); });
+  app.post('/knowledge/sops', async (req, reply) => { reply.code(201); return k.createSop(need(req, 'knowledge'), s.parse(sop, req.body, { body: '正文' })); });
   app.get('/knowledge/sops/:id', async (req) => { me(req); return k.getSop(idOf(req), s.parse(z.object({ version: s.id.optional() }), req.query).version); });
   app.post('/knowledge/sops/:id/versions', async (req, reply) => {
-    const { version, ...b } = s.parse(sop.extend(edited), req.body);
+    const { version, ...b } = s.parse(sop.extend(edited), req.body, { body: '正文' });
     reply.code(201);
     return k.publishSop(need(req, 'knowledge'), idOf(req), version, b);
   });

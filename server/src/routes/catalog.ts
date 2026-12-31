@@ -13,6 +13,8 @@ import { mapVendorRow, normalizeExtraFields, retireExtraFields } from '../ticket
 import { defaultVendorConfig, type VendorConfig } from '../workflow.ts';
 
 const withId = z.object({ id: s.id });
+/** SLA 规则表单里的叫法 */
+const SLA_LABELS = { code: '名称', kind: '计算方式' };
 const explain = (err: any): never => {
   if (err.code === '23505') throw conflict('duplicate', '编号、名称或用户名已经存在');
   if (err.code === '23503') throw badRequest('关联的数据不存在，或仍在使用中');
@@ -390,7 +392,7 @@ export default async function catalog(app: FastifyInstance) {
 
   app.post('/sla-policies', async (req, reply) => {
     need(req, 'manage');
-    const raw = s.parse(s.slaPolicy, { workdays: [1, 2, 3, 4, 5], ...(req.body as object) });
+    const raw = s.parse(s.slaPolicy, { workdays: [1, 2, 3, 4, 5], ...(req.body as object) }, SLA_LABELS);
     const normalized = validateAndNormalizePolicy(raw, raw);
     reply.code(201);
     return insert(pool, 'sla_policies', { ...raw, ...normalized } as any).catch(explain);
@@ -401,7 +403,7 @@ export default async function catalog(app: FastifyInstance) {
     const { id } = s.parse(withId, req.params);
     const existing = await one(pool, 'select * from sla_policies where id = $1', [id]);
     if (!existing) throw notFound();
-    const patch = s.parse(s.slaPolicy.partial(), req.body);
+    const patch = s.parse(s.slaPolicy.partial(), req.body, SLA_LABELS);
     const merged = {
       kind: patch.kind ?? existing.kind,
       amount: patch.amount ?? existing.amount,
@@ -445,7 +447,7 @@ export default async function catalog(app: FastifyInstance) {
   });
   app.post('/users', async (req, reply) => {
     const admin = need(req, 'manage');
-    const { password, ...u } = s.parse(s.userFields.extend({ password: s.password }), { active: true, ...(req.body as object) });
+    const { password, ...u } = s.parse(s.userFields.extend({ password: s.password }), { active: true, ...(req.body as object) }, { name: '姓名' });
     const passwordHash = await hashPassword(password);
     const row = await tx(async (db) => {
       const x = await insert(db, 'users', { ...u, passwordHash, mustChangePassword: true });
@@ -458,7 +460,7 @@ export default async function catalog(app: FastifyInstance) {
   app.patch('/users/:id', async (req) => {
     const admin = need(req, 'manage');
     const { id } = s.parse(withId, req.params);
-    const { password, ...u } = s.parse(s.userFields.extend({ password: s.password }).partial(), req.body);
+    const { password, ...u } = s.parse(s.userFields.extend({ password: s.password }).partial(), req.body, { name: '姓名' });
     if (id === admin.id && (u.active === false || (u.roles && !u.roles.includes('admin')))) throw badRequest('不能停用自己，也不能取消自己的管理员角色');
     const patch = { ...u, ...(password ? { passwordHash: await hashPassword(password), mustChangePassword: id !== admin.id } : {}) };
     await tx(async (db) => {

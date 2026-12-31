@@ -3,6 +3,7 @@ import { api, ApiError, useAction, useApi } from '../api.ts';
 import { Form, idOrNull, useFields } from '../form.tsx';
 import { useSession } from '../session.tsx';
 import { Area, Button, Check, Dialog, Empty, ErrorNote, Input, Loading, Pager, Select, toast } from '../ui.tsx';
+import { copyText } from '../copy.ts';
 
 interface ContactSite {
   id: number;
@@ -123,7 +124,7 @@ export function Contacts() {
 
   const copyContact = async (value: string) => {
     try {
-      await navigator.clipboard.writeText(value);
+      await copyText(value);
       toast('联系方式已复制');
     } catch {
       toast('浏览器不允许自动复制，请手动选中文本复制');

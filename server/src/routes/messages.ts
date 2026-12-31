@@ -23,7 +23,7 @@ const siteIdsSchema = z
   .max(200)
   .transform((a) => [...new Set(a)].sort((x, y) => x - y));
 
-const templateBodyField = z.string().min(1, '正文不能为空').max(5000, '正文最多 5000 字');
+const templateBodyField = z.string().min(1, '不能为空').max(5000, '最多 5000 个字');
 
 const templateCreateSchema = z.strictObject({
   name: s.text(100),
@@ -89,7 +89,7 @@ export default async function messages(app: FastifyInstance) {
 
   app.post('/message-templates', async (req, reply) => {
     const user = need(req, 'contacts');
-    const body = s.parse(templateCreateSchema, req.body);
+    const body = s.parse(templateCreateSchema, req.body, { body: '正文', name: '模板名称' });
     const created = await createTemplate(user, body);
     reply.code(201);
     return created;
@@ -98,7 +98,7 @@ export default async function messages(app: FastifyInstance) {
   app.patch('/message-templates/:id', async (req) => {
     const user = need(req, 'contacts');
     const { id } = s.parse(withId, req.params);
-    const body = s.parse(templatePatchSchema, req.body);
+    const body = s.parse(templatePatchSchema, req.body, { body: '正文', name: '模板名称' });
     return updateTemplate(user, id, body);
   });
 

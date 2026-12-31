@@ -6,6 +6,7 @@ import { fmt } from '../format.ts';
 import { Form, useFields } from '../form.tsx';
 import { useSession } from '../session.tsx';
 import { Button, Check, Dialog, Empty, Input, Loading, Select, toast } from '../ui.tsx';
+import { copyText } from '../copy.ts';
 
 interface Key { id: number; userId: number; userName: string; name: string; hint: string; canWrite: boolean; expiresAt: string; lastUsedAt: string | null; lastUsedIp: string | null; revokedAt: string | null; createdAt: string; live: boolean }
 interface Op { name: string; title: string; write: boolean }
@@ -140,6 +141,6 @@ function Setup({ base, token }: { base: string; token: string }) {
 }
 
 function Code({ label, text }: { label: string; text: string }) {
-  const copy = async () => { try { await navigator.clipboard.writeText(text); toast('已复制'); } catch { toast('浏览器不允许自动复制，请选中文字手动复制'); } };
+  const copy = async () => { try { await copyText(text); toast('已复制'); } catch { toast('浏览器不允许自动复制，请选中文字手动复制'); } };
   return <div><div className="row spread"><small>{label}</small><Button kind="quiet" onClick={copy} aria-label={`复制：${label}`}>复制</Button></div><pre className="code" tabIndex={0}>{text}</pre></div>;
 }

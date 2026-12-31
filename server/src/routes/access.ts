@@ -19,6 +19,8 @@ const request = z.strictObject({
   siteId: s.id, projectId: s.id.nullish(), ticketId: s.id.nullish(), reason: s.text(500), plannedIn: s.time, plannedOut: s.time, note: s.optText(1000),
   people: z.array(person).min(1, '至少要有一个人').max(200, '一张申请最多 200 人'), confirmed: z.boolean().default(false),
 });
+/** 页面上的叫法 */
+const labels = { name: '姓名', reason: '事由' };
 const status = z.enum(STATUSES as [string, ...string[]]) as unknown as z.ZodType<(typeof STATUSES)[number]>;
 const change = z.strictObject({ people: z.array(z.strictObject({ id: s.id, from: status })).min(1, '请先勾选人员').max(500, '一次最多 500 人'), status, reason: s.optText(500), at: s.time.nullish() });
 /** 不写日期时从今天开始，all 表示全部日期 */
@@ -59,7 +61,7 @@ export default async function access(app: FastifyInstance) {
     return accessCsv(rows);
   });
   app.post('/access', async (req, reply) => {
-    const { confirmed, ...b } = s.parse(request, req.body);
+    const { confirmed, ...b } = s.parse(request, req.body, labels);
     reply.code(201);
     return a.create(need(req, 'access'), b, confirmed);
   });
@@ -67,7 +69,7 @@ export default async function access(app: FastifyInstance) {
   // 不用 POST，提交编号会把返回内容存进数据库
   app.get('/access/:id/personal', async (req) => { const user = me(req); await viewQuota(req); return a.personal(user, idOf(req)); });
   app.put('/access/:id', async (req) => {
-    const { confirmed, version, ...b } = s.parse(request.extend({ version: s.id }), req.body);
+    const { confirmed, version, ...b } = s.parse(request.extend({ version: s.id }), req.body, labels);
     return a.edit(need(req, 'access'), idOf(req), version, b, confirmed);
   });
   app.post('/access/status', async (req) => a.setStatus(me(req), s.parse(change, req.body)));

@@ -28,7 +28,7 @@ const templateCreateSchema = z.strictObject({
   country: s.optText(50),
   siteIds: siteIdsSchema.default([]),
   active: z.boolean().default(true),
-  items: z.array(templateItemSchema).min(1, '至少填写一项检查内容').max(40, '最多 40 项检查内容'),
+  items: z.array(templateItemSchema).min(1, '至少填写一项检查内容').max(40, '最多 40 项'),
 });
 
 const templateUpdateSchema = z.strictObject({
@@ -39,7 +39,7 @@ const templateUpdateSchema = z.strictObject({
   country: s.optText(50),
   siteIds: siteIdsSchema.optional(),
   active: z.boolean().optional(),
-  items: z.array(templateItemSchema).min(1, '至少填写一项检查内容').max(40, '最多 40 项检查内容').optional(),
+  items: z.array(templateItemSchema).min(1, '至少填写一项检查内容').max(40, '最多 40 项').optional(),
 });
 
 const templateCopySchema = z.strictObject({
@@ -54,7 +54,7 @@ const templateDraftSchema = z.strictObject({
   country: s.optText(50),
   siteIds: siteIdsSchema.default([]),
   active: z.boolean().default(true),
-  items: z.array(templateItemSchema).min(1, '至少填写一项检查内容').max(40, '最多 40 项检查内容'),
+  items: z.array(templateItemSchema).min(1, '至少填写一项检查内容').max(40, '最多 40 项'),
 });
 
 const templatePreviewSchema = z.strictObject({

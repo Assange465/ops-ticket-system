@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { Button, Check, Dialog, toast } from './ui.tsx';
+import { copyText } from './copy.ts';
 
 const EMPTY = '未填写';
 interface With { sr: boolean; sn: boolean; customer: boolean }
@@ -42,7 +43,7 @@ export function WorkerOrderDialog({ t, visit, onClose }: { t: any; visit: any; o
   const text = edited ?? workerOrderText(t, visit, show);
   const box = (key: keyof With, label: string) => <Check label={label} checked={show[key]} onChange={(e) => { setShow({ ...show, [key]: e.target.checked }); setEdited(null); }} />;
   const copy = async () => {
-    try { await navigator.clipboard.writeText(text); toast('已复制，可以粘贴发给工人'); } catch { ref.current?.select(); toast('浏览器不允许自动复制，已选中全文，请手动复制'); }
+    try { await copyText(text); toast('已复制，可以粘贴发给工人'); } catch { ref.current?.select(); toast('浏览器不允许自动复制，已选中全文，请手动复制'); }
   };
   return (
     <Dialog title="工人预约单" dirty={false} onClose={onClose}>

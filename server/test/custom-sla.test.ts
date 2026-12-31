@@ -143,6 +143,65 @@ test('改优先级重算 SLA、无权限拒绝改优先级、手工规则不被�
   assert.equal(t.slaDueAt, manualDue);
 });
 
+test('手工填写的截止时间不会被改优先级、报修时间或项目冲掉；改选规则或清空才重算', async () => {
+  const def = await makePolicy({ code: 'F-DEF', kind: 'hours', amount: 24 });
+  const p1 = await makePolicy({ code: 'F-P1', kind: 'hours', amount: 4 });
+  const other = await makePolicy({ code: 'F-OTHER', kind: 'hours', amount: 48 });
+  const cust = await makeCustomer('手工截止客户', [{ priority: null, slaPolicyId: def.id }, { priority: 'P1', slaPolicyId: p1.id }]);
+  const project = (code: string) => ok('admin', 'POST', '/projects', { code, name: code, vendor: '示例厂商', endCustomerId: cust.id, country: '新加坡', slaPolicyId: null });
+  const [a, b] = [await project('PRJ-FIX-A'), await project('PRJ-FIX-B')];
+  const { id } = await newTicket({ projectId: a.id, priority: 'P3', reportedAt: '2026-06-01T01:00:00.000Z' });
+  let t = await get(id);
+  const edit = async (patch: object, reason?: string) => { await ok('tam', 'PATCH', `/tickets/${id}`, { version: t.version, patch, ...(reason && { reason }) }); t = await get(id); };
+  assert.equal(t.slaDueFixed, false);
+
+  const typed = '2026-06-20T05:00:00.000Z';
+  await edit({ slaDueAt: typed }, '合同约定');
+  assert.equal(t.slaDueFixed, true);
+  await edit({ priority: 'P1' });
+  assert.equal(t.slaDueAt, typed);
+  await edit({ projectId: b.id });
+  await edit({ reportedAt: '2026-06-01T03:00:00.000Z' }, '报修时间记错了');
+  assert.equal(t.slaDueAt, typed);
+  assert.equal(t.slaDueFixed, true);
+
+  // 清空后按现在的优先级和报修时间算
+  await edit({ slaDueAt: null }, '改回按规则');
+  assert.equal(t.slaPolicyId, p1.id);
+  assert.equal(t.slaDueAt, '2026-06-01T07:00:00.000Z');
+  assert.equal(t.slaDueFixed, false);
+  await edit({ priority: 'P2' });
+  assert.equal(t.slaDueAt, '2026-06-02T03:00:00.000Z');
+
+  // 改选规则时重算；同时填了时间就用填的
+  await edit({ slaDueAt: typed }, '合同约定');
+  await edit({ slaPolicyId: other.id }, '换规则');
+  assert.equal(t.slaDueAt, '2026-06-03T03:00:00.000Z');
+  assert.equal(t.slaDueFixed, false);
+  await edit({ slaPolicyId: null, slaDueAt: typed }, '合同约定');
+  assert.equal(t.slaDueFixed, true);
+  await edit({ priority: 'P1' });
+  assert.equal(t.slaDueAt, typed);
+});
+
+test('升级时认出以前手工填写的截止时间', async () => {
+  const sql = await readFile(new URL('../migrations/024_sla_due_fixed.sql', import.meta.url), 'utf8');
+  const change = async (id: number, action: string, ...fields: string[]) => pool.query(
+    'insert into audit_log (ticket_id, action, changes) values ($1, $2, $3)', [id, action, JSON.stringify(fields.map((field) => ({ field, from: null, to: null })))]);
+  const made = [];
+  for (let i = 0; i < 4; i++) made.push((await newTicket({ reportedAt: '2026-06-01T01:00:00.000Z' })).id);
+  const [typed, recomputed, later, untouched] = made as [number, number, number, number];
+  await pool.query("update tickets set sla_due_at = '2026-06-20T05:00:00Z' where id = any($1)", [made]);
+  await change(typed, '修改 SLA', 'slaDueAt'); await change(typed, '编辑工单', 'title');
+  await change(recomputed, '修改 SLA', 'reportedAt', 'slaDueAt');
+  await change(later, '修改 SLA', 'slaDueAt'); await change(later, '编辑工单', 'priority', 'slaDueAt');
+  await pool.query('update tickets set sla_due_fixed = false');
+  await pool.query(sql.slice(sql.indexOf('update tickets')));
+  const fixed = (await pool.query('select id from tickets where sla_due_fixed order by id')).rows.map((r) => r.id);
+  assert.ok(fixed.includes(typed));
+  for (const x of [recomputed, later, untouched]) assert.ok(!fixed.includes(x));
+});
+
 test('导入的合同截止时间不会被改优先级或换项目冲掉；清空规则回到自动选择', async () => {
   const proj = await ok('admin', 'POST', '/projects', { code: 'PRJ-FIXED', name: '无规则项目二', vendor: '示例厂商', country: '新加坡' });
   const { id } = await newTicket({ priority: 'P3' });

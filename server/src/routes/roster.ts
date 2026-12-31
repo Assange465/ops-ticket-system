@@ -25,10 +25,10 @@ import {
 import * as s from '../schemas.ts';
 
 const withId = z.object({ id: s.id });
-const clock = z.string().trim().regex(/^([01]\d|2[0-3]):[0-5]\d(:\d\d)?$/, '时间格式应为 HH:MM').transform((v) => v.slice(0, 5));
+const clock = z.string().trim().regex(/^([01]\d|2[0-3]):[0-5]\d(:\d\d)?$/, '格式应为 18:00').transform((v) => v.slice(0, 5));
 const optClock = z.union([clock, z.literal(''), z.null()]).transform((v) => (v ? v : null)).optional();
 const shiftColor = z.enum(SHIFT_COLORS as [ShiftColor, ...ShiftColor[]]);
-const shortNameSchema = z.string().trim().min(1, '简称不能为空').max(4, '简称最多 4 个字');
+const shortNameSchema = z.string().trim().min(1, '不能为空').max(4, '最多 4 个字');
 
 const shiftCreateSchema = z.strictObject({
   name: s.text(30),

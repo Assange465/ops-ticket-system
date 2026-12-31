@@ -8,6 +8,7 @@ import { Button, Check, ErrorNote, Input, Select, toast } from '../ui.tsx';
 import { BatchesTab } from './import/BatchesTab.tsx';
 import { CompareTab } from './import/CompareTab.tsx';
 import { MultiImport } from './import/MultiImport.tsx';
+import { copyText } from '../copy.ts';
 
 interface ImportErrorItem { row: number; column: string; value: string; message: string }
 interface ImportWarningItem { row: number; column: string; message: string }
@@ -62,28 +63,6 @@ const fieldName = (f: string) => {
   const i = f.lastIndexOf('.');
   return i < 0 ? FIELD[f] ?? f : `${f.slice(0, i)} ${FIELD[f.slice(i + 1)] ?? f.slice(i + 1)}`;
 };
-
-async function copyText(text: string): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    try {
-      const el = document.createElement('textarea');
-      el.value = text;
-      el.setAttribute('readonly', '');
-      el.style.position = 'fixed';
-      el.style.opacity = '0';
-      document.body.appendChild(el);
-      el.select();
-      const ok = document.execCommand('copy');
-      document.body.removeChild(el);
-      return ok;
-    } catch {
-      return false;
-    }
-  }
-}
 
 export function ImportPage() {
   const session = useSession();
@@ -249,8 +228,7 @@ export function ImportPage() {
         lines.push(`第 ${w.row} 行 [${w.column}]：${w.message}`);
       }
     }
-    const ok = await copyText(lines.join('\n'));
-    toast(ok ? '已复制错误和提醒' : '复制失败，请手动复制');
+    await copyText(lines.join('\n')).then(() => toast('已复制错误和提醒'), () => toast('浏览器不允许自动复制'));
   };
 
   const resetAll = () => {

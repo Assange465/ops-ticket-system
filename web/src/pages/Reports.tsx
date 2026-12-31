@@ -4,6 +4,7 @@ import { useApi } from '../api.ts';
 import { hours } from '../crewData.ts';
 import { addDays, today } from '../format.ts';
 import { Button, ErrorNote, Input, Loading, Select, toast } from '../ui.tsx';
+import { copyText } from '../copy.ts';
 import './reports.css';
 
 interface NameCount { name: string; n: number }
@@ -31,28 +32,6 @@ interface CatalogData { projects: CatalogProject[]; vendors: string[] }
 const fmtPct = (v: number | null | undefined) => (v === null || v === undefined ? '无数据' : `${(v * 100).toFixed(1)}%`);
 const fmtHours = (v: number | null | undefined) => (v === null || v === undefined ? '无数据' : `${v.toFixed(1)} 小时`);
 const shortWeek = (day: string) => day.slice(5);
-
-async function copyText(text: string): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    try {
-      const el = document.createElement('textarea');
-      el.value = text;
-      el.setAttribute('readonly', '');
-      el.style.position = 'fixed';
-      el.style.opacity = '0';
-      document.body.appendChild(el);
-      el.select();
-      const ok = document.execCommand('copy');
-      document.body.removeChild(el);
-      return ok;
-    } catch {
-      return false;
-    }
-  }
-}
 
 function ChartCard({
   title,
@@ -485,8 +464,7 @@ export function Reports() {
     ];
     if (data.overtime.length) lines.push(`主要超时原因：${data.overtime.slice(0, 3).map((x) => `${x.name} ${x.n} 张`).join('、')}。`);
     if (data.faults.length) lines.push(`高频故障类型：${data.faults.slice(0, 3).map((x) => `${x.name} ${x.n} 张`).join('、')}。`);
-    const ok = await copyText(lines.join('\n'));
-    toast(ok ? '已复制文字汇总' : '复制失败，请手动复制');
+    await copyText(lines.join('\n')).then(() => toast('已复制文字汇总'), () => toast('浏览器不允许自动复制'));
   };
 
   return (
