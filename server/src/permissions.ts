@@ -29,6 +29,7 @@ const RULES = {
   cancel: ['tam'],
   stuck: ['tam', 'l2'],
   import: ['tam'],
+  contacts: ['tam'],           // 负责人表和对外消息模板
   templates: ['tam', 'l2'],    // 建单模板和所有人用的常用语
   manage: [],                  // 仅管理员
 } satisfies Record<string, Role[]>;

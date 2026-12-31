@@ -11,6 +11,8 @@ import { Gallery, Upload } from '../Photos.tsx';
 import { useSession } from '../session.tsx';
 import { VendorAnalysis } from '../VendorAnalysis.tsx';
 import { VisitChecklist } from '../VisitChecklist.tsx';
+import { MessageDialog } from '../MessageDialog.tsx';
+import { TicketContacts } from '../TicketContacts.tsx';
 import { Button, Dialog, ErrorNote, Input, Loading, Sla, Status } from '../ui.tsx';
 
 type Open = (d: ReactNode) => void;
@@ -53,6 +55,7 @@ function Head({ t, open, close }: P) {
       <div className="head"><h1>{t.title}</h1>
         <div className="row">
           {t.allowed.edit && <Button onClick={() => open(<EditDialog t={t} onClose={close} />)}>编辑</Button>}
+          <Button onClick={() => open(<MessageDialog ticketId={t.id} onClose={close} />)}>对外消息</Button>
           {t.allowed.stuck && !t.stuck && <Button onClick={() => open(<StuckDialog t={t} onClose={close} />)}>卡单或转单</Button>}
           {t.allowed.reopen && <Button onClick={() => open(<ReasonDialog title="重新打开工单" submit="重新打开" url={`/tickets/${t.id}/reopen`} done="已重新打开" onClose={close}><p>已登记的上门、备件和审核都会保留。</p></ReasonDialog>)}>重新打开</Button>}
           {s.can.create && <Link className="btn" to={`/tickets/new?from=${t.id}`}>照这张再建一张</Link>}
@@ -309,6 +312,7 @@ function Info({ t, open, close }: P) {
         {(t.siteContact || t.contact) && <Row k="联系人">{[t.contact, t.siteContact].filter(Boolean).join('；')}</Row>}
         {t.sopUrl && <Row k="SOP"><a href={t.sopUrl} target="_blank" rel="noreferrer noopener">打开操作手册</a></Row>}
       </dl></section>
+      <TicketContacts ticketId={t.id} />
       <section className="panel"><header><h2>SLA</h2>{t.allowed.editSla && <Button onClick={() => open(<SlaDialog t={t} onClose={close} />)}>修改</Button>}</header><dl>
         <Row k="规则">{t.slaCode ?? '无'}</Row><Row k="来源">{t.slaSourceLabel ?? '无'}</Row>
         {t.slaStop && <Row k="停表">{t.slaStop === 'resolved' ? '现场修好时间' : '确认结单时间'}</Row>}

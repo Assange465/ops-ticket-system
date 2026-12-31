@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react';
+import { TicketContacts } from '../TicketContacts.tsx';
 import { Link } from 'react-router';
 import { useApi } from '../api.ts';
 import { dayOf, fmt, fmtClock, groupBy, today, weekday } from '../format.ts';
@@ -54,6 +55,7 @@ function Job({ ticketId, visitId }: { ticketId: number; visitId: number }) {
         {t.sopUrl && <Row k="SOP"><a href={t.sopUrl} target="_blank" rel="noreferrer noopener">打开操作手册</a></Row>}{t.description && <Row k="故障描述">{t.description}</Row>}</dl>
       {(t.parts.length > 0 || t.allowed.requestPart) && <Parts t={t} open={setDialog} close={close} />}
       {v && <Visit t={t} v={v} open={setDialog} close={close} />}
+      <TicketContacts ticketId={t.id} />
       <div className="row"><Link className="btn" to={`/tickets/${t.id}`}>查看完整工单</Link><Button kind="quiet" onClick={() => refetch()}>刷新</Button></div>
       {dialog}
     </div>
