@@ -41,6 +41,8 @@ export const LABELS: Record<string, string> = {
   ownerId: '负责人', dueAt: '截止时间', done: '完成', query: '筛选条件', hidden: '隐藏的视图', sorted: '视图顺序', default: '默认视图', order: '日期顺序', upTo: '通知', overtimeCategories: '超时原因选项', mustChangePassword: '要求改密码',
   // 导入导出
   sheet: '工作表', mapping: '列对应', dateOrder: '日期顺序', format: '文件格式', update: '更新已有工单', filter: '筛选条件', mode: '导入方式', skipErrors: '跳过有误的行',
+  // 接口和 AI 接入
+  ticket: '工单', engineerIds: '工程师', supporterIds: '支持人员', partId: '备件', platform: '关单平台', write: '允许修改', all: '所有人的',
   // 筛选
   q: '查找内容', page: '页码', size: '每页条数', date: '日期', until: '截止日期', sla: 'SLA 状态', waitingOn: '等谁', customer: '最终客户', project: '项目', site: '机房', engineer: '工程师', tam: 'TAM', l2: '二线支持', sort: '排序', visitFrom: '上门开始日期', visitTo: '上门结束日期', visitIn: '上门日期', id: '编号',
 };
