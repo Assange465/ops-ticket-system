@@ -19,9 +19,9 @@ function Wrap({ label, hint, error, wide, required, children }: Labeled & { requ
   );
 }
 export const Input = ({ label, hint, error, wide, ...p }: Labeled & InputHTMLAttributes<HTMLInputElement> & { ref?: Ref<HTMLInputElement> }) =>
-  <Wrap {...{ label, hint, error, wide }} required={p.required}>{(id, d) => <input id={id} aria-describedby={d} aria-invalid={!!error} {...p} />}</Wrap>;
+  <Wrap {...{ label, hint, error, wide }} required={p.required}>{(id, d) => <input id={id} aria-describedby={d} aria-invalid={!!error} data-focus={p.autoFocus || undefined} {...p} />}</Wrap>;
 export const Area = ({ label, hint, error, wide = true, ...p }: Labeled & TextareaHTMLAttributes<HTMLTextAreaElement>) =>
-  <Wrap {...{ label, hint, error, wide }} required={p.required}>{(id, d) => <textarea id={id} rows={3} aria-describedby={d} aria-invalid={!!error} {...p} />}</Wrap>;
+  <Wrap {...{ label, hint, error, wide }} required={p.required}>{(id, d) => <textarea id={id} rows={3} aria-describedby={d} aria-invalid={!!error} data-focus={p.autoFocus || undefined} {...p} />}</Wrap>;
 export const Select = ({ label, hint, error, wide, children, ...p }: Labeled & SelectHTMLAttributes<HTMLSelectElement>) =>
   <Wrap {...{ label, hint, error, wide }} required={p.required}>{(id, d) => <select id={id} aria-describedby={d} {...p}>{children}</select>}</Wrap>;
 export const Check = ({ label, ...p }: { label: ReactNode; ref?: Ref<HTMLInputElement> } & InputHTMLAttributes<HTMLInputElement>) =>
@@ -34,7 +34,8 @@ export function Dialog({ title, onClose, children, dirty, wide }: { title: strin
   const typed = useRef(false);
   const id = useId();
   // 用 layout：窗口拿掉之前先关，焦点才会回到打开它的按钮
-  useLayoutEffect(() => { const d = ref.current!; if (!d.open) d.showModal(); return () => d.close(); }, []);
+  // autoFocus 执行时窗口还没显示，焦点会落在关闭按钮上，所以显示以后再定位一次
+  useLayoutEffect(() => { const d = ref.current!; if (!d.open) d.showModal(); d.querySelector<HTMLElement>('[data-focus]')?.focus(); return () => d.close(); }, []);
   const close = () => { if (dirty ?? typed.current) setAsking(true); else onClose(); };
   return (
     <dialog ref={ref} className={wide ? 'wide' : ''} aria-labelledby={id} onCancel={(e) => { e.preventDefault(); close(); }} onInput={() => { typed.current = true; }}>
