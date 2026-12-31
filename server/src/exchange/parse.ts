@@ -1,41 +1,86 @@
 import { badRequest } from '../errors.ts';
-import { readTableBuffer, unescapeFormula, type RawCell } from './csv.ts';
+import { readTableBuffer, unescapeFormula, type RawCell, type SheetInfo } from './csv.ts';
 import { parseImportTime } from './time.ts';
 
-export type ImportColumnKey =
-  | 'sr'
-  | 'customerNo'
-  | 'project'
-  | 'site'
-  | 'vendor'
-  | 'country'
-  | 'reportedAt'
-  | 'slaDueAt'
-  | 'repairStatus'
-  | 'faultTypes'
-  | 'description'
-  | 'deviceSn'
-  | 'rack'
-  | 'scheduledAt'
-  | 'engineer'
-  | 'arrivedAt'
-  | 'leftAt'
-  | 'closedAt'
-  | 'findings'
-  | 'actionTaken'
-  | 'nextPlan'
-  | 'overtimeReason'
-  | 'slaExempt'
-  | 'partSn'
-  | 'partPn'
-  | 'badSn'
-  | 'badPn'
+export const IMPORT_COLUMN_KEYS = [
+  'sr',
+  'customerNo',
+  'project',
+  'site',
+  'vendor',
+  'country',
+  'reportedAt',
+  'slaDueAt',
+  'repairStatus',
+  'faultTypes',
+  'description',
+  'deviceSn',
+  'rack',
+  'scheduledAt',
+  'engineer',
+  'arrivedAt',
+  'leftAt',
+  'closedAt',
+  'findings',
+  'actionTaken',
+  'nextPlan',
+  'overtimeReason',
+  'slaExempt',
+  'partSn',
+  'partPn',
+  'badSn',
+  'badPn',
   // 导出附带列：再导入时识别以避免误报为 unknownColumns
-  | 'ticketNumber'
-  | 'slaState'
-  | 'overtimeCategory'
-  | 'tamName'
-  | 'partStatus';
+  'ticketNumber',
+  'slaState',
+  'overtimeCategory',
+  'tamName',
+  'partStatus',
+] as const;
+
+export type ImportColumnKey = (typeof IMPORT_COLUMN_KEYS)[number];
+
+export const IMPORT_FIELD_LABELS: Record<ImportColumnKey, string> = {
+  sr: '厂商工单号 (SR)',
+  customerNo: '客户工单号',
+  project: '项目',
+  site: '机房',
+  vendor: '厂商',
+  country: '国家地区',
+  reportedAt: '报修时间',
+  slaDueAt: 'SLA 截止时间',
+  repairStatus: '维修状态',
+  faultTypes: '故障类型',
+  description: '故障描述',
+  deviceSn: '设备 SN',
+  rack: '机架位',
+  scheduledAt: '预约上门时间',
+  engineer: '响应工程师',
+  arrivedAt: '进场时间',
+  leftAt: '离场时间',
+  closedAt: '结单时间',
+  findings: '故障详情',
+  actionTaken: '解决方案',
+  nextPlan: '下步计划',
+  overtimeReason: '超时原因',
+  slaExempt: '超时豁免',
+  partSn: '备件 SN',
+  partPn: '备件 PN',
+  badSn: '坏件 SN',
+  badPn: '坏件 PN',
+  ticketNumber: '系统单号',
+  slaState: 'SLA 状态',
+  overtimeCategory: '超时原因分类',
+  tamName: 'TAM',
+  partStatus: '备件状态',
+};
+
+export interface ColumnInfo {
+  header: string;
+  field: ImportColumnKey | null;
+  autoField: ImportColumnKey | null;
+  samples: string[];
+}
 
 export interface ImportError {
   row: number;
@@ -76,6 +121,7 @@ export interface ParsedRow {
   overtimeReason: string;
   overtimeCategory: string;
   slaExempt: boolean;
+  slaExemptRaw: string;
   partSn: string;
   partPn: string;
   badSn: string;
@@ -212,111 +258,189 @@ const splitFaults = (raw: string): string[] => {
 
 export interface ParsedTable {
   format: 'xlsx' | 'csv';
+  sheets: SheetInfo[];
+  sheet: string | null;
+  columns: ColumnInfo[];
+  missingMappedColumns: string[];
+  hasSr: boolean;
   rows: ParsedRow[];
   unknownColumns: string[];
 }
 
-export async function parseImportFile(buf: Buffer, timezone: string): Promise<ParsedTable> {
-  const { format, rows: rawRows } = await readTableBuffer(buf);
+export interface ParseOptions {
+  sheet?: string;
+  mapping?: Record<string, ImportColumnKey | null>;
+  requireSr?: boolean;
+}
+
+export function validateMappingDuplicates(mapping: Record<string, ImportColumnKey | null>): void {
+  const used = new Map<ImportColumnKey, string>();
+  for (const [header, target] of Object.entries(mapping)) {
+    if (!target) continue;
+    const prev = used.get(target);
+    if (prev !== undefined && prev !== header) {
+      throw badRequest(`不能将两列映射到同一个字段「${IMPORT_FIELD_LABELS[target]}」：「${prev}」和「${header}」`);
+    }
+    used.set(target, header);
+  }
+}
+
+export async function parseImportFile(
+  buf: Buffer,
+  timezone: string,
+  opts: ParseOptions = {},
+): Promise<ParsedTable> {
+  const { format, rows: rawRows, sheets, sheet } = await readTableBuffer(buf, opts.sheet);
   if (rawRows.length === 0) throw badRequest('表格是空的，没有找到表头');
+
+  const mapping = opts.mapping;
+  if (mapping) validateMappingDuplicates(mapping);
 
   const headerCells = rawRows[0].cells;
   const colIndex = new Map<ImportColumnKey, { idx: number; header: string }>();
   const unknownColumns: string[] = [];
+  const columns: ColumnInfo[] = [];
+  const presentHeaders = new Set<string>();
+
+  const hasMappingOverride = (header: string): boolean =>
+    !!mapping && Object.prototype.hasOwnProperty.call(mapping, header);
+
+  // 先确定每一列的最终字段归属
+  const resolvedCols: { idx: number; header: string; autoField: ImportColumnKey | null; field: ImportColumnKey | null }[] = [];
+  const autoUsed = new Set<ImportColumnKey>();
 
   for (let i = 0; i < headerCells.length; i++) {
     const header = cellText(headerCells[i]);
     if (!header) continue;
-    const key = HEADER_MAP.get(normalizeHeader(header));
-    if (!key) {
-      unknownColumns.push(header);
-      continue;
+    presentHeaders.add(header);
+    const autoCandidate = HEADER_MAP.get(normalizeHeader(header)) ?? null;
+    let autoField: ImportColumnKey | null = null;
+    if (autoCandidate && !autoUsed.has(autoCandidate)) {
+      autoField = autoCandidate;
+      autoUsed.add(autoCandidate);
     }
-    if (!colIndex.has(key)) colIndex.set(key, { idx: i, header });
+    const field = hasMappingOverride(header) ? (mapping![header] ?? null) : autoField;
+    resolvedCols.push({ idx: i, header, autoField, field });
   }
 
-  if (!colIndex.has('sr')) {
-    throw badRequest('没有找到「厂商工单号 / SR / SR号」列，请检查表头');
+  // 检查最终字段是否有重复（例如手工映射与另一列自动识别冲突）
+  const fieldOwner = new Map<ImportColumnKey, string>();
+  for (const col of resolvedCols) {
+    if (!col.field) {
+      unknownColumns.push(col.header);
+      continue;
+    }
+    const prev = fieldOwner.get(col.field);
+    if (prev !== undefined) {
+      throw badRequest(`不能将两列映射到同一个字段「${IMPORT_FIELD_LABELS[col.field]}」：「${prev}」和「${col.header}」`);
+    }
+    fieldOwner.set(col.field, col.header);
+    colIndex.set(col.field, { idx: col.idx, header: col.header });
+  }
+
+  // 收集每列前 3 个非空值
+  for (const col of resolvedCols) {
+    const samples: string[] = [];
+    for (let r = 1; r < rawRows.length && samples.length < 3; r++) {
+      const val = cellText(rawRows[r].cells[col.idx]);
+      if (val) samples.push(val.slice(0, 80));
+    }
+    columns.push({ header: col.header, field: col.field, autoField: col.autoField, samples });
+  }
+
+  const missingMappedColumns = mapping
+    ? Object.entries(mapping)
+        .filter(([header, target]) => target !== null && !presentHeaders.has(header))
+        .map(([header]) => header)
+    : [];
+
+  const hasSr = colIndex.has('sr');
+  if (!hasSr && opts.requireSr !== false) {
+    throw badRequest('没有找到「厂商工单号 / SR / SR号」列，请检查表头或手动指定对应列');
   }
 
   const parsedRows: ParsedRow[] = [];
-  for (let r = 1; r < rawRows.length; r++) {
-    const rawRow = rawRows[r];
-    const errors: ImportError[] = [];
+  if (hasSr) {
+    for (let r = 1; r < rawRows.length; r++) {
+      const rawRow = rawRows[r];
+      const errors: ImportError[] = [];
 
-    const getStr = (key: ImportColumnKey): string => {
-      const col = colIndex.get(key);
-      if (!col) return '';
-      return cellText(rawRow.cells[col.idx]);
-    };
+      const getStr = (key: ImportColumnKey): string => {
+        const col = colIndex.get(key);
+        if (!col) return '';
+        return cellText(rawRow.cells[col.idx]);
+      };
 
-    const getTime = (key: ImportColumnKey, fallbackLabel: string): Date | null => {
-      const col = colIndex.get(key);
-      if (!col) return null;
-      const cell = rawRow.cells[col.idx];
-      const res = parseImportTime(cell, timezone);
-      if (!res.ok) {
+      const getTime = (key: ImportColumnKey, fallbackLabel: string): Date | null => {
+        const col = colIndex.get(key);
+        if (!col) return null;
+        const cell = rawRow.cells[col.idx];
+        const res = parseImportTime(cell, timezone);
+        if (!res.ok) {
+          errors.push({
+            row: rawRow.rowNumber,
+            column: col.header || fallbackLabel,
+            value: res.raw,
+            message: res.message,
+          });
+          return null;
+        }
+        return res.value;
+      };
+
+      const reportedAt = getTime('reportedAt', '报修时间');
+      const slaDueAt = getTime('slaDueAt', 'SLA截止时间');
+      const scheduledAt = getTime('scheduledAt', '预约上门时间');
+      const arrivedAt = getTime('arrivedAt', '进场时间');
+      const leftAt = getTime('leftAt', '离场时间');
+      const closedAt = getTime('closedAt', '结单时间');
+
+      if (arrivedAt && leftAt && leftAt.getTime() < arrivedAt.getTime()) {
         errors.push({
           row: rawRow.rowNumber,
-          column: col.header || fallbackLabel,
-          value: res.raw,
-          message: res.message,
+          column: colIndex.get('leftAt')?.header ?? '离场时间',
+          value: cellText(rawRow.cells[colIndex.get('leftAt')!.idx]),
+          message: '离场时间不能早于进场时间',
         });
-        return null;
       }
-      return res.value;
-    };
 
-    const reportedAt = getTime('reportedAt', '报修时间');
-    const slaDueAt = getTime('slaDueAt', 'SLA截止时间');
-    const scheduledAt = getTime('scheduledAt', '预约上门时间');
-    const arrivedAt = getTime('arrivedAt', '进场时间');
-    const leftAt = getTime('leftAt', '离场时间');
-    const closedAt = getTime('closedAt', '结单时间');
-
-    if (arrivedAt && leftAt && leftAt.getTime() < arrivedAt.getTime()) {
-      errors.push({
+      const slaExemptRaw = getStr('slaExempt');
+      parsedRows.push({
         row: rawRow.rowNumber,
-        column: colIndex.get('leftAt')?.header ?? '离场时间',
-        value: cellText(rawRow.cells[colIndex.get('leftAt')!.idx]),
-        message: '离场时间不能早于进场时间',
+        sr: getStr('sr'),
+        customerNo: getStr('customerNo'),
+        project: getStr('project'),
+        site: getStr('site'),
+        vendor: getStr('vendor'),
+        country: getStr('country'),
+        reportedAt,
+        slaDueAt,
+        repairStatus: getStr('repairStatus'),
+        faultTypes: splitFaults(getStr('faultTypes')),
+        description: getStr('description'),
+        deviceSn: getStr('deviceSn'),
+        rack: getStr('rack'),
+        scheduledAt,
+        engineer: getStr('engineer'),
+        arrivedAt,
+        leftAt,
+        closedAt,
+        findings: getStr('findings'),
+        actionTaken: getStr('actionTaken'),
+        nextPlan: getStr('nextPlan'),
+        overtimeReason: getStr('overtimeReason'),
+        overtimeCategory: getStr('overtimeCategory'),
+        slaExempt: slaExemptRaw === '是',
+        slaExemptRaw,
+        partSn: getStr('partSn'),
+        partPn: getStr('partPn'),
+        badSn: getStr('badSn'),
+        badPn: getStr('badPn'),
+        partStatus: getStr('partStatus'),
+        errors,
       });
     }
-
-    parsedRows.push({
-      row: rawRow.rowNumber,
-      sr: getStr('sr'),
-      customerNo: getStr('customerNo'),
-      project: getStr('project'),
-      site: getStr('site'),
-      vendor: getStr('vendor'),
-      country: getStr('country'),
-      reportedAt,
-      slaDueAt,
-      repairStatus: getStr('repairStatus'),
-      faultTypes: splitFaults(getStr('faultTypes')),
-      description: getStr('description'),
-      deviceSn: getStr('deviceSn'),
-      rack: getStr('rack'),
-      scheduledAt,
-      engineer: getStr('engineer'),
-      arrivedAt,
-      leftAt,
-      closedAt,
-      findings: getStr('findings'),
-      actionTaken: getStr('actionTaken'),
-      nextPlan: getStr('nextPlan'),
-      overtimeReason: getStr('overtimeReason'),
-      overtimeCategory: getStr('overtimeCategory'),
-      slaExempt: getStr('slaExempt') === '是',
-      partSn: getStr('partSn'),
-      partPn: getStr('partPn'),
-      badSn: getStr('badSn'),
-      badPn: getStr('badPn'),
-      partStatus: getStr('partStatus'),
-      errors,
-    });
   }
 
-  return { format, rows: parsedRows, unknownColumns };
+  return { format, sheets, sheet, columns, missingMappedColumns, hasSr, rows: parsedRows, unknownColumns };
 }
