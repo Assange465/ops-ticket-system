@@ -326,7 +326,7 @@ export async function getTicket(user: User, id: number): Promise<Row> {
     many(pool, `select c.*, u.name updated_by_name from closures c left join users u on u.id = c.updated_by where c.ticket_id = $1 order by c.id`, [id]),
     many(pool, `select a.id, a.visit_id, a.kind, a.filename, a.mime, a.size, a.created_at, u.name uploaded_by_name
       from attachments a left join users u on u.id = a.uploaded_by where a.ticket_id = $1 order by a.id`, [id]),
-    many(pool, `select c.id, c.body, c.created_at, c.user_id, u.name user_name, u.roles user_roles
+    many(pool, `select c.id, case when c.withdrawn_at is null then c.body end body, c.created_at, c.edited_at, c.withdrawn_at, c.user_id, u.name user_name, u.roles user_roles
       from comments c left join users u on u.id = c.user_id where c.ticket_id = $1 order by c.id`, [id]),
     many(pool, `select a.id, a.action, a.note, a.changes, a.created_at, a.ticket_version, u.name user_name
       from audit_log a left join users u on u.id = a.user_id where a.ticket_id = $1 order by a.id desc limit 300`, [id]),

@@ -163,6 +163,23 @@ export function ArriveDialog({ t, visit, onClose }: Props & { visit: any }) {
   );
 }
 
+/** 到场、离场时间登记错了时更正。原来的时间留在修改记录里。 */
+export function TimesDialog({ t, visit, onClose }: Props & { visit: any }) {
+  const a = useAction('时间已更正');
+  const first = { arrivedAt: toInput(visit.arrivedAt), leftAt: visit.leftAt ? toInput(visit.leftAt) : '', reason: '' };
+  const { v, bind } = useFields(first);
+  const changed = (k: 'arrivedAt' | 'leftAt') => (v[k] && v[k] !== first[k] ? timeOr(v[k]) : undefined);
+  return (
+    <Dialog title={`更正第 ${visit.seq} 次上门的时间`} onClose={onClose}>
+      <Form submit="保存" busy={a.busy} error={a.error} onSubmit={async () => { if (await a.run('POST', `/tickets/${t.id}/visits/${visit.id}/times`, { arrivedAt: changed('arrivedAt'), leftAt: changed('leftAt'), reason: v.reason })) onClose(); }}>
+        <Input label="实际到场时间" type="datetime-local" required max={soon()} {...bind('arrivedAt')} />
+        {visit.leftAt && <Input label="实际离场时间" type="datetime-local" required max={soon()} {...bind('leftAt')} />}
+        <Area label="更正原因" required maxLength={500} {...bind('reason')} />
+      </Form>
+    </Dialog>
+  );
+}
+
 /** 离场并提交结果。填写中的内容存在这台设备上，切出去拍照或断网都不会丢。 */
 export function FinishDialog({ t, visit, onClose }: Props & { visit: any }) {
   const a = useAction('已提交，等二线审核');

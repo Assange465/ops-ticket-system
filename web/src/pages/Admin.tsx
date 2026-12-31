@@ -4,7 +4,7 @@ import { api, useAction, useApi } from '../api.ts';
 import { Form, idOrNull, splitTags, timeOr, useFields } from '../form.tsx';
 import { fmt, ROLE, toInput } from '../format.ts';
 import { useSession } from '../session.tsx';
-import { Area, Button, Check, Dialog, Empty, ErrorNote, Input, Loading, Select } from '../ui.tsx';
+import { Area, Button, Check, Dialog, Empty, ErrorNote, Input, Loading, Pager, Select } from '../ui.tsx';
 
 export function Admin() {
   const s = useSession();
@@ -30,14 +30,24 @@ export function Admin() {
   );
 }
 
+const PAGE = 20;
+/** 名称、编号、国家地区里包含搜索的文字就算找到 */
+const hit = (x: any, text: string) => [x.name, x.username, x.code, x.region, x.country, x.vendor, x.phone].some((f) => typeof f === 'string' && f.toLowerCase().includes(text));
+
 function List({ q, rows, add, heads, line, edit }: { q: any; rows?: any[]; add: string; heads: string[]; line: (x: any) => ReactNode[]; edit: (x: any | undefined, close: () => void) => ReactNode }) {
   const [open, setOpen] = useState<{ item?: any } | null>(null);
+  const [text, setText] = useState('');
+  const [page, setPage] = useState(1);
   if (!rows) return <Loading error={q.error} retry={q.refetch} />;
+  const word = text.trim().toLowerCase();
+  const found = word ? rows.filter((x) => hit(x, word)) : rows;
+  const at = Math.min(page, Math.max(1, Math.ceil(found.length / PAGE)));
   return (
     <>
-      <div><Button kind="primary" onClick={() => setOpen({})}>{add}</Button></div>
-      {!rows.length ? <Empty>还没有内容</Empty> : <div className="table"><table className="cards"><thead><tr>{heads.map((h) => <th key={h}>{h}</th>)}<th /></tr></thead>
-        <tbody>{rows.map((x) => <tr key={x.id} className={x.active === false ? 'off' : ''}>{line(x).map((c, i) => <td key={i} data-l={i ? heads[i] : undefined}>{c}</td>)}<td><Button onClick={() => setOpen({ item: x })}>修改</Button></td></tr>)}</tbody></table></div>}
+      <div className="head">{rows.length > PAGE ? <Input label="搜索" type="search" placeholder="名称、编号、地区" value={text} onChange={(e) => { setText(e.target.value); setPage(1); }} /> : <span />}<Button kind="primary" onClick={() => setOpen({})}>{add}</Button></div>
+      {!found.length ? <Empty>{word ? '没有找到' : '还没有内容'}</Empty> : <div className="table"><table className="cards"><thead><tr>{heads.map((h) => <th key={h}>{h}</th>)}<th /></tr></thead>
+        <tbody>{found.slice((at - 1) * PAGE, at * PAGE).map((x) => <tr key={x.id} className={x.active === false ? 'off' : ''}>{line(x).map((c, i) => <td key={i} data-l={i ? heads[i] : undefined}>{c}</td>)}<td><Button onClick={() => setOpen({ item: x })}>修改</Button></td></tr>)}</tbody></table></div>}
+      {found.length > PAGE && <Pager page={at} size={PAGE} total={found.length} onPage={setPage} />}
       {open && edit(open.item, () => setOpen(null))}
     </>
   );
@@ -54,7 +64,7 @@ function UserDialog({ u, onClose }: { u?: any; onClose: () => void }) {
   const save = async () => { const { password, ...b } = v; if (await a.run(u ? 'PATCH' : 'POST', u ? `/users/${u.id}` : '/users', { ...b, ...(password ? { password } : {}) })) onClose(); };
   return (
     <Dialog title={u ? `修改账号：${u.name}` : '新增账号'} onClose={onClose}><Form submit="保存" busy={a.busy} error={a.error} onSubmit={save}>
-      <div className="grid"><Input label="姓名" required maxLength={50} {...bind('name')} /><Input label="用户名" required autoCapitalize="none" autoComplete="off" {...bind('username')} /><Input label="地区" maxLength={50} {...bind('region')} /><Input label="电话" type="tel" maxLength={50} {...bind('phone')} /></div>
+      <div className="grid"><Input label="姓名" required maxLength={80} {...bind('name')} /><Input label="用户名" required autoCapitalize="none" autoComplete="off" {...bind('username')} /><Input label="地区" maxLength={50} {...bind('region')} /><Input label="电话" type="tel" maxLength={50} {...bind('phone')} /></div>
       <fieldset><legend>角色</legend><div className="row">{Object.entries(ROLE).map(([k, label]) => <Check key={k} label={label} checked={v.roles.includes(k)} onChange={(e) => set({ roles: e.target.checked ? [...v.roles, k] : v.roles.filter((r: string) => r !== k) })} />)}</div></fieldset>
       <Input label={u ? '重置密码' : '初始密码'} required={!u} minLength={10} autoComplete="new-password" hint={u ? '不改就留空。重置后，这个人需要重新登录并设置新密码。' : '至少 10 位。首次登录时会要求换成自己的密码。'} {...bind('password')} />
       {u && <Check label="启用。停用后立即退出登录，历史记录保留。" {...check('active')} />}

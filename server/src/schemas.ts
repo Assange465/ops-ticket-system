@@ -85,7 +85,7 @@ export const partReturn = z.strictObject({ note: z.string().trim().max(500).opti
 export const password = z.string().min(10, '至少 10 位').max(200);
 export const username = z.string().trim().regex(/^[A-Za-z0-9_.@-]{2,60}$/, '只能用字母、数字和 _ . @ -，2 到 60 位');
 export const userFields = z.strictObject({
-  username, name: text(50), roles: z.array(z.enum(ROLES as [string, ...string[]])).min(1, '至少选一个角色').transform((a) => [...new Set(a)]),
+  username, name: text(80), roles: z.array(z.enum(ROLES as [string, ...string[]])).min(1, '至少选一个角色').transform((a) => [...new Set(a)]),
   region: optText(50), phone: optText(50), active: z.boolean(),
 });
 const country = text(50);
