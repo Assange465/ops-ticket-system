@@ -1,8 +1,8 @@
-import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type Ref, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type Ref, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
 import type { ApiError } from './api.ts';
 import { fmt, SLA, span, STATUS } from './format.ts';
 
-export function Button({ kind = 'plain', busy, children, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { kind?: 'primary' | 'plain' | 'quiet' | 'danger'; busy?: boolean }) {
+export function Button({ kind = 'plain', busy, children, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { kind?: 'primary' | 'plain' | 'quiet' | 'danger'; busy?: boolean; ref?: Ref<HTMLButtonElement> }) {
   return <button type="button" {...rest} className={`btn ${kind} ${rest.className ?? ''}`} disabled={rest.disabled || busy} aria-busy={busy}>{children}</button>;
 }
 
@@ -33,7 +33,8 @@ export function Dialog({ title, onClose, children, dirty, wide }: { title: strin
   const [asking, setAsking] = useState(false);
   const typed = useRef(false);
   const id = useId();
-  useEffect(() => { const d = ref.current!; if (!d.open) d.showModal(); return () => d.close(); }, []);
+  // 用 layout：窗口拿掉之前先关，焦点才会回到打开它的按钮
+  useLayoutEffect(() => { const d = ref.current!; if (!d.open) d.showModal(); return () => d.close(); }, []);
   const close = () => { if (dirty ?? typed.current) setAsking(true); else onClose(); };
   return (
     <dialog ref={ref} className={wide ? 'wide' : ''} aria-labelledby={id} onCancel={(e) => { e.preventDefault(); close(); }} onInput={() => { typed.current = true; }}>

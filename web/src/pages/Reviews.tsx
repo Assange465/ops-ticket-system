@@ -3,6 +3,7 @@ import { Link } from 'react-router';
 import { useApi } from '../api.ts';
 import { addDays, fmt, fmtClock, since, today, weekday } from '../format.ts';
 import { useSession } from '../session.tsx';
+import { useBatchLinks } from '../ticket/batch.ts';
 import { Button, Check, Empty, Input, Loading, toast } from '../ui.tsx';
 
 export function Reviews() {
@@ -10,6 +11,7 @@ export function Reviews() {
   const { data, error, refetch } = useApi('/reviews', { keep: true });
   const [mine, setMine] = useState(false);
   const rows = data?.rows.filter((r: any) => !mine || r.l2Id === s.user.id);
+  const link = useBatchLinks('待审核', (rows ?? []).map((r: any) => r.ticketId), ['review']);
   return (
     <>
       <div className="head"><h1>待审核</h1><Check label="只看指定给我的" checked={mine} onChange={(e) => setMine(e.target.checked)} /></div>
@@ -19,7 +21,7 @@ export function Reviews() {
             <td><span className={`tag ${r.result === 'fixed' ? 'ok' : 'warn'}`}>{r.result === 'fixed' ? '已修好' : '需再次上门'}</span></td>
             <td data-l="检查项">{Array.isArray(r.checks) && r.checks.length > 0 ? <ul className="checks">{r.checks.map((c: any) => <li key={c.label} className={c.ok ? 'ok' : 'bad'}>{c.ok ? '✓' : '✕'} {c.label}{!c.ok && '：缺'}</li>)}</ul> : <small>无</small>}</td>
             <td data-l="离场">{fmt(r.leftAt)}<div><small>等了 {since(r.leftAt)}</small></div></td>
-            <td><Link className="btn" to={`/tickets/${r.ticketId}`}>审核</Link></td></tr>)}</tbody></table></div>)}
+            <td><Link className="btn" {...link(r.ticketId)}>审核</Link></td></tr>)}</tbody></table></div>)}
       <Daily />
     </>
   );

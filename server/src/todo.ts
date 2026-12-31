@@ -124,7 +124,7 @@ export function ticketTodos(t: Facts, people: Map<number, Person>, now: Date): T
     const blocking = t.parts.filter((p) => partBlocks(p as any));
     const late = now.getTime() - at.getTime();
     if (blocking.length && late >= -24 * HOUR) {
-      add('part_late', v.id, { ...base, text: `${when(at, now)} 上门，备件还没到：${blocking.map((p) => partName(p) + (p.eta ? `（预计${on(p.eta, now)}）` : '')).join('、')}` });
+      add('part_late', v.id, { ...base, text: `${when(at, now)} 上门，备件还没到：${blocking.slice(0, 3).map((p) => partName(p) + (p.eta ? `（预计${on(p.eta, now)}）` : '')).join('、')}${blocking.length > 3 ? ` 等 ${blocking.length} 项` : ''}` });
     } else if (late >= 30 * MIN) {
       add('not_arrived', v.id, { ...base, text: `预约时间过了 ${span(late)}，${nameOf(v.engineerId)}还没登记到场` });
     }
@@ -179,13 +179,13 @@ const partReturns: TodoSource = {
 };
 const sources: TodoSource[] = [partReturns, checklistTodos, analysisTodos];
 
-async function loadBoard(db: Db, user: User, ticketId?: number): Promise<Board> {
+async function loadBoard(db: Db, user: User, ticketId?: number, all = false): Promise<Board> {
   const now = new Date();
   const people = await loadPeople(db);
   const tickets = await loadFacts(db, user, ticketId);
   const items = [...tickets.values()].flatMap((t) => ticketTodos(t, people, now));
   for (const s of sources) items.push(...await s.load(db, user, ticketId));
-  return { now, people, tickets, items: items.filter((i) => { const t = tickets.get(i.ticketId); return !i.pausable || !t || !paused(t, now); }) };
+  return { now, people, tickets, items: all ? items : items.filter((i) => { const t = tickets.get(i.ticketId); return !i.pausable || !t || !paused(t, now); }) };
 }
 
 const isMine = (i: TodoItem, user: User) =>
@@ -297,6 +297,28 @@ export async function getTodo(user: User, q: { scope?: Scope; tab: Tab; country?
         mine: isMine(i, user), who: isMine(i, user) ? null : holderName(i, people), can: !i.action || can(user, i.action),
       })),
     })),
+  };
+}
+
+/**
+ * 工单页的“下一步”：这张工单现在有哪些事，各由谁处理。先列自己的，再按截止时间排。
+ * 卡单没到跟进时间的也列出来，标上 later：不用现在做，但是仍然可以做。
+ */
+export async function ticketNext(user: User, ticketId: number) {
+  const { now, people, tickets, items } = await loadBoard(pool, user, ticketId, true);
+  const t = tickets.get(ticketId);
+  const wait = (i: TodoItem) => !!i.pausable && !!t && paused(t, now);
+  const list = items.map((i) => ({ i, later: wait(i), mine: isMine(i, user), deadline: deadlineOf(i, t), since: i.since }))
+    // 清单常常和别的事同一个截止时间，排在后面
+    .sort((a, b) => Number(a.later) - Number(b.later) || Number(b.mine) - Number(a.mine) || Number(a.i.kind === 'checklist') - Number(b.i.kind === 'checklist') || later(a, b));
+  return {
+    items: list.map(({ i, mine, later: wait, deadline }) => ({
+      key: i.key, kind: i.kind, text: i.text, visitId: i.visitId, partId: i.partId, closures: i.closures, unowned: !!i.unowned, aside: !!i.aside,
+      mine, who: mine ? null : holderName(i, people), can: !i.action || can(user, i.action), later: wait, deadline, since: i.since,
+    })),
+    /** 没有人需要马上动手时，写明在等什么 */
+    quiet: t ? quietReason(t, people, now) : null,
+    nudge: can(user, 'edit') && list.some(({ i, mine, later: wait }) => !i.aside && !wait && !mine && holders(i, people).some((id) => id !== user.id)),
   };
 }
 

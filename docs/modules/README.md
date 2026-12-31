@@ -22,11 +22,11 @@
 | N 备件领用、坏件去向和按月返还（迁移 014） | 已合并 | Claude | [N-part-returns.md](N-part-returns.md) |
 | O 厂商远程分析和客户平台提交跟踪（迁移 015） | 已合并 | agy，Claude 完成 | [O-vendor-analysis.md](O-vendor-analysis.md) |
 | P 待办工作台（没有用到迁移 016） | 已合并 | Claude | [P-todo.md](P-todo.md) |
-| Q 工单页顺序和连续处理 | `agy/ticket-flow` | agy | [Q-ticket-flow.md](Q-ticket-flow.md) |
+| Q 工单页顺序和连续处理 | 已合并 | Claude | [Q-ticket-flow.md](Q-ticket-flow.md) |
 | R 保存视图、更多筛选和快速查找（迁移 017） | `agy/views` | agy | [R-views-search.md](R-views-search.md) |
 | S 建单模板和常用语（迁移 018） | 已合并 | Claude | [S-templates.md](S-templates.md) |
 
-先后：I、Q、R 都可以开始，互不影响，可以同时做。K 最后做，要等 Q 合并。迁移编号已经分好，不要改用别的编号，编号大的先合并也没有关系。
+先后：I、R 都可以开始，互不影响，可以同时做。K 的前置都已合并，也可以开始。迁移编号已经分好，不要改用别的编号，编号大的先合并也没有关系。
 
 这些模块都会在 `app.ts`、`App.tsx`、`permissions.ts`、`jobs.ts` 里加几行。只加自己的，不要调整别人的顺序和格式，合并时的冲突由 Claude 处理。
 

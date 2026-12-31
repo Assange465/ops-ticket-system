@@ -1,10 +1,16 @@
 # 模块 Q：工单页顺序和连续处理
 
-- 分支：`agy/ticket-flow`，测试库：`ops_test_q`
+- 状态：已完成，由 Claude 编写。测试库：`ops_test_q`
 - **前置：模块 E、N、P 已合并，并且 main 里有 `server/migrations/007_comment_edits.sql`。** 要改同样的文件，不能提前开始
 - 模块 K 要等本模块合并后再开始
 - 只改这些文件：`web/src/pages/{Ticket,Field,Reviews,Parts,Schedule}.tsx`、`web/src/pages/Workbench.tsx` 和 `web/src/todo/`（只接上“连续处理”）、`web/src/Comments.tsx`、`web/src/dialogs.tsx`（只改 `CloseDialog`、`ReviewDialog`）、`web/src/ticket/`（新建）、`web/src/styles.css`（只在末尾追加）、`server/src/routes/tickets.ts`（只给 `/my-visits` 和 `/schedule` 加返回字段）、`server/test/ticket-flow.test.ts`（新建）
 - 不需要数据库迁移，不增加依赖
+- 实际多改了几个文件：
+  - `server/src/todo.ts`：增加 `ticketNext`，工单接口多返回 `next`。“谁处理”仍然只写在这里，工单页和工作台不会说法不一
+  - `web/src/tickets.tsx` 和用到它的页面：打开工单时记住列表
+  - `web/src/LeaveGuard.tsx`：没写完的处理记录切换前也提醒
+  - `web/src/format.ts`：日期和时间可以指定时区
+  - `web/src/ui.tsx`：窗口关闭后焦点回到打开它的按钮
 
 先读 [usage-logic.md](../usage-logic.md)，里面有工单页各部分的位置表，按那张表放。别的模块的组件，main 里已经有的就放进去，还没有的不要自己写。
 
@@ -30,6 +36,9 @@
 - 一个人有几个角色时，先显示能马上做的。
 - 主按钮只在“下一步”里出现一次。下面卡片里相同的按钮去掉，次要的（改约、补登到场、更正时间）保留。
 - 按钮能不能用，仍然以接口返回的 `allowed` 为准。
+- 二线是“现场支持”时多半在远程，所以“下一步”不给二线显示“我到了”，要登记时用那次上门里的“代为登记到场”。
+
+`GET /tickets/:id` 返回的 `next`：`items` 是现在有哪些事、各由谁处理（`mine`、`who`、`can`），卡单没到跟进时间的标 `later`；`quiet` 是没有人要动手时在等什么；`nudge` 是能不能催。页面怎么排、显示哪个按钮在 `web/src/ticket/tasks.ts`，按钮本身和工作台共用 `web/src/todo/buttons.tsx`。新模块要在“下一步”里出现，在 `todo.ts` 的 `sources` 里加一项，再到 `buttons.tsx` 加按钮。
 
 ## 2. 页面顺序
 

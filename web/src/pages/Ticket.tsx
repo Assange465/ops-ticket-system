@@ -1,14 +1,20 @@
 import { useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router';
 import { useAction, useApi } from '../api.ts';
-import { Comments } from '../Comments.tsx';
-import { ArriveDialog, BadToDialog, CloseDialog, CopyButton, EditDialog, FIELD, FinishDialog, HandleDialog, PartDialog, PickDialog, pickupText, ReturnDialog, ReviewDialog, SlaDialog, StuckDialog, TimesDialog, VisitDialog } from '../dialogs.tsx';
-import {
-  computeVisitMissing, DEFAULT_VENDOR_CONFIG, Form, PHOTO_KIND_LABEL, ReasonDialog, timeOr, useFields, type ExtraFieldDef, type RequiredPhotoKind, type VendorConfig,
-} from '../form.tsx';
-import { BAD, fmt, goodState, inline, PART, ROLE, since, STATUS } from '../format.ts';
+import { ArriveDialog, BadToDialog, CopyButton, EditDialog, FIELD, FinishDialog, HandleDialog, PartDialog, pickupText, ReturnDialog, SlaDialog, StuckDialog, TimesDialog, VisitDialog } from '../dialogs.tsx';
+import { DEFAULT_VENDOR_CONFIG, Form, ReasonDialog, timeOr, useFields, type ExtraFieldDef, type VendorConfig } from '../form.tsx';
+import { BAD, fmt, goodState, inline, PART, siteTime, STATUS } from '../format.ts';
+import { LeaveGuard } from '../LeaveGuard.tsx';
 import { Gallery, Upload } from '../Photos.tsx';
 import { useSession } from '../session.tsx';
+import { BatchBar, useBatch } from '../ticket/Batch.tsx';
+import { Missing, missingOf, pickIds, Uploads, usePick } from '../ticket/field.tsx';
+import { More } from '../ticket/More.tsx';
+import { Next, shownItems } from '../ticket/Next.tsx';
+import { splitPhones } from '../ticket/phones.ts';
+import { Progress } from '../ticket/Progress.tsx';
+import { planOf, type Plan } from '../ticket/tasks.ts';
+import { usePhone } from '../ticket/usePhone.ts';
 import { VendorAnalysis } from '../VendorAnalysis.tsx';
 import { WorkerOrderDialog } from '../WorkerOrder.tsx';
 import { VisitChecklist } from '../VisitChecklist.tsx';
@@ -23,51 +29,76 @@ const REVIEW: Record<string, [string, string]> = { pending: ['待审核', 'info'
 const VISIT: Record<string, string> = { planned: '已安排', in_progress: '在现场', finished: '已离场', cancelled: '已取消' };
 
 export function Ticket() {
-  const { id } = useParams();
+  const id = Number(useParams().id);
+  // 换一张工单时全部重新开始，没有保存的处理记录不会带到另一张
+  return <LeaveGuard key={id} fields={['comment', 'edit']} always><Page id={id} /></LeaveGuard>;
+}
+
+/** 各部分的位置见 docs/usage-logic.md。o1、o2……是手机上只有一列时的顺序 */
+function Page({ id }: { id: number }) {
+  const s = useSession();
   const { data: t, error, refetch } = useApi(`/tickets/${id}`);
   const [dialog, setDialog] = useState<ReactNode>(null);
-  if (!t) return <Loading error={error} retry={refetch} />;
+  const nav = useBatch(id);
+  const phone = usePhone();
+  if (!t) return <><BatchBar id={id} nav={nav} /><Loading error={error} retry={refetch} /></>;
   const close = () => setDialog(null);
+  const plan = planOf(t, s.user);
+  const p = { t, plan, open: setDialog, close };
+  const cur = t.visits.filter((v: any) => v.status !== 'cancelled').at(-1);
+  const old = t.visits.filter((v: any) => v !== cur);
   return (
     <>
-      <Head t={t} open={setDialog} close={close} />
-      <Next t={t} open={setDialog} close={close} />
-      <div className="cols">
+      <BatchBar id={id} nav={nav} />
+      <Head {...p} />
+      <Next {...p} nav={nav} />
+      <div className="cols flow">
         <div className="stack">
-          <Visits t={t} open={setDialog} close={close} />
-          <Parts t={t} open={setDialog} close={close} />
-          <VendorAnalysis t={t} />
-          <Closures t={t} open={setDialog} close={close} />
-          <Comments t={t} />
+          <section id="visit" tabIndex={-1} className="panel o2">{cur ? <Visit v={cur} {...p} /> : <p><b>上门</b> <span className="dim">还没有安排</span></p>}</section>
+          <Parts {...p} />
+          <div id="analysis" tabIndex={-1} className="o5"><VendorAnalysis t={t} /></div>
+          <div className="o6"><Closures {...p} /></div>
+          <div className="o7"><Progress t={t} folded={phone} /></div>
+          {old.length > 0 && <details className="panel o8"><summary><b>以前的上门</b>（{old.length}）</summary><div className="stack">{[...old].reverse().map((v: any) => <Visit key={v.id} v={v} {...p} />)}</div></details>}
           <Files t={t} />
           <History t={t} />
         </div>
-        <Info t={t} open={setDialog} close={close} />
+        <div className="stack">
+          <Device t={t} />
+          <div className="o4"><TicketContacts ticketId={t.id} /></div>
+          <div className="o5"><KnowledgeFor ticketId={t.id} /></div>
+          <Info t={t} open={setDialog} close={close} phone={phone} />
+        </div>
       </div>
       {dialog}
     </>
   );
 }
 type P = { t: any; open: Open; close: () => void };
+type Q = P & { plan: Plan };
 
-function Head({ t, open, close }: P) {
+function Head({ t, plan, open, close }: Q) {
   const s = useSession();
+  // 危险的放在最后
+  const menu = [
+    <Button key="message" onClick={() => open(<MessageDialog ticketId={t.id} onClose={close} />)}>复制对外消息</Button>,
+    s.can.create && <Link key="copy" className="btn" to={`/tickets/new?from=${t.id}`}>照这张再建一张</Link>,
+    t.allowed.stuck && !t.stuck && <Button key="stuck" onClick={() => open(<StuckDialog t={t} onClose={close} />)}>卡单或转单</Button>,
+    t.allowed.reopen && <Button key="reopen" onClick={() => open(<ReasonDialog title="重新打开工单" submit="重新打开" url={`/tickets/${t.id}/reopen`} done="已重新打开" onClose={close}><p>已登记的上门、备件和审核都会保留。</p></ReasonDialog>)}>重新打开</Button>,
+    t.allowed.cancel && <Button key="cancel" kind="danger" onClick={() => open(<ReasonDialog title="取消工单" submit="取消工单" danger url={`/tickets/${t.id}/cancel`} done="工单已取消" onClose={close}><p>取消后不能恢复，已安排的上门会一起取消。</p></ReasonDialog>)}>取消工单</Button>,
+  ].filter(Boolean);
   return (
     <header className="stack tight">
-      <div className="head"><h1>{t.title}</h1>
+      <div className="head keep"><h1>{t.title}</h1>
         <div className="row">
           {t.allowed.edit && <Button onClick={() => open(<EditDialog t={t} onClose={close} />)}>编辑</Button>}
-          <Button onClick={() => open(<MessageDialog ticketId={t.id} onClose={close} />)}>对外消息</Button>
-          {t.allowed.stuck && !t.stuck && <Button onClick={() => open(<StuckDialog t={t} onClose={close} />)}>卡单或转单</Button>}
-          {t.allowed.reopen && <Button onClick={() => open(<ReasonDialog title="重新打开工单" submit="重新打开" url={`/tickets/${t.id}/reopen`} done="已重新打开" onClose={close}><p>已登记的上门、备件和审核都会保留。</p></ReasonDialog>)}>重新打开</Button>}
-          {s.can.create && <Link className="btn" to={`/tickets/new?from=${t.id}`}>照这张再建一张</Link>}
-          {t.allowed.cancel && <Button kind="danger" onClick={() => open(<ReasonDialog title="取消工单" submit="取消工单" danger url={`/tickets/${t.id}/cancel`} done="工单已取消" onClose={close}><p>取消后不能恢复，已安排的上门会一起取消。</p></ReasonDialog>)}>取消工单</Button>}
+          <More>{menu}</More>
         </div></div>
       <div className="row"><Status value={t.status} /><Sla state={t.slaState} due={t.slaDueAt} /><span className={`tag ${t.priority === 'P1' ? 'bad' : ''}`}>{t.priority}</span>{t.highRisk && <span className="tag bad">高危操作</span>}
         <small className="mono">{t.sr}</small><small className="mono">{t.number}</small></div>
       <ol className="steps">{t.steps.map((s: any) => <li key={s.key} className={s.state} aria-current={s.state === 'current' ? 'step' : undefined}>{s.label}{s.state === 'skipped' && <small>不需要</small>}</li>)}</ol>
       {t.stuck && <div className="note warn"><span><b>{t.stuck === 'stuck' ? '卡单' : '已转单'}</b>：{t.stuckReason}。{t.followUpName}跟进，下次 {fmt(t.nextFollowUpAt)}</span>
-        {t.allowed.stuck && <span className="row"><Button onClick={() => open(<StuckDialog t={t} onClose={close} />)}>更新</Button><Unstick t={t} /></span>}</div>}
+        {t.allowed.stuck && !plan.todo.some((i) => i.kind === 'follow_up') && <span className="row"><Button onClick={() => open(<StuckDialog t={t} onClose={close} />)}>更新</Button><Unstick t={t} /></span>}</div>}
       {t.cancelledAt && <div className="note bad">{fmt(t.cancelledAt)} 取消：{t.cancelReason}</div>}
     </header>
   );
@@ -77,43 +108,8 @@ function Unstick({ t }: { t: any }) {
   return <Button busy={a.busy} onClick={() => a.run('POST', `/tickets/${t.id}/stuck`, { stuck: null })}>解除</Button>;
 }
 
-/** 告诉用户现在卡在哪、该谁做、点哪里 */
-function Next({ t, open, close }: P) {
-  if (t.closedAt || t.cancelledAt) return null;
-  const cur = t.visits.filter((v: any) => v.status !== 'cancelled').at(-1);
-  const A = t.allowed;
-  const visit = () => open(<VisitDialog t={t} visit={cur?.status === 'planned' ? cur : undefined} onClose={close} />);
-  const parts = t.parts.filter((p: any) => ['requested', 'shortage', 'in_transit'].includes(p.status)).map((p: any) => p.name).join('、');
-  const M: Record<string, [string, ReactNode]> = {
-    new: ['还没有派人上门', A.schedule && <Button kind="primary" onClick={visit}>预约上门</Button>],
-    waiting_parts: [`备件还没到：${parts}`, A.schedule && <Button onClick={visit}>先约时间</Button>],
-    waiting_onsite: ['等驻场确认可以进场', A.schedule && <Button kind="primary" onClick={visit}>登记驻场确认</Button>],
-    waiting_worker: ['等工人确认', A.schedule && <Button kind="primary" onClick={visit}>登记工人确认</Button>],
-    scheduled: [`${cur?.engineerName} 将在 ${fmt(cur?.scheduledAt)} 上门`, null],
-    in_progress: [`${cur?.engineerName ?? '工程师'}在现场，${fmt(cur?.arrivedAt)} 到场`, null],
-    waiting_revisit: [`需要再次上门：${cur?.nextPlan ?? ''}`, A.schedule && <Button kind="primary" onClick={visit}>预约再次上门</Button>],
-    pending_review: ['现场已修好，等二线审核', null],
-    rework: [`审核退回：${cur?.reviewNote ?? ''}`, null],
-    waiting_customer: [t.closures.some((c: any) => c.status === 'pending') ? '等客户在各平台关单' : '客户都已关单，可以结单', A.close && <Button kind="primary" onClick={() => open(<CloseDialog t={t} onClose={close} />)}>确认结单</Button>],
-  };
-  const [text, action] = M[t.status] ?? ['', null];
-  return (
-    <div className="panel next"><div><small>现在等{ROLE[t.waitingOn] ?? ''}处理，已 {since(t.statusSince)}</small><p><b>{text}</b></p></div>
-      <div className="row">{action}
-        {A.resolveRemote && !['in_progress', 'pending_review', 'rework'].includes(t.status) && <Button onClick={() => open(<ReasonDialog title="远程解决" label="解决方案" field="resolution" max={5000} submit="登记已解决" url={`/tickets/${t.id}/resolve-remote`} done="已登记，等客户关单" onClose={close}><p>不需要上门时使用。已安排的上门会取消，并通知工程师。</p></ReasonDialog>)}>远程已解决</Button>}</div></div>
-  );
-}
-
-function Visits({ t, open, close }: P) {
-  return (
-    <section className="panel"><header><h2>上门记录</h2></header>
-      {!t.visits.length && <p className="dim">还没有预约上门。</p>}
-      <div className="stack">{[...t.visits].reverse().map((v: any) => <Visit key={v.id} t={t} v={v} open={open} close={close} />)}</div></section>
-  );
-}
-
-/** 一次上门，现场页也用它 */
-export function Visit({ t, v, open, close }: P & { v: any }) {
+/** 一次上门。已经写在“下一步”里的按钮和内容这里不重复；替工程师登记的按钮留在这里 */
+function Visit({ t, v, plan, open, close }: Q & { v: any }) {
   const s = useSession();
   const arrive = useAction('已登记到场');
   const vendor: VendorConfig = t.vendorConfig ?? DEFAULT_VENDOR_CONFIG;
@@ -121,25 +117,21 @@ export function Visit({ t, v, open, close }: P & { v: any }) {
   const finishLabelMap = new Map(vendor.extraFields.map((f) => [f.key, f.label]));
   const mine = v.engineerId === s.user.id || v.supportId === s.user.id;
   const field = t.allowed.field && (mine || s.user.roles.some((r) => ['admin', 'tam', 'l2'].includes(r)));
-  const canReview = t.allowed.review && v.reviewStatus === 'pending' && (v.engineerId !== s.user.id || s.user.roles.includes('admin'));
+  const reviewing = shownItems(plan).some((i) => i.kind === 'review' && i.visitId === v.id); // 处理过程、照片和检查项都在“下一步”里
+  const above = plan.field?.visit.id === v.id;
+  const moving = shownItems(plan).some((i) => i.visitId === v.id && ['dispatch', 'confirm_onsite', 'confirm_worker', 'part_late', 'not_arrived'].includes(i.kind));
   const photos = t.attachments.filter((a: any) => a.visitId === v.id);
   const redo = v.status === 'finished' && v.reviewStatus === 'returned';
-  const showDraftChecks = field && (v.status === 'in_progress' || redo);
-  let draft: any = null;
-  if (showDraftChecks) {
-    try { draft = JSON.parse(localStorage.getItem(`finish-${v.id}`) ?? 'null'); } catch { draft = null; }
-  }
-  const missing = showDraftChecks ? computeVisitMissing({ vendor, visit: v, photos, parts: t.parts, draft }) : [];
+  const missing = field && !above && (v.status === 'in_progress' || redo) ? missingOf(t, v) : [];
   const finishEntries = v.extra && typeof v.extra === 'object'
     ? Object.entries(v.extra).filter(([, val]) => val !== null && val !== undefined && String(val) !== '')
     : [];
-  const uploadKinds: RequiredPhotoKind[] = vendor.requiredPhotos.length > 0 ? vendor.requiredPhotos : ['onsite'];
   const finish = () => open(<FinishDialog t={t} visit={v} onClose={close} />);
   return (
     <article className={`visit ${v.status}`}>
       <div className="row spread"><h3>第 {v.seq} 次上门</h3><span className="row"><span className="tag">{VISIT[v.status]}</span>{!vendor.reviewRequired && v.reviewStatus === 'approved' && v.reviewNote === '按厂商设置免审核' && <span className="tag ok">免审核通过</span>}{v.reviewStatus && !( !vendor.reviewRequired && v.reviewStatus === 'approved' && v.reviewNote === '按厂商设置免审核' ) && <span className={`tag ${REVIEW[v.reviewStatus]![1]}`}>{REVIEW[v.reviewStatus]![0]}</span>}</span></div>
       <dl>
-        <Row k="预约">{v.scheduledAt ? fmt(v.scheduledAt) : '未定时间'}</Row>
+        <Row k="预约">{v.scheduledAt ? fmt(v.scheduledAt) : '未定时间'}{siteTime(v.scheduledAt, t.siteTimezone) && `，${siteTime(v.scheduledAt, t.siteTimezone)}`}</Row>
         <Row k="工程师">{v.engineerName ?? '未派人'}{v.engineerPhone && <a href={`tel:${v.engineerPhone}`}>{v.engineerPhone}</a>}</Row>
         {v.supportName && <Row k="现场支持">{v.supportName}</Row>}{v.externalPeople && <Row k="外部人员">{v.externalPeople}</Row>}
         {t.onsiteConfirmRequired && v.status === 'planned' && <Row k="驻场">{v.onsiteConfirmed ? '已确认' : '未确认'}</Row>}
@@ -147,7 +139,7 @@ export function Visit({ t, v, open, close }: P & { v: any }) {
         {v.reason && <Row k="上门原因">{v.reason}</Row>}{v.cancelReason && <Row k="取消原因">{v.cancelReason}</Row>}
         {v.arrivedAt && <Row k="到场">{fmt(v.arrivedAt)}</Row>}{v.leftAt && <Row k="离场">{fmt(v.leftAt)}</Row>}
         {v.result && <Row k="结果">{RESULT[v.result]}</Row>}
-        {v.findings && <Row k="故障情况">{v.findings}</Row>}{v.actionTaken && <Row k="处理过程">{v.actionTaken}</Row>}{v.nextPlan && <Row k="下步计划">{v.nextPlan}</Row>}{v.checklistNote && <Row k="清单没做完">{v.checklistNote}</Row>}
+        {!reviewing && <>{v.findings && <Row k="故障情况">{v.findings}</Row>}{v.actionTaken && <Row k="处理过程">{v.actionTaken}</Row>}{v.nextPlan && <Row k="下步计划">{v.nextPlan}</Row>}{v.checklistNote && <Row k="清单没做完">{v.checklistNote}</Row>}</>}
         {finishEntries.map(([k, val]) => {
           const isLegacy = !finishDefs.some((f) => f.key === k);
           return <Row key={k} k={finishLabelMap.get(k) ?? k}>{String(val)}{isLegacy && <small className="dim">（已停用字段）</small>}</Row>;
@@ -155,27 +147,17 @@ export function Visit({ t, v, open, close }: P & { v: any }) {
         {v.reviewNote && <Row k="审核意见">{v.reviewNote}{v.reviewedByName && `（${v.reviewedByName}）`}</Row>}
       </dl>
       {v.status !== 'cancelled' && (v.engineerId || v.arrivedAt) && <VisitChecklist ticketId={t.id} visitId={v.id} status={v.status} />}
-      {photos.length > 0 && <Gallery items={photos} />}
-      {showDraftChecks && missing.length > 0 && (
-        <div className="note warn stack tight" role="status">
-          <b>{vendor.reviewRequired ? '提交前还缺以下内容：' : '按厂商设置免审核，提交前必须补齐：'}</b>
-          <ul className="checks">{missing.map((m) => <li key={m.label} className="bad">✕ {m.label}：缺</li>)}</ul>
-        </div>
-      )}
-      {canReview && <ul className="checks">{v.checks.map((c: any) => <li key={c.label} className={c.ok ? 'ok' : 'bad'}>{c.ok ? '✓' : '✕'} {c.label}{!c.ok && '：缺'}</li>)}</ul>}
+      {photos.length > 0 && !reviewing && <Gallery items={photos} />}
+      <Missing t={t} items={missing} />
       <ErrorNote error={arrive.error} />
       <div className="row">
-        {field && v.status === 'planned' && v.engineerId && <><Button kind="primary" busy={arrive.busy} onClick={() => arrive.run('POST', `/tickets/${t.id}/visits/${v.id}/arrive`, {})}>我到了</Button><Button onClick={() => open(<ArriveDialog t={t} visit={v} onClose={close} />)}>补登到场</Button></>}
-        {field && v.status === 'in_progress' && <Button kind="primary" onClick={finish}>离场并提交结果</Button>}
-        {field && redo && <Button kind="primary" onClick={finish}>补充后重新提交</Button>}
-        {field && (v.status === 'in_progress' || redo || v.reviewStatus === 'pending') && (
-          uploadKinds.map((k) => (
-            <Upload key={k} ticketId={t.id} visitId={v.id} kind={k} label={vendor.requiredPhotos.length > 0 ? `上传${PHOTO_KIND_LABEL[k]}` : '上传照片'} />
-          ))
-        )}
+        {field && !above && v.status === 'planned' && v.engineerId && <Button busy={arrive.busy} onClick={() => arrive.run('POST', `/tickets/${t.id}/visits/${v.id}/arrive`, {})}>{mine ? '我到了' : '代为登记到场'}</Button>}
+        {field && v.status === 'planned' && v.engineerId && <Button onClick={() => open(<ArriveDialog t={t} visit={v} onClose={close} />)}>补登到场</Button>}
+        {field && !above && v.status === 'in_progress' && <Button onClick={finish}>{mine ? '离场并提交结果' : '代为提交结果'}</Button>}
+        {field && !above && redo && <Button onClick={finish}>{mine ? '补充后重新提交' : '代为补充'}</Button>}
+        {field && !above && (v.status === 'in_progress' || redo || v.reviewStatus === 'pending') && <Uploads t={t} v={v} />}
         {v.arrivedAt && !t.closedAt && !t.cancelledAt && ((mine && v.reviewStatus !== 'approved') || s.user.roles.some((r) => ['admin', 'tam', 'l2'].includes(r))) && <Button kind="quiet" onClick={() => open(<TimesDialog t={t} visit={v} onClose={close} />)}>更正时间</Button>}
-        {canReview && <><Button kind="primary" onClick={() => open(<ReviewDialog t={t} visit={v} approve onClose={close} />)}>通过</Button><Button kind="danger" onClick={() => open(<ReviewDialog t={t} visit={v} approve={false} onClose={close} />)}>退回补充</Button></>}
-        {t.allowed.schedule && v.status === 'planned' && <><Button onClick={() => open(<VisitDialog t={t} visit={v} onClose={close} />)}>改约或改派</Button>
+        {t.allowed.schedule && v.status === 'planned' && <>{!moving && <Button onClick={() => open(<VisitDialog t={t} visit={v} onClose={close} />)}>改约或改派</Button>}
           {v.workerCount > 0 && <Button onClick={() => open(<WorkerOrderDialog t={t} visit={v} onClose={close} />)}>工人预约单</Button>}
           <Button kind="danger" onClick={() => open(<ReasonDialog title={`取消第 ${v.seq} 次上门`} submit="取消这次上门" danger url={`/tickets/${t.id}/visits/${v.id}/cancel`} done="已取消，工程师会收到通知" onClose={close} />)}>取消上门</Button></>}
       </div>
@@ -184,18 +166,18 @@ export function Visit({ t, v, open, close }: P & { v: any }) {
 }
 export const Row = ({ k, children }: { k: string; children: ReactNode }) => <><dt>{k}</dt><dd className="pre">{children}</dd></>;
 
-export function Parts({ t, open, close }: P) {
+export function Parts({ t, plan, open, close }: Q) {
   const s = useSession();
-  const pick = useAction('已登记取件');
+  const pick = usePick(t, open, close);
   const live = !t.closedAt && !t.cancelledAt;
-  const visit = t.visits.filter((v: any) => ['planned', 'in_progress'].includes(v.status)).at(-1);
-  // 工程师自己领、SN 也有时点一次就完成；缺 SN 或库管代为登记时才打开窗口
-  const take = (p: any) => (p.sn && !s.can.handlePart ? pick.run('POST', `/tickets/${t.id}/parts/${p.id}/pick`, {})
-    : open(<PickDialog ticketId={t.id} number={t.number} part={p} engineer={visit?.engineerId ? { id: visit.engineerId, name: visit.engineerName } : null} onClose={close} />));
+  // “下一步”里已经有按钮的，这里不再重复
+  const picks = plan.field ? pickIds(t, plan.field.step) : [];
+  const above = shownItems(plan).map((i) => i.key);
+  const ask = t.allowed.requestPart && <Button onClick={() => open(<PartDialog t={t} onClose={close} />)}>申请备件</Button>;
+  if (!t.parts.length) return <section className="panel row spread o3"><p><b>备件</b> <span className="dim">没有</span></p>{ask}</section>;
   return (
-    <section className="panel"><header><h2>备件</h2>{t.allowed.requestPart && <Button onClick={() => open(<PartDialog t={t} onClose={close} />)}>申请备件</Button>}</header>
+    <section className="panel o3"><header><h2>备件</h2>{ask}</header>
       <ErrorNote error={pick.error} />
-      {!t.parts.length && <p className="dim">这张工单没有备件。</p>}
       <ul className="lines">{t.parts.map((p: any) => {
         const good = goodState(p);
         const waiting = ['requested', 'shortage', 'in_transit'].includes(p.status);
@@ -206,10 +188,10 @@ export function Parts({ t, open, close }: P) {
           <div><small>{[p.deliverTo === 'site' && !['used', 'unused', 'cancelled'].includes(p.status) && '直接送机房', p.eta && waiting && `预计 ${fmt(p.eta)}`, p.warehouse, p.rmaNo && `RMA ${p.rmaNo}`, p.sn && `新件 SN ${inline(p.sn)}`, p.badSn && `坏件 SN ${inline(p.badSn)}`,
             p.pickedByName && `${p.pickedByName} ${fmt(p.pickedAt)} 取走`, p.handoverTo && `${fmt(p.handoverAt)} 交给 ${p.handoverTo}`, p.handoverNote, p.badToReason, p.batchNumber && `返还批次 ${p.batchNumber}`, p.note, p.returnNote].filter(Boolean).join('，')}</small></div></div>
           <div className="row">
-            {live && t.allowed.pickPart && (p.status === 'arrived' || (p.status === 'in_transit' && p.deliverTo === 'site')) && <Button kind="primary" busy={pick.busy} onClick={() => take(p)}>{s.can.handlePart ? '登记取走' : '取件'}</Button>}
-            {live && t.allowed.handlePart && (waiting || p.status === 'arrived') && <Button onClick={() => open(<HandleDialog ticketId={t.id} part={p} onClose={close} />)}>处理</Button>}
+            {live && t.allowed.pickPart && !picks.includes(p.id) && (p.status === 'arrived' || (p.status === 'in_transit' && p.deliverTo === 'site')) && <Button busy={pick.busy} onClick={() => pick.take(p)}>{s.can.handlePart ? '登记取走' : '取件'}</Button>}
+            {live && t.allowed.handlePart && !above.includes(`part_handle:${p.id}`) && (waiting || p.status === 'arrived') && <Button onClick={() => open(<HandleDialog ticketId={t.id} part={p} onClose={close} />)}>处理</Button>}
             {p.status === 'picked' && t.allowed.handlePart && <CopyButton text={pickupText({ ...p, number: t.number })} label="复制领取信息" />}
-            {t.allowed.handlePart && !p.batchNumber && (['pending_return', 'in_warehouse'].includes(p.badStatus) || (p.status === 'unused' && !p.returnedAt)) && <Button onClick={() => open(<ReturnDialog ticketId={t.id} part={p} onClose={close} />)}>{p.badStatus === 'in_warehouse' ? '登记已还厂商' : '登记归还'}</Button>}
+            {t.allowed.handlePart && !above.includes(`part_return:${p.id}`) && !p.batchNumber && (['pending_return', 'in_warehouse'].includes(p.badStatus) || (p.status === 'unused' && !p.returnedAt)) && <Button onClick={() => open(<ReturnDialog ticketId={t.id} part={p} onClose={close} />)}>{p.badStatus === 'in_warehouse' ? '登记已还厂商' : '登记归还'}</Button>}
             {t.allowed.changeBad && !p.batchNumber && ['pending_return', 'left_onsite', 'not_required', ...(t.allowed.handlePart ? ['in_warehouse'] : [])].includes(p.badStatus) && <Button kind="quiet" onClick={() => open(<BadToDialog t={t} part={p} onClose={close} />)}>改坏件去向</Button>}
           </div></li>);
       })}</ul></section>
@@ -247,8 +229,8 @@ function SubmitDialog({ t, c, onClose }: { t: any; c: any; onClose: () => void }
 function Files({ t }: { t: any }) {
   const rest = t.attachments.filter((a: any) => !a.visitId);
   return (
-    <section className="panel"><header><h2>其他附件</h2><Upload ticketId={t.id} kind="fault" label="上传附件" /></header>
-      {rest.length ? <Gallery items={rest} /> : <p className="dim">现场照片在对应的上门记录里。</p>}</section>
+    <details className="panel o9"><summary><b>附件</b>（{rest.length}）{t.attachments.length > rest.length && <small>另有 {t.attachments.length - rest.length} 个在上门记录里</small>}</summary>
+      <div className="stack">{rest.length > 0 && <Gallery items={rest} />}<div><Upload ticketId={t.id} kind="fault" label="上传附件" /></div></div></details>
   );
 }
 
@@ -280,7 +262,7 @@ function History({ t }: { t: any }) {
   // 内部记录用，对看历史的人没有意义
   const hide = ['reviewedAt', 'reviewedBy', 'slaAlerted', 'pickedBy', 'closedBy', 'updatedBy', 'pickedByExternal', 'pickRecordedBy', 'submittedBy', 'submitRemindedAt', 'closeRemindedAt'];
   return (
-    <details className="panel"><summary><b>修改记录</b>（{t.history.length}）</summary>
+    <details className="panel o10"><summary><b>修改记录</b>（{t.history.length}）</summary>
       <ul className="lines">{t.history.map((h: any) => <li key={h.id}><div><small>{h.userName ?? '系统'} {fmt(h.createdAt)}</small><p><b>{h.action}</b>{h.note && `：${h.note}`}</p>
         <ul className="dim">{h.changes.map((c: any, i: number) => {
           const visitExtraIdx = c.field.indexOf('.extra.');
@@ -296,8 +278,28 @@ function History({ t }: { t: any }) {
   );
 }
 
-function Info({ t, open, close }: P) {
-  const [copied, setCopied] = useState('');
+/** 点一下就复制 */
+export function Copy({ v, words }: { v: string | null; words?: boolean }) {
+  const [ok, setOk] = useState(false);
+  return v ? <button type="button" className={words ? 'copy' : 'copy mono'} title="点击复制" onClick={() => navigator.clipboard?.writeText(v).then(() => { setOk(true); setTimeout(() => setOk(false), 1500); })}>{v}{ok && ' 已复制'}</button> : <>未填写</>;
+}
+/** 能认出的电话可以直接拨打 */
+export const Contact = ({ text }: { text: string }) => <>{splitPhones(text).map((x, i) => (x.tel ? <a key={i} href={`tel:${x.tel}`}>{x.text}</a> : <span key={i}>{x.text}</span>))}</>;
+export const place = (t: any) => [t.room, t.rack && `机柜 ${t.rack}`, t.uPosition && `${t.uPosition}U`].filter(Boolean).join('，');
+
+function Device({ t }: { t: any }) {
+  return (
+    <section className="panel o1"><header><h2>设备与位置</h2></header><dl>
+      <Row k="机房">{t.siteName}（{t.country}）</Row><Row k="位置">{place(t) || '未填写'}</Row>{t.faultPosition && <Row k="故障部件">{t.faultPosition}</Row>}
+      <Row k="设备 SN"><Copy v={t.deviceSn} /></Row>{t.deviceModel && <Row k="型号">{t.deviceModel}</Row>}
+      {t.siteAddress && <Row k="地址"><Copy v={t.siteAddress} words /></Row>}
+      {(t.siteContact || t.contact) && <Row k="联系人"><Contact text={[t.contact, t.siteContact].filter(Boolean).join('；')} /></Row>}
+      {t.sopUrl && <Row k="SOP"><a href={t.sopUrl} target="_blank" rel="noreferrer noopener">打开操作手册</a></Row>}
+    </dl></section>
+  );
+}
+
+function Info({ t, open, close, phone }: P & { phone: boolean }) {
   const vendor: VendorConfig = t.vendorConfig ?? DEFAULT_VENDOR_CONFIG;
   const srLabel = vendor.srLabel || 'SR';
   const createDefs = vendor.extraFields.filter((f) => f.stage === 'create' && f.active !== false);
@@ -305,26 +307,17 @@ function Info({ t, open, close }: P) {
   const extraEntries = t.extra && typeof t.extra === 'object'
     ? Object.entries(t.extra).filter(([, val]) => val !== null && val !== undefined && String(val) !== '')
     : [];
-  const Copy = ({ v }: { v: string | null }) => v ? <button type="button" className="copy mono" title="点击复制" onClick={() => navigator.clipboard?.writeText(v).then(() => { setCopied(v); setTimeout(() => setCopied(''), 1500); })}>{v}{copied === v && ' 已复制'}</button> : <>未填写</>;
   return (
-    <div className="stack">
-      <section className="panel"><header><h2>设备与位置</h2></header><dl>
-        <Row k="机房">{t.siteName}（{t.country}）</Row>{t.siteAddress && <Row k="地址">{t.siteAddress}</Row>}
-        <Row k="位置">{[t.room, t.rack && `机柜 ${t.rack}`, t.uPosition && `${t.uPosition}U`].filter(Boolean).join('，') || '未填写'}</Row>{t.faultPosition && <Row k="故障部件">{t.faultPosition}</Row>}
-        <Row k="设备 SN"><Copy v={t.deviceSn} /></Row>{t.deviceModel && <Row k="型号">{t.deviceModel}</Row>}
-        {(t.siteContact || t.contact) && <Row k="联系人">{[t.contact, t.siteContact].filter(Boolean).join('；')}</Row>}
-        {t.sopUrl && <Row k="SOP"><a href={t.sopUrl} target="_blank" rel="noreferrer noopener">打开操作手册</a></Row>}
-      </dl></section>
-      <TicketContacts ticketId={t.id} />
-      <KnowledgeFor ticketId={t.id} />
-      <section className="panel"><header><h2>SLA</h2>{t.allowed.editSla && <Button onClick={() => open(<SlaDialog t={t} onClose={close} />)}>修改</Button>}</header><dl>
+    <>
+      <details className="panel o11" open={!phone}><summary><h2>SLA</h2></summary><dl>
         <Row k="规则">{t.slaCode ?? '无'}</Row><Row k="来源">{t.slaSourceLabel ?? '无'}</Row>
         {t.slaStop && <Row k="停表">{t.slaStop === 'resolved' ? '现场修好时间' : '确认结单时间'}</Row>}
         <Row k="报修">{fmt(t.reportedAt)}</Row><Row k="截止">{fmt(t.slaDueAt) || '不计算'}</Row>
         {t.completedAt && <Row k="修好">{fmt(t.completedAt)}</Row>}{t.closedAt && <Row k="结单">{fmt(t.closedAt)}，{t.closedByName}</Row>}
         {t.overtimeCategory && <Row k="超时原因">{t.overtimeCategory}{t.overtimeReason && `：${t.overtimeReason}`}</Row>}{t.slaExempt && <Row k="豁免">{t.exemptReason}</Row>}
-        {t.closeOverrideReason && <Row k="提前结单">{t.closeOverrideReason}</Row>}</dl></section>
-      <section className="panel"><header><h2>基本信息</h2></header><dl>
+        {t.closeOverrideReason && <Row k="提前结单">{t.closeOverrideReason}</Row>}</dl>
+        {t.allowed.editSla && <Button onClick={() => open(<SlaDialog t={t} onClose={close} />)}>修改 SLA</Button>}</details>
+      <details className="panel o12" open={!phone}><summary><h2>基本信息</h2></summary><dl>
         <Row k={srLabel}><Copy v={t.sr} /></Row>{t.customerNo && <Row k="客户单号"><Copy v={t.customerNo} /></Row>}
         <Row k="项目">{t.projectName}（{t.vendor}）</Row>{t.endCustomer && <Row k="客户">{t.endCustomer}</Row>}
         {t.faultTypes.length > 0 && <Row k="故障类型">{t.faultTypes.join('、')}</Row>}
@@ -333,9 +326,9 @@ function Info({ t, open, close }: P) {
           const isLegacy = !createDefs.some((f) => f.key === k);
           return <Row key={k} k={labelMap.get(k) ?? k}>{String(val)}{isLegacy && <small className="dim">（已停用字段）</small>}</Row>;
         })}
-        {t.description && <Row k="描述">{t.description}</Row>}{t.resolution && <Row k="解决方案">{t.resolution}</Row>}</dl></section>
-      {t.related.length > 0 && <section className="panel"><header><h2>这台设备的其他工单</h2></header>
-        <ul className="lines">{t.related.map((r: any) => <li key={r.id}><div><Link to={`/tickets/${r.id}`}>{r.title}</Link><div><small>{fmt(r.reportedAt)}，{STATUS[r.status]}</small></div></div></li>)}</ul></section>}
-    </div>
+        {t.description && <Row k="描述">{t.description}</Row>}{t.resolution && <Row k="解决方案">{t.resolution}</Row>}</dl></details>
+      {t.related.length > 0 && <details className="panel o13" open={!phone}><summary><h2>这台设备的其他工单</h2>（{t.related.length}）</summary>
+        <ul className="lines">{t.related.map((r: any) => <li key={r.id}><div><Link to={`/tickets/${r.id}`}>{r.title}</Link><div><small>{fmt(r.reportedAt)}，{STATUS[r.status]}</small></div></div></li>)}</ul></details>}
+    </>
   );
 }

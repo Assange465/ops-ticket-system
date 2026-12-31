@@ -445,27 +445,52 @@ export function ReviewDialog({ t, visit, approve, onClose }: Props & { visit: an
   );
 }
 
+/** 结单。客户已经关单的平台在这里勾上，和结单一起提交，不用先回工单页逐个登记 */
 export function CloseDialog({ t, onClose }: Props) {
   const s = useSession();
   const a = useAction('已结单');
+  const c = useAction();
   const { v, bind } = useFields({ at: '', overrideReason: '', overtimeCategory: t.overtimeCategory ?? '', overtimeReason: t.overtimeReason ?? '' });
+  const [ticked, setTicked] = useState<number[]>([]);
+  const [saved, setSaved] = useState<number[]>([]);
+  const [half, setHalf] = useState('');
+  const pending = t.closures.filter((x: any) => x.status === 'pending' && !saved.includes(x.id));
+  const left = pending.filter((x: any) => !ticked.includes(x.id));
+  const names = (ids: number[]) => t.closures.filter((x: any) => ids.includes(x.id)).map((x: any) => x.platform).join('、');
   const at = timeOr(v.at);
   const late = !!t.slaDueAt && !t.slaExempt && (s.settings.slaStop === 'resolved' ? t.slaState === 'missed' : Date.parse(at ?? new Date().toISOString()) > Date.parse(t.slaDueAt));
-  const soft = t.blockers.filter((b: any) => b.overridable);
+  const soft = [
+    ...(left.length ? [{ code: 'customer', message: `客户还没有关单：${left.map((x: any) => x.platform).join('、')}` }] : []),
+    ...t.blockers.filter((b: any) => b.overridable && b.code !== 'customer'),
+  ];
   const hard = t.blockers.filter((b: any) => !b.overridable && b.code !== 'overtime_reason');
   const backfill = !!at && Date.now() - Date.parse(at) > 600_000;
+  const submit = async () => {
+    a.reset(); c.reset(); setHalf('');
+    const ok = [...saved];
+    // 先登记关单，再结单。中途失败时已经登记的保留，再提交时从没成功的那一步接着做
+    for (const x of pending.filter((p: any) => ticked.includes(p.id))) {
+      if (!(await c.run('POST', `/tickets/${t.id}/closures/${x.id}`, { closed: true }))) {
+        return setHalf(`${ok.length ? `${names(ok)}已经登记关单。` : ''}${x.platform}没有登记成功，工单还没有结单。`);
+      }
+      ok.push(x.id); setSaved([...ok]);
+    }
+    if (await a.run('POST', `/tickets/${t.id}/close`, { at, overrideReason: v.overrideReason || undefined, ...(late && v.overtimeCategory ? { overtimeCategory: v.overtimeCategory, overtimeReason: v.overtimeReason } : {}) })) onClose();
+    else if (ok.length) setHalf(`${names(ok)}已经登记关单，结单这一步没有成功。`);
+  };
   return (
     <Dialog title="确认结单" onClose={onClose}>
-      <Form submit="确认结单" busy={a.busy} error={a.error} onSubmit={async () => {
-        if (await a.run('POST', `/tickets/${t.id}/close`, { at, overrideReason: v.overrideReason || undefined, ...(late && v.overtimeCategory ? { overtimeCategory: v.overtimeCategory, overtimeReason: v.overtimeReason } : {}) })) onClose();
-      }}>
+      <Form submit={pending.length > left.length ? '登记关单并结单' : '确认结单'} busy={a.busy || c.busy} error={a.error ?? c.error} onSubmit={submit}>
+        {pending.length > 0 && <fieldset><legend>客户已经关单的平台</legend>{pending.map((x: any) => (
+          <Check key={x.id} label={`${x.platform}已关单`} checked={ticked.includes(x.id)} onChange={(e) => setTicked(e.target.checked ? [...ticked, x.id] : ticked.filter((i) => i !== x.id))} />))}</fieldset>}
         {hard.map((b: any) => <div key={b.code} className="note bad">{b.message}</div>)}
         {soft.length > 0 && <div className="note warn"><ul>{soft.map((b: any) => <li key={b.code}>{b.message}</li>)}</ul></div>}
         {late && <><div className="note bad">超过 SLA 截止时间 {span((at ? Date.parse(at) : Date.now()) - Date.parse(t.slaDueAt))}，需要填写原因。</div>
-          <Select label="超时原因" required {...bind('overtimeCategory')}><option value="">请选择</option>{s.settings.overtimeCategories.map((c) => <option key={c}>{c}</option>)}</Select>
+          <Select label="超时原因" required {...bind('overtimeCategory')}><option value="">请选择</option>{s.settings.overtimeCategories.map((x) => <option key={x}>{x}</option>)}</Select>
           <Area label="超时说明" maxLength={1000} {...bind('overtimeReason')} /></>}
         <Input label="结单时间" type="datetime-local" max={soon()} hint="不填就是现在" {...bind('at')} />
         {(soft.length > 0 || backfill) && <Area label={soft.length ? '仍要结单的原因' : '补登原因'} required maxLength={500} {...bind('overrideReason')} />}
+        {half && <div className="note warn" role="alert">{half}</div>}
       </Form>
     </Dialog>
   );

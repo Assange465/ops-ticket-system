@@ -2,12 +2,12 @@ import { useRef, type ReactNode } from 'react';
 import { useBlocker } from 'react-router';
 import { Button, Dialog } from './ui.tsx';
 
-/** 里面的 fields 有内容时，去别的页面之前先确认。提交成功后请用 replace 跳转，不会被拦。 */
-export function LeaveGuard({ fields, children }: { fields: string[]; children: ReactNode }) {
+/** 里面的 fields 有内容时，去别的页面之前先确认。提交成功后请用 replace 跳转，不会被拦；always 时 replace 也拦。 */
+export function LeaveGuard({ fields, always, children }: { fields: string[]; always?: boolean; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   const filled = () => fields.some((name) => !!ref.current?.querySelector<HTMLInputElement>(`[name="${name}"]`)?.value.trim());
   const b = useBlocker(({ currentLocation, nextLocation, historyAction }) =>
-    historyAction !== 'REPLACE' && currentLocation.pathname !== nextLocation.pathname && filled());
+    (always || historyAction !== 'REPLACE') && currentLocation.pathname !== nextLocation.pathname && filled());
   return (
     <div ref={ref} className="contents">
       {children}

@@ -1,11 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { Link } from 'react-router';
 import { api, useAction } from '../api.ts';
-import { CloseDialog, HandleDialog, ReturnDialog, StuckDialog, VisitDialog } from '../dialogs.tsx';
-import { ReasonDialog } from '../form.tsx';
 import { fmt, siteTime, since, span } from '../format.ts';
 import { useSession } from '../session.tsx';
 import { Button, Empty, ErrorNote, Loading } from '../ui.tsx';
+import { useBatchLinks, type OpenLink } from '../ticket/batch.ts';
+import { itemButtons, stuck, unstick, type Send, type Undo } from './buttons.tsx';
 import { useSteady, type Item, type Line, type Todo } from './steady.ts';
 
 const GROUPS = [['now', '先处理'], ['today', '今天'], ['later', '以后']] as const;
@@ -14,18 +14,19 @@ const AFTER: Record<string, string> = {
   dispatch: '已派人', confirm_onsite: '已改约', confirm_worker: '已改约', part_late: '已改约', not_arrived: '已改约', close: '已结单', follow_up: '已更新跟进', part_handle: '备件已更新', part_return: '已登记归还',
 };
 /** 在这一页点一次就完成的事。undo 只是把同一个值改回去 */
-interface Done { id: string; ticketId: number; itemKey?: string; text: string; saving: boolean; undo?: () => [string, string, unknown] | Promise<[string, string, unknown]> }
+interface Done { id: string; ticketId: number; itemKey?: string; text: string; saving: boolean; undo?: Undo }
 
 export function TodoList({ url, tab, empty }: { url: string; tab: 'todo' | 'waiting' | 'paused'; empty: (d: Todo) => ReactNode }) {
   const { q, lines, fresh, resort } = useSteady(url);
   const [done, setDone] = useState<Done[]>([]);
   const [dialog, setDialog] = useState<ReactNode>(null);
+  const link = useBatchLinks({ todo: '等我处理', waiting: '等别人', paused: '已挂起' }[tab], GROUPS.flatMap(([k]) => lines.filter((l) => (l.group ?? 'now') === k)).filter((l) => !l.gone).map((l) => l.ticketId));
   // 到了跟进时间、过了预约时间这类变化没有推送，每分钟读一次
   const { refetch } = q;
   useEffect(() => { const t = setInterval(() => { if (!document.hidden) void refetch(); }, 60_000); return () => clearInterval(t); }, [refetch]);
   if (!q.data) return <Loading error={q.error} retry={q.refetch} />;
   const d = q.data;
-  const row = (l: Line) => <TodoRow key={l.ticketId} l={l} tab={tab} done={done.filter((x) => x.ticketId === l.ticketId)} setDone={setDone} open={setDialog} />;
+  const row = (l: Line) => <TodoRow key={l.ticketId} l={l} tab={tab} done={done.filter((x) => x.ticketId === l.ticketId)} setDone={setDone} open={setDialog} link={link} />;
   return (
     <>
       {/* 浮在上面，不占位置，出现时下面的行不会移动 */}
@@ -61,7 +62,7 @@ function useMoveOn(li: RefObject<HTMLLIElement | null>) {
   };
 }
 
-function TodoRow({ l, tab, done, setDone, open }: { l: Line; tab: string; done: Done[]; setDone: (f: (x: Done[]) => Done[]) => void; open: (d: ReactNode) => void }) {
+function TodoRow({ l, tab, done, setDone, open, link }: { l: Line; tab: string; done: Done[]; setDone: (f: (x: Done[]) => Done[]) => void; open: (d: ReactNode) => void; link: OpenLink }) {
   const s = useSession();
   const a = useAction();
   const li = useRef<HTMLLIElement>(null);
@@ -73,7 +74,7 @@ function TodoRow({ l, tab, done, setDone, open }: { l: Line; tab: string; done: 
   const base = `/tickets/${t.id}`;
 
   /** 点一次就完成，并留下撤销 */
-  const act = async (id: string, itemKey: string | undefined, text: string, send: [string, string, unknown?], undo?: Done['undo']) => {
+  const act = async (id: string, itemKey: string | undefined, text: string, send: Send, undo?: Undo) => {
     const moveOn = track();
     setBusy(id); setError(null);
     setDone((x) => [...x.filter((e) => e.id !== id), { id, ticketId: t.id, itemKey, text, saving: true, undo }]);
@@ -102,39 +103,13 @@ function TodoRow({ l, tab, done, setDone, open }: { l: Line; tab: string; done: 
     setBusy('');
   };
   const B = (id: string, label: string, onClick: () => void, primary = false) => <Button key={id} kind={primary ? 'primary' : 'plain'} busy={busy === id} disabled={!!busy} onClick={onClick}>{label}</Button>;
-  const visit = (x: any, i: Item) => x.visits.find((v: any) => v.id === i.visitId);
-  const move = (i: Item, primary = false, label = '改约') => B(`${i.key}:visit`, label, () => show(`${i.key}:visit`, i, (x, close) => <VisitDialog t={x} visit={visit(x, i)} onClose={close} />), primary);
-  const confirm = (i: Item, field: string, label: string, text: string) => B(i.key, label, () => act(i.key, i.key, text, ['PATCH', `${base}/visits/${i.visitId}`, { [field]: true }], () => ['PATCH', `${base}/visits/${i.visitId}`, { [field]: false }]), true);
-  const goTo = <Link key="open" className="btn" to={base}>打开工单</Link>;
-  const phone = t.engineerPhone && <a key="tel" className="btn" href={`tel:${t.engineerPhone}`}>打电话</a>;
-  const part = (x: any, i: Item) => x.parts.find((p: any) => p.id === i.partId);
-  const unstick = (id: string, itemKey?: string) => B(id, '解除', () => act(id, itemKey, '已解除卡单', ['POST', `${base}/stuck`, { stuck: null }],
-    () => ['POST', `${base}/stuck`, { stuck: t.stuck, reason: t.stuckReason, followUpId: t.followUpId, nextFollowUpAt: t.nextFollowUpAt }]));
-  const stuck = (id: string, i: Item | null) => B(id, '更新跟进', () => show(id, i, (x, close) => <StuckDialog t={x} onClose={close} />), true);
-
+  const kit = { t, phone: t.engineerPhone, userId: s.user.id, B, act, show };
+  const goTo = <Link key="open" className="btn" {...link(t.id)}>打开工单</Link>;
   const buttons = (i: Item): ReactNode[] => {
     if (!i.can) return [goTo];
-    switch (i.kind) {
-      case 'dispatch': return [
-        i.unowned && i.mine && B(`own:${i.key}`, '我来跟', () => act(`own:${i.key}`, undefined, '由我来跟', ['PATCH', base, { version: t.version, patch: { tamId: s.user.id } }],
-          async () => ['PATCH', base, { version: (await api('GET', base)).version, patch: { tamId: null } }])),
-        B(`${i.key}:remote`, '远程已解决', () => show(`${i.key}:remote`, null, (_x, close) => (
-          <ReasonDialog title="远程解决" label="解决方案" field="resolution" max={5000} submit="登记已解决" url={`${base}/resolve-remote`} done="已登记，等客户关单" onClose={close}><p>不需要上门时使用。已安排的上门会取消，并通知工程师。</p></ReasonDialog>))),
-        move(i, true, t.status === 'waiting_revisit' ? '约下次' : '派人')];
-      case 'confirm_onsite': return [move(i), confirm(i, 'onsiteConfirmed', '驻场已确认', '已登记驻场确认')];
-      case 'confirm_worker': return [move(i), confirm(i, 'workerConfirmed', '工人已确认', '已登记工人确认')];
-      case 'part_late': return [move(i, true)];
-      case 'not_arrived': return [phone, move(i, true)];
-      case 'stay_long': return [phone, goTo];
-      case 'customer_close': return (i.closures ?? []).flatMap((c) => [c.submit && B(`submit:${c.id}`, `已在${c.platform}提交`, () => act(`submit:${c.id}`, undefined, `已在${c.platform}提交`, ['POST', `${base}/closures/${c.id}/submit`, { submitted: true }], () => ['POST', `${base}/closures/${c.id}/submit`, { submitted: false }])), B(`closure:${c.id}`, `${c.platform}已关单`, () => act(`closure:${c.id}`, i.key, `${c.platform}已关单`, ['POST', `${base}/closures/${c.id}`, { closed: true }], () => ['POST', `${base}/closures/${c.id}`, { closed: false }]))]);
-      case 'close': return [B(i.key, '确认结单', () => show(i.key, i, (x, close) => <CloseDialog t={x} onClose={close} />), true)];
-      case 'follow_up': return [unstick(`unstick:${t.id}`, i.key), stuck(i.key, i)];
-      case 'review': return [<Link key="go" className="btn primary" to={base}>审核</Link>];
-      case 'rework': return [<Link key="go" className="btn primary" to={i.mine ? '/field' : base}>{i.mine ? '去补充' : '打开工单'}</Link>];
-      case 'part_handle': return [B(i.key, '处理', () => show(i.key, i, (x, close) => <HandleDialog ticketId={t.id} part={part(x, i)} onClose={close} />), true)];
-      case 'part_return': return [B(i.key, '登记归还', () => show(i.key, i, (x, close) => <ReturnDialog ticketId={t.id} part={part(x, i)} onClose={close} />), true)];
-      default: return [goTo];
-    }
+    if (i.kind === 'review') return [<Link key="go" className="btn primary" {...link(t.id)}>审核</Link>];
+    if (i.kind === 'rework') return [i.mine ? <Link key="go" className="btn primary" to="/field">去补充</Link> : <Link key="go" className="btn primary" {...link(t.id)}>打开工单</Link>];
+    return i.kind === 'stay_long' ? [...itemButtons(i, kit)!, goTo] : itemButtons(i, kit) ?? [goTo];
   };
 
   // 一件事做完后写在原来的位置。别人做完的没有撤销
@@ -149,7 +124,7 @@ function TodoRow({ l, tab, done, setDone, open }: { l: Line; tab: string; done: 
   const changed = l.gone || l.goneItems.length > 0;
   useLayoutEffect(() => { if (!changed) height.current = li.current?.offsetHeight ?? 0; });
   const style = changed ? { minHeight: height.current } : undefined;
-  const name = <Link to={base}>{t.title}</Link>;
+  const name = <Link {...link(t.id)}>{t.title}</Link>;
   // 整行都做完时，工单名称跟在第一句后面，这样不会比原来高
   const label = (i: number) => l.gone && i === 0 && <>{name} <small className="mono">{t.sr}</small></>;
   const closed = l.gone && !!after[`close:${t.id}`]; // 已经结单，前面的关单不能再撤销
@@ -171,7 +146,7 @@ function TodoRow({ l, tab, done, setDone, open }: { l: Line; tab: string; done: 
     <li ref={li} style={style}>
       <div><b>{head?.text ?? l.text}</b>{info}</div>
       <When l={l} tab={tab} />
-      {acts(head ? buttons(head) : tab === 'paused' && l.can ? [unstick(`unstick:${t.id}`), stuck(`stuck:${t.id}`, null)] : waiting)}
+      {acts(head ? buttons(head) : tab === 'paused' && l.can ? [unstick(kit, `unstick:${t.id}`), stuck(kit, `stuck:${t.id}`, null)] : waiting)}
       {rest.map((i) => <div key={i.key} className="also"><b>{i.text}</b>{acts(buttons(i))}</div>)}
       {marks}
       <ErrorNote error={error ?? a.error} />
