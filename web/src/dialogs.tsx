@@ -565,7 +565,7 @@ export function HandleDialog({ ticketId, part, onClose }: { ticketId: number; pa
 
 /** 库管登记：坏件交回仓库或已经直接还给厂商；没用上的新件放回库存或等着还厂商 */
 export function ReturnDialog({ ticketId, part, onClose }: { ticketId: number; part: any; onClose: () => void }) {
-  const bad = part.status !== 'unused';
+  const bad = !['unused', 'arrived', 'picked'].includes(part.status);
   const stored = part.badStatus === 'in_warehouse';
   const a = useAction(bad ? '坏件已登记' : '新件已登记');
   const { v, set, bind } = useFields({ to: stored ? 'vendor' : bad || part.stockItemId || !part.rmaNo ? 'warehouse' : 'vendor', badSn: part.badSn ?? '', rmaNo: part.rmaNo ?? '', note: '' });

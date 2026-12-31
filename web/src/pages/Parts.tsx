@@ -59,7 +59,7 @@ function Requests({ rows, open, close }: P) {
             <td><div className="row">{live && (waiting || p.status === 'arrived') && <Button onClick={() => open(<HandleDialog ticketId={p.ticketId} part={p} onClose={close} />)}>处理</Button>}
               {live && p.status === 'arrived' && <Button onClick={() => open(<PickDialog ticketId={p.ticketId} number={p.number} part={p} engineer={p.engineerId ? { id: p.engineerId, name: p.engineerName } : null} onClose={close} />)}>登记取走</Button>}
               {p.status === 'picked' && <CopyButton text={pickupText(p)} label="复制领取信息" />}
-              {!p.batchNumber && (['pending_return', 'in_warehouse'].includes(p.badStatus) || (p.status === 'unused' && !p.returnedAt)) && <Button onClick={() => open(<ReturnDialog ticketId={p.ticketId} part={p} onClose={close} />)}>{p.badStatus === 'in_warehouse' ? '登记已还厂商' : '登记归还'}</Button>}</div></td></tr>);
+              {!p.batchNumber && (['pending_return', 'in_warehouse'].includes(p.badStatus) || (p.status === 'unused' && !p.returnedAt) || (p.ticketStatus === 'closed' && ['arrived', 'picked'].includes(p.status))) && <Button onClick={() => open(<ReturnDialog ticketId={p.ticketId} part={p} onClose={close} />)}>{p.badStatus === 'in_warehouse' ? '登记已还厂商' : '登记归还'}</Button>}</div></td></tr>);
       })}</tbody></table></div>
   );
 }

@@ -28,7 +28,7 @@
 | I 补充：证件号码、签证和电话（迁移 019） | 已合并 | Claude | [I-site-access.md](I-site-access.md) |
 | T 手工待办（迁移 020） | 已合并 | Claude | [T-manual-todos.md](T-manual-todos.md) |
 
-A 到 T 都已合并。以后加模块时，迁移编号从 021 开始。
+A 到 T 都已合并。以后加模块时，迁移编号从 022 开始。
 
 这些模块都会在 `app.ts`、`App.tsx`、`permissions.ts`、`jobs.ts` 里加几行。只加自己的，不要调整别人的顺序和格式，合并时的冲突由 Claude 处理。
 
