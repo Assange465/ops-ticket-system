@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { create as createAccess, setStatus } from './access/store.ts';
+import { createEntry } from './site-entries.ts';
 import * as act from './actions.ts';
 import { DEMO_PASSWORD as PASSWORD, hashPassword } from './auth.ts';
 import { DateTime } from 'luxon';
@@ -266,6 +267,13 @@ const crewIds = (await pool.query('select id from access_people where request_id
 await setStatus(tam, { people: crewIds.slice(0, 3), status: 'approved' });
 await setStatus(tam, { people: crewIds.slice(3), status: 'rejected', reason: '名单里的公司写错了，要重新提交' });
 await createAccess(tam, { siteId: my, projectId: pb, ticketId: null, reason: '季度巡检', plannedIn: at(26), plannedOut: at(32), note: '走货运通道', people: crew(['李青禾', '赵北辰'], '示例服务公司') }, true);
+// 月度入室信息：整月的、快到期的、下个月的
+const day = DateTime.now().setZone('Asia/Shanghai');
+const [first, last] = [day.startOf('month'), day.endOf('month')];
+const entry = { method: '提前 1 天在机房平台提交名单，审批后凭证件换卡', contact: '示例机房群，值班电话见群公告' };
+await createEntry(tam, { ...entry, siteIds: [sg], room: '3 楼 B 区 301', people: [l1.name, '李青禾', '赵北辰'], permitted: '更换备件、接带外网线\n不能动其他机柜', validFrom: first.toISODate()!, validTo: last.toISODate()! });
+await createEntry(tam, { ...entry, siteIds: [sg, my], room: '全部包间', people: ['John Smith'], permitted: '巡检和拍照', validFrom: first.toISODate()!, validTo: last.plus({ months: 2 }).toISODate()! });
+await createEntry(tam, { ...entry, siteIds: [my], room: '包间 12', people: ['李青禾'], permitted: '更换备件', validFrom: last.plus({ days: 1 }).toISODate()!, validTo: last.plus({ days: 1 }).endOf('month').toISODate()! });
 // 手工待办：自己记的、别人交办的、已经过期的
 const keeperToday = await createTodo(tam, { title: '核对上个月的返还清单', note: '重点看没有签收的批次。', ownerId: keeper.id, dueAt: at(20) });
 await createTodo(tam, { title: '给机房发下周的进场名单', ownerId: tam.id, dueAt: at(5) });

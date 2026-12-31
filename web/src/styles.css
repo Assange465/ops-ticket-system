@@ -282,3 +282,4 @@ details.panel > dl + .btn { margin-top: 12px; } .progress > .event { padding: 6p
 @media (max-width: 720px) { .chosen .btn, .sop-pick .files .btn { min-height: 44px; } .files li a { display: inline-block; padding: 8px 0; } }
 .device-filters input { flex: 1 1 260px; max-width: 420px; } .device-filters select { flex: 0 1 200px; }
 .pre > small { display: inline-block; }
+.entries td:nth-child(n+3) { word-break: normal; } .entries td:nth-child(2) { min-width: 8em; }

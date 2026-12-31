@@ -11,6 +11,7 @@ import { SessionContext, useLiveUpdates, useSession, type Session } from './sess
 import { Clocks, StatusSlot } from './StatusBar.tsx';
 import { Button, Loading, Toasts } from './ui.tsx';
 import { Access } from './pages/Access.tsx';
+import { SiteEntries } from './pages/SiteEntries.tsx';
 import { Admin } from './pages/Admin.tsx';
 import { ApiAccess } from './pages/ApiAccess.tsx';
 import { Checklists } from './pages/Checklists.tsx';
@@ -91,6 +92,7 @@ function Shell() {
     ['/devices', '设备', office],
     ['/knowledge', 'SOP 和故障库', true],
     ['/access', '入室登记', true],
+    ['/site-entries', '月度入室信息', true],
     ['/reports', '统计', office],
     ['/import', '导入', s.can.import],
     ['/contacts', '负责人', office],
@@ -123,6 +125,7 @@ function Shell() {
           <Route path="/devices" element={<Devices />} />
           <Route path="/knowledge/*" element={<Knowledge />} />
           <Route path="/access" element={<Access />} />
+          <Route path="/site-entries" element={<SiteEntries />} />
           <Route path="/reports" element={<Reports />} />
           <Route path="/import" element={<ImportPage />} />
           <Route path="/checklists" element={<Checklists />} />
