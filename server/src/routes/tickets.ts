@@ -9,6 +9,7 @@ import { can, visibleSql, type User } from '../permissions.ts';
 import * as s from '../schemas.ts';
 import { slaStateSql } from '../sla.ts';
 import { createTicket, editTicket, findBySr, getTicket, mutate } from '../tickets.ts';
+import { defaultVendorConfig, reviewChecks, type RequiredPhotoKind, type VendorConfig } from '../workflow.ts';
 
 const csvList = z.string().max(300).transform((v) => v.split(',').filter(Boolean));
 export const listQuery = z.object({
@@ -33,7 +34,8 @@ export function ticketFilter(user: User, f: z.output<typeof listQuery>): { where
     w.push(`(t.number ilike ${like} or t.sr ilike ${like} or t.customer_no ilike ${like} or t.title ilike ${like} or t.device_sn ilike ${like} or t.rack ilike ${like}
       or s.name ilike ${like} or p.name ilike ${like}
       or exists (select 1 from parts x where x.ticket_id = t.id and (x.pn ilike ${like} or x.sn ilike ${like} or x.bad_sn ilike ${like} or x.name ilike ${like}))
-      or exists (select 1 from visits x join users xu on xu.id = x.engineer_id where x.ticket_id = t.id and xu.name ilike ${like}))`);
+      or exists (select 1 from visits x join users xu on xu.id = x.engineer_id where x.ticket_id = t.id and xu.name ilike ${like})
+      or exists (select 1 from comments x where x.ticket_id = t.id and x.withdrawn_at is null and x.body ilike ${like}))`);
   }
   if (f.status.length) w.push(`t.status = any(${p(f.status)})`);
   if (f.sla.length) w.push(`${slaStateSql} = any(${p(f.sla)})`);
@@ -171,9 +173,12 @@ export default async function tickets(app: FastifyInstance) {
       select v.id, v.ticket_id, v.seq, v.scheduled_at, v.status, v.arrived_at, v.review_status, v.review_note, v.onsite_confirmed,
         t.number, t.sr, t.title, t.priority, t.high_risk, t.status ticket_status, t.sla_due_at, ${slaStateSql} sla_state, t.room, t.rack, t.u_position, t.device_sn,
         s.name site_name, s.address site_address, e.name engineer_name,
+        coalesce(vd.sr_label, 'SR') sr_label, coalesce(vd.review_required, true) review_required,
         (select count(*)::int from parts x where x.ticket_id = t.id and x.status = 'arrived') parts_ready,
         (select count(*)::int from parts x where x.ticket_id = t.id and x.status in ('requested','shortage','in_transit')) parts_waiting
-      from visits v join tickets t on t.id = v.ticket_id join sites s on s.id = t.site_id left join users e on e.id = v.engineer_id
+      from visits v join tickets t on t.id = v.ticket_id join projects p on p.id = t.project_id
+        left join vendors vd on lower(vd.name) = lower(p.vendor)
+        join sites s on s.id = t.site_id left join users e on e.id = v.engineer_id
       where $1 in (v.engineer_id, v.support_id) and t.cancelled_at is null and t.closed_at is null
         and (v.status in ('planned','in_progress') or v.review_status = 'returned')
       order by v.scheduled_at asc nulls last, v.id limit 200`, [user.id]) };
@@ -209,10 +214,77 @@ export default async function tickets(app: FastifyInstance) {
   // ---------- 二线：审核与日报 ----------
   app.get('/reviews', async (req) => {
     need(req, 'review');
-    return { rows: await many(pool, `
-      select v.id, v.ticket_id, v.seq, v.arrived_at, v.left_at, v.result, v.engineer_id, t.number, t.sr, t.title, t.l2_id, s.name site_name, e.name engineer_name
-      from visits v join tickets t on t.id = v.ticket_id join sites s on s.id = t.site_id left join users e on e.id = v.engineer_id
-      where v.review_status = 'pending' and t.cancelled_at is null and t.closed_at is null order by v.left_at limit 200`) };
+    const raw = await many(pool, `
+      select v.id, v.ticket_id, v.seq, v.arrived_at, v.left_at, v.result, v.findings, v.action_taken, v.next_plan, v.engineer_id,
+        t.number, t.sr, t.title, t.l2_id, p.vendor, s.name site_name, e.name engineer_name,
+        not exists (select 1 from visits v2 where v2.ticket_id = v.ticket_id and v2.status <> 'cancelled' and v2.seq > v.seq) is_last,
+        vd.id vendor_id, vd.sr_label, vd.review_required, vd.required_photos, vd.require_new_sn, vd.require_bad_sn, vd.close_platforms, vd.extra_fields
+      from visits v join tickets t on t.id = v.ticket_id join projects p on p.id = t.project_id
+        left join vendors vd on lower(vd.name) = lower(p.vendor)
+        join sites s on s.id = t.site_id left join users e on e.id = v.engineer_id
+      where v.review_status = 'pending' and t.cancelled_at is null and t.closed_at is null order by v.left_at limit 200`);
+    if (!raw.length) return { rows: [] };
+    const visitIds = raw.map((r) => r.id);
+    const ticketIds = [...new Set(raw.map((r) => r.ticketId))];
+    const [allPhotos, allParts] = await Promise.all([
+      many<{ visitId: number; kind: string }>(pool, 'select visit_id, kind from attachments where visit_id = any($1::int[])', [visitIds]),
+      many<{ ticketId: number; status: string; sn: string | null; badSn: string | null; badStatus: string | null }>(
+        pool,
+        'select ticket_id, status, sn, bad_sn, bad_status from parts where ticket_id = any($1::int[])',
+        [ticketIds],
+      ),
+    ]);
+    const photosByVisit = new Map<number, { kind: string }[]>();
+    for (const a of allPhotos) {
+      const list = photosByVisit.get(a.visitId) ?? [];
+      list.push({ kind: a.kind });
+      photosByVisit.set(a.visitId, list);
+    }
+    const partsByTicket = new Map<number, typeof allParts>();
+    for (const pt of allParts) {
+      const list = partsByTicket.get(pt.ticketId) ?? [];
+      list.push(pt);
+      partsByTicket.set(pt.ticketId, list);
+    }
+    const rows = raw.map((r) => {
+      const cfg: VendorConfig = r.vendorId ? {
+        id: r.vendorId,
+        name: r.vendor,
+        configured: true,
+        srLabel: r.srLabel || 'SR',
+        reviewRequired: r.reviewRequired ?? true,
+        requiredPhotos: (Array.isArray(r.requiredPhotos) ? r.requiredPhotos : []) as RequiredPhotoKind[],
+        requireNewSn: r.requireNewSn ?? true,
+        requireBadSn: r.requireBadSn ?? true,
+        closePlatforms: Array.isArray(r.closePlatforms) ? r.closePlatforms : [],
+        extraFields: Array.isArray(r.extraFields) ? r.extraFields : [],
+      } : defaultVendorConfig(r.vendor);
+      const checks = reviewChecks(
+        r as any,
+        r.isLast ? (partsByTicket.get(r.ticketId) ?? []) : [],
+        photosByVisit.get(r.id) ?? [],
+        cfg,
+      );
+      return {
+        id: r.id,
+        ticketId: r.ticketId,
+        seq: r.seq,
+        arrivedAt: r.arrivedAt,
+        leftAt: r.leftAt,
+        result: r.result,
+        engineerId: r.engineerId,
+        number: r.number,
+        sr: r.sr,
+        srLabel: cfg.srLabel,
+        vendor: r.vendor,
+        title: r.title,
+        l2Id: r.l2Id,
+        siteName: r.siteName,
+        engineerName: r.engineerName,
+        checks,
+      };
+    });
+    return { rows };
   });
 
   app.get('/daily-report', async (req) => {

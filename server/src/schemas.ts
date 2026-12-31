@@ -40,16 +40,59 @@ const ticketFields = {
   deviceSn: optText(100), deviceModel: optText(100), room: optText(50), rack: optText(50), uPosition: optText(50), faultPosition: optText(100),
   contact: optText(200), sopUrl: httpUrl, reportedAt: time, slaPolicyId: orNull(id), tamId: orNull(id), l2Id: orNull(id),
 };
+export const EXTRA_MAX_BYTES = 16_384;
+export const extraMap = z.record(z.string().max(80), z.unknown()).refine(
+  (o) => Buffer.byteLength(JSON.stringify(o), 'utf8') <= EXTRA_MAX_BYTES,
+  '自定义字段内容过大',
+);
+export const photoKind = z.enum(['fault', 'onsite', 'part']);
+export const extraFieldKey = z.string().trim().regex(/^[a-z0-9_]{1,40}$/, '键名只能用小写字母、数字和下划线，最多 40 位');
+export const extraField = z.strictObject({
+  key: extraFieldKey,
+  label: text(50),
+  stage: z.enum(['create', 'finish']),
+  type: z.enum(['text', 'select', 'date']),
+  required: z.boolean().default(false),
+  options: z.array(text(80)).max(50).transform((a) => [...new Set(a)]).default([]),
+  active: z.boolean().optional(),
+}).superRefine((f, ctx) => {
+  if (f.type === 'select' && f.options.length === 0) {
+    ctx.addIssue({ code: 'custom', path: ['options'], message: '下拉选择必须至少提供一个选项' });
+  }
+});
+export const vendor = z.strictObject({
+  name: text(50),
+  srLabel: text(30).default('SR'),
+  reviewRequired: z.boolean().default(true),
+  requiredPhotos: z.array(photoKind).transform((a) => [...new Set(a)]).default([]),
+  requireNewSn: z.boolean().default(true),
+  requireBadSn: z.boolean().default(true),
+  closePlatforms: tags.default([]),
+  extraFields: z.array(extraField).max(20, '最多 20 个自定义字段').default([]),
+});
+export const vendorPatch = z.strictObject({
+  name: text(50),
+  srLabel: text(30),
+  reviewRequired: z.boolean(),
+  requiredPhotos: z.array(photoKind).transform((a) => [...new Set(a)]),
+  requireNewSn: z.boolean(),
+  requireBadSn: z.boolean(),
+  closePlatforms: tags,
+  extraFields: z.array(extraField).max(20, '最多 20 个自定义字段'),
+}).partial();
+
 export const ticketCreate = z.strictObject({
   ...ticketFields,
   description: ticketFields.description.default(''), faultTypes: tags.default([]), priority: ticketFields.priority.default('P3'),
   highRisk: z.boolean().default(false), parts: z.array(partRequest).max(20).default([]),
+  extra: extraMap.optional(),
 });
 export const ticketEdit = z.strictObject({
   version: id, reason: optText(500),
   patch: z.strictObject({
     ...ticketFields, slaDueAt: orNull(time), slaExempt: z.boolean(), exemptReason: optText(500),
     overtimeCategory: orNull(overtimeCategory), overtimeReason: optText(1000), resolution: optText(5000),
+    extra: extraMap,
   }).partial(),
 });
 
@@ -63,6 +106,7 @@ export const arrive = z.strictObject({ at: time.optional(), note: z.string().tri
 export const finish = z.strictObject({
   result: z.enum(['fixed', 'revisit']), findings: text(5000), actionTaken: z.string().trim().max(5000).optional(), nextPlan: z.string().trim().max(2000).optional(),
   at: time.optional(), note: z.string().trim().max(500).optional(),
+  extra: extraMap.optional(),
   parts: z.array(z.strictObject({
     id, used: z.boolean(), sn: z.string().trim().max(100).optional(), badSn: z.string().trim().max(100).optional(),
     badPn: z.string().trim().max(100).optional(), badReturn: z.boolean().optional(),
@@ -85,7 +129,7 @@ export const partReturn = z.strictObject({ note: z.string().trim().max(500).opti
 export const password = z.string().min(10, '至少 10 位').max(200);
 export const username = z.string().trim().regex(/^[A-Za-z0-9_.@-]{2,60}$/, '只能用字母、数字和 _ . @ -，2 到 60 位');
 export const userFields = z.strictObject({
-  username, name: text(50), roles: z.array(z.enum(ROLES as [string, ...string[]])).min(1, '至少选一个角色').transform((a) => [...new Set(a)]),
+  username, name: text(80), roles: z.array(z.enum(ROLES as [string, ...string[]])).min(1, '至少选一个角色').transform((a) => [...new Set(a)]),
   region: optText(50), phone: optText(50), active: z.boolean(),
 });
 const country = text(50);

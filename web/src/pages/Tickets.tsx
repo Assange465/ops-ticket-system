@@ -37,7 +37,7 @@ export function Tickets() {
       <div className="head"><h1>工单</h1><div className="row"><a className="btn" href={'/api/export?' + exportQuery}>导出</a>{s.can.create && <Link className="btn primary" to="/tickets/new">建单</Link>}</div></div>
       <div className="panel stack">
         <div className="grid filters">
-          <Input label="搜索" type="search" placeholder="工单号、SR、SN、标题、机房、工程师、备件" value={text} onChange={(e) => setText(e.target.value)} wide />
+          <Input label="搜索" type="search" placeholder="工单号、SR、SN、标题、机房、工程师、备件、处理记录" value={text} onChange={(e) => setText(e.target.value)} wide />
           <Select label="状态" {...sel('status')}><option value="">全部状态</option>{Object.entries(STATUS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select>
           <Select label="SLA" {...sel('sla')}><option value="">全部</option>{Object.entries(SLA).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select>
           <Select label="排序" {...sel('sort')}><option value="">最新报修</option><option value="due">SLA 最紧</option><option value="updated">最近更新</option></Select>

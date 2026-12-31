@@ -1,8 +1,11 @@
 import { useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router';
 import { useAction, useApi } from '../api.ts';
-import { ArriveDialog, CloseDialog, EditDialog, FIELD, FinishDialog, HandleDialog, PartDialog, ReturnDialog, ReviewDialog, SlaDialog, StuckDialog, VisitDialog } from '../dialogs.tsx';
-import { ReasonDialog } from '../form.tsx';
+import { Comments } from '../Comments.tsx';
+import { ArriveDialog, CloseDialog, EditDialog, FIELD, FinishDialog, HandleDialog, PartDialog, ReturnDialog, ReviewDialog, SlaDialog, StuckDialog, TimesDialog, VisitDialog } from '../dialogs.tsx';
+import {
+  computeVisitMissing, DEFAULT_VENDOR_CONFIG, PHOTO_KIND_LABEL, ReasonDialog, type ExtraFieldDef, type RequiredPhotoKind, type VendorConfig,
+} from '../form.tsx';
 import { fmt, PART, ROLE, since, STATUS } from '../format.ts';
 import { Gallery, Upload } from '../Photos.tsx';
 import { useSession } from '../session.tsx';
@@ -103,15 +106,28 @@ function Visits({ t, open, close }: P) {
 export function Visit({ t, v, open, close }: P & { v: any }) {
   const s = useSession();
   const arrive = useAction('已登记到场');
+  const vendor: VendorConfig = t.vendorConfig ?? DEFAULT_VENDOR_CONFIG;
+  const finishDefs: ExtraFieldDef[] = vendor.extraFields.filter((f) => f.stage === 'finish' && f.active !== false);
+  const finishLabelMap = new Map(vendor.extraFields.map((f) => [f.key, f.label]));
   const mine = v.engineerId === s.user.id || v.supportId === s.user.id;
   const field = t.allowed.field && (mine || s.user.roles.some((r) => ['admin', 'tam', 'l2'].includes(r)));
   const canReview = t.allowed.review && v.reviewStatus === 'pending' && (v.engineerId !== s.user.id || s.user.roles.includes('admin'));
   const photos = t.attachments.filter((a: any) => a.visitId === v.id);
   const redo = v.status === 'finished' && v.reviewStatus === 'returned';
+  const showDraftChecks = field && (v.status === 'in_progress' || redo);
+  let draft: any = null;
+  if (showDraftChecks) {
+    try { draft = JSON.parse(localStorage.getItem(`finish-${v.id}`) ?? 'null'); } catch { draft = null; }
+  }
+  const missing = showDraftChecks ? computeVisitMissing({ vendor, visit: v, photos, parts: t.parts, draft }) : [];
+  const finishEntries = v.extra && typeof v.extra === 'object'
+    ? Object.entries(v.extra).filter(([, val]) => val !== null && val !== undefined && String(val) !== '')
+    : [];
+  const uploadKinds: RequiredPhotoKind[] = vendor.requiredPhotos.length > 0 ? vendor.requiredPhotos : ['onsite'];
   const finish = () => open(<FinishDialog t={t} visit={v} onClose={close} />);
   return (
     <article className={`visit ${v.status}`}>
-      <div className="row spread"><h3>第 {v.seq} 次上门</h3><span className="row"><span className="tag">{VISIT[v.status]}</span>{v.reviewStatus && <span className={`tag ${REVIEW[v.reviewStatus]![1]}`}>{REVIEW[v.reviewStatus]![0]}</span>}</span></div>
+      <div className="row spread"><h3>第 {v.seq} 次上门</h3><span className="row"><span className="tag">{VISIT[v.status]}</span>{!vendor.reviewRequired && v.reviewStatus === 'approved' && v.reviewNote === '按厂商设置免审核' && <span className="tag ok">免审核通过</span>}{v.reviewStatus && !( !vendor.reviewRequired && v.reviewStatus === 'approved' && v.reviewNote === '按厂商设置免审核' ) && <span className={`tag ${REVIEW[v.reviewStatus]![1]}`}>{REVIEW[v.reviewStatus]![0]}</span>}</span></div>
       <dl>
         <Row k="预约">{v.scheduledAt ? fmt(v.scheduledAt) : '未定时间'}</Row>
         <Row k="工程师">{v.engineerName ?? '未派人'}{v.engineerPhone && <a href={`tel:${v.engineerPhone}`}>{v.engineerPhone}</a>}</Row>
@@ -122,16 +138,31 @@ export function Visit({ t, v, open, close }: P & { v: any }) {
         {v.arrivedAt && <Row k="到场">{fmt(v.arrivedAt)}</Row>}{v.leftAt && <Row k="离场">{fmt(v.leftAt)}</Row>}
         {v.result && <Row k="结果">{RESULT[v.result]}</Row>}
         {v.findings && <Row k="故障情况">{v.findings}</Row>}{v.actionTaken && <Row k="处理过程">{v.actionTaken}</Row>}{v.nextPlan && <Row k="下步计划">{v.nextPlan}</Row>}
+        {finishEntries.map(([k, val]) => {
+          const isLegacy = !finishDefs.some((f) => f.key === k);
+          return <Row key={k} k={finishLabelMap.get(k) ?? k}>{String(val)}{isLegacy && <small className="dim">（已停用字段）</small>}</Row>;
+        })}
         {v.reviewNote && <Row k="审核意见">{v.reviewNote}{v.reviewedByName && `（${v.reviewedByName}）`}</Row>}
       </dl>
       {photos.length > 0 && <Gallery items={photos} />}
-      {canReview && <ul className="checks">{v.checks.map((c: any) => <li key={c.label} className={c.ok ? 'ok' : 'bad'}>{c.ok ? '✓' : '✕'} {c.label}{!c.ok && '：缺少'}</li>)}</ul>}
+      {showDraftChecks && missing.length > 0 && (
+        <div className="note warn stack tight" role="status">
+          <b>{vendor.reviewRequired ? '提交前还缺以下内容：' : '按厂商设置免审核，提交前必须补齐：'}</b>
+          <ul className="checks">{missing.map((m) => <li key={m.label} className="bad">✕ {m.label}：缺</li>)}</ul>
+        </div>
+      )}
+      {canReview && <ul className="checks">{v.checks.map((c: any) => <li key={c.label} className={c.ok ? 'ok' : 'bad'}>{c.ok ? '✓' : '✕'} {c.label}{!c.ok && '：缺'}</li>)}</ul>}
       <ErrorNote error={arrive.error} />
       <div className="row">
         {field && v.status === 'planned' && v.engineerId && <><Button kind="primary" busy={arrive.busy} onClick={() => arrive.run('POST', `/tickets/${t.id}/visits/${v.id}/arrive`, {})}>我到了</Button><Button onClick={() => open(<ArriveDialog t={t} visit={v} onClose={close} />)}>补登到场</Button></>}
         {field && v.status === 'in_progress' && <Button kind="primary" onClick={finish}>离场并提交结果</Button>}
         {field && redo && <Button kind="primary" onClick={finish}>补充后重新提交</Button>}
-        {field && (v.status === 'in_progress' || redo || v.reviewStatus === 'pending') && <Upload ticketId={t.id} visitId={v.id} kind="onsite" />}
+        {field && (v.status === 'in_progress' || redo || v.reviewStatus === 'pending') && (
+          uploadKinds.map((k) => (
+            <Upload key={k} ticketId={t.id} visitId={v.id} kind={k} label={vendor.requiredPhotos.length > 0 ? `上传${PHOTO_KIND_LABEL[k]}` : '上传照片'} />
+          ))
+        )}
+        {v.arrivedAt && !t.closedAt && !t.cancelledAt && ((mine && v.reviewStatus !== 'approved') || s.user.roles.some((r) => ['admin', 'tam', 'l2'].includes(r))) && <Button kind="quiet" onClick={() => open(<TimesDialog t={t} visit={v} onClose={close} />)}>更正时间</Button>}
         {canReview && <><Button kind="primary" onClick={() => open(<ReviewDialog t={t} visit={v} approve onClose={close} />)}>通过</Button><Button kind="danger" onClick={() => open(<ReviewDialog t={t} visit={v} approve={false} onClose={close} />)}>退回补充</Button></>}
         {t.allowed.schedule && v.status === 'planned' && <><Button onClick={() => open(<VisitDialog t={t} visit={v} onClose={close} />)}>改约或改派</Button>
           <Button kind="danger" onClick={() => open(<ReasonDialog title={`取消第 ${v.seq} 次上门`} submit="取消这次上门" danger url={`/tickets/${t.id}/visits/${v.id}/cancel`} done="已取消，工程师会收到通知" onClose={close} />)}>取消上门</Button></>}
@@ -170,18 +201,6 @@ function Closures({ t }: { t: any }) {
   );
 }
 
-function Comments({ t }: { t: any }) {
-  const a = useAction();
-  const [body, setBody] = useState('');
-  return (
-    <section className="panel"><header><h2>处理记录</h2></header>
-      <ul className="lines">{t.comments.map((c: any) => <li key={c.id}><div><small>{c.userName ?? '系统'} {fmt(c.createdAt)}</small><p className="pre">{c.body}</p></div></li>)}</ul>
-      <form className="stack tight" onSubmit={async (e) => { e.preventDefault(); if (body.trim() && (await a.run('POST', `/tickets/${t.id}/comments`, { body }))) setBody(''); }}>
-        <textarea aria-label="处理记录" rows={2} maxLength={5000} placeholder="写下进展，其他人马上能看到" value={body} onChange={(e) => setBody(e.target.value)} />
-        <ErrorNote error={a.error} /><div className="row"><Button type="submit" busy={a.busy} disabled={!body.trim()}>添加记录</Button></div></form></section>
-  );
-}
-
 function Files({ t }: { t: any }) {
   const rest = t.attachments.filter((a: any) => !a.visitId);
   return (
@@ -195,14 +214,18 @@ function History({ t }: { t: any }) {
   for (const v of t.visits) { if (v.engineerId) names.set(v.engineerId, v.engineerName); if (v.supportId) names.set(v.supportId, v.supportName); }
   for (const k of ['tam', 'l2', 'followUp']) if (t[`${k}Id`]) names.set(t[`${k}Id`], t[`${k}Name`]);
   const WORD: Record<string, string> = { ...STATUS, ...PART, ...RESULT, pending: '待审核', approved: '通过', returned: '已退回', pending_return: '待归还', not_required: '不用归还', warehouse: '备件仓', site: '机房', planned: '已安排', finished: '已离场', stuck: '卡单', transferred: '转单', at_risk: '快超时', overdue: '已超时', manual: '手工指定', project: '项目规则', customer: '客户规则', none: '无' };
-  const LABEL: Record<string, string> = { ...FIELD, slaSource: 'SLA 来源', slaStop: '停表时间', slaRiskHours: '预警小时数' };
+  const vendor: VendorConfig = t.vendorConfig ?? DEFAULT_VENDOR_CONFIG;
+  const extraLabelMap = new Map(vendor.extraFields.map((f) => [f.key, f.label]));
+  const srLabel = vendor.srLabel || 'SR';
+  const LABEL: Record<string, string> = { ...FIELD, sr: srLabel, slaSource: 'SLA 来源', slaStop: '停表时间', slaRiskHours: '预警小时数' };
   const PEOPLE = ['engineerId', 'supportId', 'tamId', 'l2Id', 'followUpId', 'reviewedBy', 'pickedBy', 'closedBy', 'updatedBy'];
   const platforms = t.closures.map((c: any) => c.platform);
-  const val = (key: string, v: any, on = ''): string => {
+  const val = (key: string, v: any, on = '', raw = false): string => {
+    if (v === null || v === '') return '空';
+    if (raw) return String(v);
     if (platforms.includes(on) && key === 'status') return v === 'closed' ? '已关单' : '等客户关单';
     if (key === 'badStatus' && v === 'returned') return '已归还';
     if (key === 'slaStop') return v === 'closed' ? '确认结单时间' : v === 'resolved' ? '现场修好时间' : '空';
-    if (v === null || v === '') return '空';
     if (PEOPLE.includes(key)) return names.get(v) ?? '其他人';
     if (key.endsWith('Id')) return '已更换';
     if (typeof v === 'boolean') return v ? '是' : '否';
@@ -216,6 +239,13 @@ function History({ t }: { t: any }) {
     <details className="panel"><summary><b>修改记录</b>（{t.history.length}）</summary>
       <ul className="lines">{t.history.map((h: any) => <li key={h.id}><div><small>{h.userName ?? '系统'} {fmt(h.createdAt)}</small><p><b>{h.action}</b>{h.note && `：${h.note}`}</p>
         <ul className="dim">{h.changes.map((c: any, i: number) => {
+          const visitExtraIdx = c.field.indexOf('.extra.');
+          if (c.field.startsWith('extra.') || visitExtraIdx > 0) {
+            const prefix = visitExtraIdx > 0 ? c.field.slice(0, visitExtraIdx) : '';
+            const key = visitExtraIdx > 0 ? c.field.slice(visitExtraIdx + 7) : c.field.slice(6);
+            const label = c.label ?? extraLabelMap.get(key) ?? key;
+            return <li key={i}>{prefix && `${prefix} `}{label}：{c.from !== null && `${val(key, c.from, '', true)}，改为 `}{val(key, c.to, '', true)}</li>;
+          }
           const [a, b] = c.field.includes('.') ? [c.field.slice(0, c.field.lastIndexOf('.')), c.field.slice(c.field.lastIndexOf('.') + 1)] : ['', c.field];
           return hide.includes(b) ? null : <li key={i}>{a && `${a} `}{a && platforms.includes(a) && b === 'closedAt' ? '关单时间' : LABEL[b] ?? b}：{c.from !== null && `${val(b, c.from, a)}，改为 `}{val(b, c.to, a)}</li>;
         })}</ul></div></li>)}</ul></details>
@@ -224,6 +254,13 @@ function History({ t }: { t: any }) {
 
 function Info({ t, open, close }: P) {
   const [copied, setCopied] = useState('');
+  const vendor: VendorConfig = t.vendorConfig ?? DEFAULT_VENDOR_CONFIG;
+  const srLabel = vendor.srLabel || 'SR';
+  const createDefs = vendor.extraFields.filter((f) => f.stage === 'create' && f.active !== false);
+  const labelMap = new Map(vendor.extraFields.map((f) => [f.key, f.label]));
+  const extraEntries = t.extra && typeof t.extra === 'object'
+    ? Object.entries(t.extra).filter(([, val]) => val !== null && val !== undefined && String(val) !== '')
+    : [];
   const Copy = ({ v }: { v: string | null }) => v ? <button type="button" className="copy mono" title="点击复制" onClick={() => navigator.clipboard?.writeText(v).then(() => { setCopied(v); setTimeout(() => setCopied(''), 1500); })}>{v}{copied === v && ' 已复制'}</button> : <>未填写</>;
   return (
     <div className="stack">
@@ -242,10 +279,14 @@ function Info({ t, open, close }: P) {
         {t.overtimeCategory && <Row k="超时原因">{t.overtimeCategory}{t.overtimeReason && `：${t.overtimeReason}`}</Row>}{t.slaExempt && <Row k="豁免">{t.exemptReason}</Row>}
         {t.closeOverrideReason && <Row k="提前结单">{t.closeOverrideReason}</Row>}</dl></section>
       <section className="panel"><header><h2>基本信息</h2></header><dl>
-        <Row k="SR"><Copy v={t.sr} /></Row>{t.customerNo && <Row k="客户单号"><Copy v={t.customerNo} /></Row>}
+        <Row k={srLabel}><Copy v={t.sr} /></Row>{t.customerNo && <Row k="客户单号"><Copy v={t.customerNo} /></Row>}
         <Row k="项目">{t.projectName}（{t.vendor}）</Row>{t.endCustomer && <Row k="客户">{t.endCustomer}</Row>}
         {t.faultTypes.length > 0 && <Row k="故障类型">{t.faultTypes.join('、')}</Row>}
         <Row k="TAM">{t.tamName ?? '未指定'}</Row><Row k="二线">{t.l2Name ?? '未指定'}</Row><Row k="建单">{t.createdByName ?? '系统'} {fmt(t.createdAt)}</Row>
+        {extraEntries.map(([k, val]) => {
+          const isLegacy = !createDefs.some((f) => f.key === k);
+          return <Row key={k} k={labelMap.get(k) ?? k}>{String(val)}{isLegacy && <small className="dim">（已停用字段）</small>}</Row>;
+        })}
         {t.description && <Row k="描述">{t.description}</Row>}{t.resolution && <Row k="解决方案">{t.resolution}</Row>}</dl></section>
       {t.related.length > 0 && <section className="panel"><header><h2>这台设备的其他工单</h2></header>
         <ul className="lines">{t.related.map((r: any) => <li key={r.id}><div><Link to={`/tickets/${r.id}`}>{r.title}</Link><div><small>{fmt(r.reportedAt)}，{STATUS[r.status]}</small></div></div></li>)}</ul></section>}

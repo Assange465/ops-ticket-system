@@ -1,10 +1,10 @@
 import { useState, type ReactNode } from 'react';
 import { NavLink, Navigate, Route, Routes } from 'react-router';
 import { api, useAction, useApi } from '../api.ts';
-import { Form, idOrNull, splitTags, timeOr, useFields } from '../form.tsx';
+import { Form, idOrNull, PHOTO_KIND_LABEL, splitTags, timeOr, useFields, type ExtraFieldDef, type RequiredPhotoKind } from '../form.tsx';
 import { fmt, ROLE, toInput } from '../format.ts';
 import { useSession } from '../session.tsx';
-import { Area, Button, Check, Dialog, Empty, ErrorNote, Input, Loading, Select } from '../ui.tsx';
+import { Area, Button, Check, Dialog, Empty, ErrorNote, Input, Loading, Pager, Select } from '../ui.tsx';
 
 export function Admin() {
   const s = useSession();
@@ -13,12 +13,13 @@ export function Admin() {
     <>
       <h1>设置</h1>
       <nav className="tabs" aria-label="设置">
-        {[['users', '账号'], ['customers', '最终客户'], ['projects', '项目'], ['sites', '机房'], ['sla', 'SLA 规则'], ['holidays', '节假日']].map(([k, v]) => (
+        {[['users', '账号'], ['vendors', '厂商'], ['customers', '最终客户'], ['projects', '项目'], ['sites', '机房'], ['sla', 'SLA 规则'], ['holidays', '节假日']].map(([k, v]) => (
           <NavLink key={k} to={`/admin/${k}`}>{v}</NavLink>
         ))}
       </nav>
       <Routes>
         <Route path="users" element={<Users />} />
+        <Route path="vendors" element={<Vendors />} />
         <Route path="customers" element={<Customers />} />
         <Route path="projects" element={<Projects />} />
         <Route path="sites" element={<Sites />} />
@@ -30,14 +31,24 @@ export function Admin() {
   );
 }
 
+const PAGE = 20;
+/** 名称、编号、国家地区里包含搜索的文字就算找到 */
+const hit = (x: any, text: string) => [x.name, x.username, x.code, x.region, x.country, x.vendor, x.phone].some((f) => typeof f === 'string' && f.toLowerCase().includes(text));
+
 function List({ q, rows, add, heads, line, edit }: { q: any; rows?: any[]; add: string; heads: string[]; line: (x: any) => ReactNode[]; edit: (x: any | undefined, close: () => void) => ReactNode }) {
   const [open, setOpen] = useState<{ item?: any } | null>(null);
+  const [text, setText] = useState('');
+  const [page, setPage] = useState(1);
   if (!rows) return <Loading error={q.error} retry={q.refetch} />;
+  const word = text.trim().toLowerCase();
+  const found = word ? rows.filter((x) => hit(x, word)) : rows;
+  const at = Math.min(page, Math.max(1, Math.ceil(found.length / PAGE)));
   return (
     <>
-      <div><Button kind="primary" onClick={() => setOpen({})}>{add}</Button></div>
-      {!rows.length ? <Empty>还没有内容</Empty> : <div className="table"><table className="cards"><thead><tr>{heads.map((h) => <th key={h}>{h}</th>)}<th /></tr></thead>
-        <tbody>{rows.map((x) => <tr key={x.id} className={x.active === false ? 'off' : ''}>{line(x).map((c, i) => <td key={i} data-l={i ? heads[i] : undefined}>{c}</td>)}<td><Button onClick={() => setOpen({ item: x })}>修改</Button></td></tr>)}</tbody></table></div>}
+      <div className="head">{rows.length > PAGE ? <Input label="搜索" type="search" placeholder="名称、编号、地区" value={text} onChange={(e) => { setText(e.target.value); setPage(1); }} /> : <span />}<Button kind="primary" onClick={() => setOpen({})}>{add}</Button></div>
+      {!found.length ? <Empty>{word ? '没有找到' : '还没有内容'}</Empty> : <div className="table"><table className="cards"><thead><tr>{heads.map((h) => <th key={h}>{h}</th>)}<th /></tr></thead>
+        <tbody>{found.slice((at - 1) * PAGE, at * PAGE).map((x) => <tr key={x.id} className={x.active === false ? 'off' : ''}>{line(x).map((c, i) => <td key={i} data-l={i ? heads[i] : undefined}>{c}</td>)}<td><Button onClick={() => setOpen({ item: x })}>修改</Button></td></tr>)}</tbody></table></div>}
+      {found.length > PAGE && <Pager page={at} size={PAGE} total={found.length} onPage={setPage} />}
       {open && edit(open.item, () => setOpen(null))}
     </>
   );
@@ -54,11 +65,191 @@ function UserDialog({ u, onClose }: { u?: any; onClose: () => void }) {
   const save = async () => { const { password, ...b } = v; if (await a.run(u ? 'PATCH' : 'POST', u ? `/users/${u.id}` : '/users', { ...b, ...(password ? { password } : {}) })) onClose(); };
   return (
     <Dialog title={u ? `修改账号：${u.name}` : '新增账号'} onClose={onClose}><Form submit="保存" busy={a.busy} error={a.error} onSubmit={save}>
-      <div className="grid"><Input label="姓名" required maxLength={50} {...bind('name')} /><Input label="用户名" required autoCapitalize="none" autoComplete="off" {...bind('username')} /><Input label="地区" maxLength={50} {...bind('region')} /><Input label="电话" type="tel" maxLength={50} {...bind('phone')} /></div>
+      <div className="grid"><Input label="姓名" required maxLength={80} {...bind('name')} /><Input label="用户名" required autoCapitalize="none" autoComplete="off" {...bind('username')} /><Input label="地区" maxLength={50} {...bind('region')} /><Input label="电话" type="tel" maxLength={50} {...bind('phone')} /></div>
       <fieldset><legend>角色</legend><div className="row">{Object.entries(ROLE).map(([k, label]) => <Check key={k} label={label} checked={v.roles.includes(k)} onChange={(e) => set({ roles: e.target.checked ? [...v.roles, k] : v.roles.filter((r: string) => r !== k) })} />)}</div></fieldset>
       <Input label={u ? '重置密码' : '初始密码'} required={!u} minLength={10} autoComplete="new-password" hint={u ? '不改就留空。重置后，这个人需要重新登录并设置新密码。' : '至少 10 位。首次登录时会要求换成自己的密码。'} {...bind('password')} />
       {u && <Check label="启用。停用后立即退出登录，历史记录保留。" {...check('active')} />}
     </Form></Dialog>
+  );
+}
+
+const PHOTO_KINDS: RequiredPhotoKind[] = ['fault', 'onsite', 'part'];
+function Vendors() {
+  const q = useApi('/vendors');
+  const [open, setOpen] = useState<{ item?: any } | null>(null);
+  const rows: any[] | undefined = q.data?.rows;
+  if (!rows) return <Loading error={q.error} retry={q.refetch} />;
+  return (
+    <>
+      <div><Button kind="primary" onClick={() => setOpen({})}>新增厂商</Button></div>
+      {!rows.length ? <Empty>还没有厂商配置</Empty> : (
+        <div className="table">
+          <table className="cards">
+            <thead><tr><th>厂商</th><th>单号叫法</th><th>二线审核</th><th>必传照片</th><th>SN 检查</th><th>自定义字段</th><th>项目数</th><th /></tr></thead>
+            <tbody>
+              {rows.map((vd) => (
+                <tr key={vd.id ?? `unconf-${vd.name}`}>
+                  <td>
+                    <b>{vd.name}</b>
+                    {!vd.configured && <div><span className="tag warn">未配置（当前按默认值处理）</span></div>}
+                  </td>
+                  <td data-l="单号叫法">{vd.srLabel}</td>
+                  <td data-l="二线审核">{vd.reviewRequired ? <span className="tag info">需要审核</span> : <span className="tag ok">免审核</span>}</td>
+                  <td data-l="必传照片">{vd.requiredPhotos?.length ? vd.requiredPhotos.map((k: RequiredPhotoKind) => PHOTO_KIND_LABEL[k]).join('、') : '不限类型'}</td>
+                  <td data-l="SN 检查">{[vd.requireNewSn && '新件', vd.requireBadSn && '坏件'].filter(Boolean).join('、') || '不检查'}</td>
+                  <td data-l="自定义字段">{vd.extraFields.some((f: ExtraFieldDef) => f.active !== false) ? `${vd.extraFields.filter((f: ExtraFieldDef) => f.active !== false).length} 项` : '无'}</td>
+                  <td data-l="项目数">{vd.projectCount ?? 0}</td>
+                  <td><Button onClick={() => setOpen({ item: vd })}>{vd.configured ? '修改' : '补充配置'}</Button></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {open && <VendorDialog vendor={open.item} onClose={() => setOpen(null)} />}
+    </>
+  );
+}
+
+interface DraftField {
+  uid: number;
+  locked: boolean;
+  key: string;
+  label: string;
+  stage: 'create' | 'finish';
+  type: 'text' | 'select' | 'date';
+  required: boolean;
+  optionsText: string;
+}
+
+let fieldUid = 0;
+function VendorDialog({ vendor, onClose }: { vendor?: any; onClose: () => void }) {
+  const isUpdate = !!vendor?.configured && !!vendor?.id;
+  const a = useAction('厂商配置已保存');
+  const { v, set, bind, check } = useFields({
+    name: vendor?.name ?? '',
+    srLabel: vendor?.srLabel ?? 'SR',
+    reviewRequired: vendor?.reviewRequired ?? true,
+    requiredPhotos: (vendor?.requiredPhotos ?? []) as RequiredPhotoKind[],
+    requireNewSn: vendor?.requireNewSn ?? true,
+    requireBadSn: vendor?.requireBadSn ?? true,
+    closePlatforms: (vendor?.closePlatforms ?? []).join('，'),
+  });
+  const [fields, setFields] = useState<DraftField[]>(() =>
+    (vendor?.extraFields ?? []).filter((f: ExtraFieldDef) => f.active !== false).map((f: ExtraFieldDef) => ({
+      uid: ++fieldUid,
+      locked: isUpdate,
+      key: f.key,
+      label: f.label,
+      stage: f.stage,
+      type: f.type,
+      required: !!f.required,
+      optionsText: (f.options ?? []).join('，'),
+    })),
+  );
+  const addField = () => {
+    if (fields.length >= 20) return;
+    setFields((list) => [...list, { uid: ++fieldUid, locked: false, key: '', label: '', stage: 'create', type: 'text', required: false, optionsText: '' }]);
+  };
+  const updateField = (uid: number, patch: Partial<DraftField>) =>
+    setFields((list) => list.map((f) => (f.uid === uid ? { ...f, ...patch } : f)));
+  const moveField = (idx: number, dir: -1 | 1) =>
+    setFields((list) => {
+      const next = [...list];
+      const to = idx + dir;
+      if (to < 0 || to >= next.length) return list;
+      const [item] = next.splice(idx, 1);
+      next.splice(to, 0, item!);
+      return next;
+    });
+
+  const save = async () => {
+    const body = {
+      name: v.name,
+      srLabel: v.srLabel,
+      reviewRequired: !!v.reviewRequired,
+      requiredPhotos: v.requiredPhotos,
+      requireNewSn: !!v.requireNewSn,
+      requireBadSn: !!v.requireBadSn,
+      closePlatforms: splitTags(v.closePlatforms),
+      extraFields: fields.map((f) => ({
+        key: f.key.trim(),
+        label: f.label.trim(),
+        stage: f.stage,
+        type: f.type,
+        required: !!f.required,
+        options: f.type === 'select' ? splitTags(f.optionsText) : [],
+      })),
+    };
+    if (await a.run(isUpdate ? 'PATCH' : 'POST', isUpdate ? `/vendors/${vendor.id}` : '/vendors', body)) onClose();
+  };
+
+  return (
+    <Dialog title={isUpdate ? `修改厂商：${vendor.name}` : vendor ? `补充厂商配置：${vendor.name}` : '新增厂商'} onClose={onClose} wide>
+      <Form submit="保存" busy={a.busy} error={a.error} onSubmit={save}>
+        <div className="note">修改厂商审核设置不会让已经在“待审核”状态的历史工单自动通过；新建项目时会自动预填这里的关单平台。</div>
+        <div className="grid">
+          <Input label="厂商名称" required maxLength={50} hint="改名时会同步更新关联项目" {...bind('name')} />
+          <Input label="工单号叫法" required maxLength={30} placeholder="例如 SR 号、Case ID" {...bind('srLabel')} />
+          <Input label="预填关单平台" wide hint="新建项目选该厂商时自动填入，多个用逗号分开" {...bind('closePlatforms')} />
+        </div>
+        <fieldset>
+          <legend>流程与检查规则</legend>
+          <Check label="修好后需要二线审核（取消勾选后，离场提交前会强制检查必填项、照片与 SN）" {...check('reviewRequired')} />
+          <div className="row">
+            <Check label="检查新件 SN" {...check('requireNewSn')} />
+            <Check label="检查坏件 SN" {...check('requireBadSn')} />
+          </div>
+          <div className="field">
+            <label>必须上传的照片类型（都不选则只需至少一张现场照片；备件照片只在用了备件时检查）</label>
+            <div className="row">
+              {PHOTO_KINDS.map((k) => (
+                <Check
+                  key={k}
+                  label={PHOTO_KIND_LABEL[k]}
+                  checked={v.requiredPhotos.includes(k)}
+                  onChange={(e) => set({ requiredPhotos: e.target.checked ? [...v.requiredPhotos, k] : v.requiredPhotos.filter((x: string) => x !== k) })}
+                />
+              ))}
+            </div>
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend>自定义字段（{fields.length} / 20）</legend>
+          {!fields.length && <p className="dim">还没有自定义字段。删除字段后，历史工单里已填的值仍会保留并显示。</p>}
+          {fields.map((f, idx) => (
+            <div key={f.uid} className="panel stack tight">
+              <div className="row spread">
+                <b>字段 {idx + 1}{f.label ? `：${f.label}` : ''}</b>
+                <div className="row">
+                  <Button kind="quiet" disabled={idx === 0} onClick={() => moveField(idx, -1)}>上移</Button>
+                  <Button kind="quiet" disabled={idx === fields.length - 1} onClick={() => moveField(idx, 1)}>下移</Button>
+                  <Button kind="danger" onClick={() => setFields((list) => list.filter((x) => x.uid !== f.uid))}>删除</Button>
+                </div>
+              </div>
+              <div className="grid">
+                <Input label="键名（key）" required disabled={f.locked} maxLength={40} pattern="[a-z0-9_]+" placeholder="例如 access_no" hint={f.locked ? '创建后不能修改键名' : '只能用小写字母、数字和下划线'} value={f.key} onChange={(e) => updateField(f.uid, { key: e.target.value })} />
+                <Input label="显示名称" required maxLength={50} placeholder="例如 入室单号" value={f.label} onChange={(e) => updateField(f.uid, { label: e.target.value })} />
+                <Select label="填写时机" value={f.stage} onChange={(e) => updateField(f.uid, { stage: e.target.value as 'create' | 'finish' })}>
+                  <option value="create">建单时</option>
+                  <option value="finish">离场提交时</option>
+                </Select>
+                <Select label="类型" value={f.type} onChange={(e) => updateField(f.uid, { type: e.target.value as 'text' | 'select' | 'date' })}>
+                  <option value="text">文本</option>
+                  <option value="select">下拉选择</option>
+                  <option value="date">日期</option>
+                </Select>
+                {f.type === 'select' && (
+                  <Input label="选项" required wide placeholder="多个选项用逗号分开，例如 标准，加急" value={f.optionsText} onChange={(e) => updateField(f.uid, { optionsText: e.target.value })} />
+                )}
+              </div>
+              <Check label="必填" checked={f.required} onChange={(e) => updateField(f.uid, { required: e.target.checked })} />
+            </div>
+          ))}
+          <div><Button disabled={fields.length >= 20} onClick={addField}>添加自定义字段</Button></div>
+        </fieldset>
+      </Form>
+    </Dialog>
   );
 }
 
@@ -147,18 +338,27 @@ function ProjectDialog({ p, cat, onClose }: { p?: any; cat: any; onClose: () => 
   const a = useAction('项目已保存');
   const people = useApi('/users').data?.rows.filter((u: any) => (u.active && u.roles.includes('tam')) || u.id === p?.tamId) ?? [];
   const customers = (cat.endCustomers ?? []).filter((c: any) => c.active || c.id === p?.endCustomerId);
-  const { v, bind, check } = useFields({ code: p?.code ?? '', name: p?.name ?? '', vendor: p?.vendor ?? '', endCustomerId: p?.endCustomerId ?? '', country: p?.country ?? '', slaPolicyId: p?.slaPolicyId ?? '', tamId: p?.tamId ?? '', closePlatforms: p?.closePlatforms.join('，') ?? '', badPartReturn: p?.badPartReturn ?? true, startsOn: p?.startsOn ?? '', endsOn: p?.endsOn ?? '', active: p?.active ?? true });
+  const { v, set, bind, check } = useFields({ code: p?.code ?? '', name: p?.name ?? '', vendor: p?.vendor ?? '', endCustomerId: p?.endCustomerId ?? '', country: p?.country ?? '', slaPolicyId: p?.slaPolicyId ?? '', tamId: p?.tamId ?? '', closePlatforms: p?.closePlatforms.join('，') ?? '', badPartReturn: p?.badPartReturn ?? true, startsOn: p?.startsOn ?? '', endsOn: p?.endsOn ?? '', active: p?.active ?? true });
+  const [platformsTouched, setPlatformsTouched] = useState(!!p);
+  const onVendorChange = (nextVendor: string) => {
+    const patch: Record<string, any> = { vendor: nextVendor };
+    if (!p && !platformsTouched) {
+      const profile = (cat.vendorProfiles ?? []).find((x: any) => x.name.toLowerCase() === nextVendor.trim().toLowerCase());
+      if (profile) patch.closePlatforms = (profile.closePlatforms ?? []).join('，');
+    }
+    set(patch);
+  };
   const save = async () => { if (await a.run(p ? 'PATCH' : 'POST', p ? `/projects/${p.id}` : '/projects', { ...v, endCustomerId: idOrNull(v.endCustomerId), slaPolicyId: idOrNull(v.slaPolicyId), tamId: idOrNull(v.tamId), closePlatforms: splitTags(v.closePlatforms), startsOn: v.startsOn || null, endsOn: v.endsOn || null })) onClose(); };
   return (
     <Dialog title={p ? '修改项目' : '新增项目'} onClose={onClose}><Form submit="保存" busy={a.busy} error={a.error} onSubmit={save}>
       <div className="grid"><Input label="项目名称" required maxLength={100} {...bind('name')} /><Input label="编号" required maxLength={50} {...bind('code')} />
-        <Input label="厂商" required maxLength={50} list="vendors" {...bind('vendor')} /><datalist id="vendors">{cat.vendors.map((x: string) => <option key={x} value={x} />)}</datalist>
+        <Input label="厂商" required maxLength={50} list="vendors" name="vendor" value={v.vendor} onChange={(e) => onVendorChange(e.target.value)} /><datalist id="vendors">{cat.vendors.map((x: string) => <option key={x} value={x} />)}</datalist>
         <Select label="最终客户" {...bind('endCustomerId')}><option value="">未指定</option>{customers.map((x: any) => <option key={x.id} value={x.id}>{x.name}{!x.active ? '（已停用）' : ''}</option>)}</Select>
         <Input label="国家地区" required maxLength={50} list="countries" {...bind('country')} /><Countries cat={cat} />
         <Select label="SLA" {...bind('slaPolicyId')}><option value="">按客户规则</option>{cat.slaPolicies.map((x: any) => <option key={x.id} value={x.id}>{x.code}</option>)}</Select>
         <Select label="默认 TAM" {...bind('tamId')}><option value="">未指定</option>{people.map((x: any) => <option key={x.id} value={x.id}>{x.name}</option>)}</Select>
         <Input label="开始日期" type="date" {...bind('startsOn')} /><Input label="结束日期" type="date" {...bind('endsOn')} />
-        <Input label="客户关单平台" wide hint="结单前要逐个确认的平台，多个用逗号分开。不填时只确认“客户”一项。" {...bind('closePlatforms')} /></div>
+        <Input label="客户关单平台" wide hint="新建项目时自动按厂商配置预填，多个用逗号分开。不填时只确认“客户”一项。" name="closePlatforms" value={v.closePlatforms} onChange={(e) => { setPlatformsTouched(true); set({ closePlatforms: e.target.value }); }} /></div>
       <Check label="坏件需要归还" {...check('badPartReturn')} />{p && <Check label="启用" {...check('active')} />}
     </Form></Dialog>
   );
