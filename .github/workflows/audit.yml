@@ -1,0 +1,17 @@
+# 每周检查依赖有没有已知漏洞。发现时这个任务会失败，GitHub 会发邮件
+name: 依赖漏洞检查
+on:
+  schedule:
+    - cron: "0 1 * * 1"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm audit --omit=dev --audit-level=high

@@ -1,10 +1,12 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import pg from 'pg';
-import { me } from '../auth.ts';
+import { COOKIE, me, userFromToken } from '../auth.ts';
 import { config } from '../config.ts';
 
 // 用 PostgreSQL 的 LISTEN/NOTIFY 广播更新，部署多个实例时也能互相通知
 const clients = new Map<FastifyReply, number>();
+/** 一个人最多同时开几个页面。超过时关掉最早的，浏览器会自动重连 */
+const MAX_PER_USER = 30;
 let listener: pg.Client | null = null;
 let stopped = false;
 
@@ -45,8 +47,15 @@ export default async function events(app: FastifyInstance) {
     reply.hijack();
     reply.raw.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive', 'x-accel-buffering': 'no' });
     reply.raw.write('retry: 3000\n\n');
+    const mine = [...clients].filter(([, id]) => id === user.id).map(([r]) => r);
+    if (mine.length >= MAX_PER_USER) { clients.delete(mine[0]!); mine[0]!.raw.end(); }
     clients.set(reply, user.id);
-    const beat = setInterval(() => reply.raw.write(': ping\n\n'), 25_000);
+    let n = 0;
+    const beat = setInterval(async () => {
+      reply.raw.write(': ping\n\n');
+      // 每 5 分钟看一次登录还在不在。停用账号或退出后，不再推送
+      if (++n % 12 === 0 && !(await userFromToken(req.cookies[COOKIE]).catch(() => user))) reply.raw.end();
+    }, 25_000);
     req.raw.on('close', () => { clearInterval(beat); clients.delete(reply); });
   });
 }

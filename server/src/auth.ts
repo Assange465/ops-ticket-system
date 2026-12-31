@@ -7,8 +7,14 @@ import { AppError, badRequest, forbidden } from './errors.ts';
 import { can, type Action, type User } from './permissions.ts';
 
 const scrypt = promisify(scryptCb) as (pw: string, salt: Buffer, len: number, opts: object) => Promise<Buffer>;
-const PARAMS = { N: 2 ** 15, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
-export const COOKIE = 'ops_session';
+const PARAMS = { N: 2 ** 15, r: 8, p: 3 };
+/** 第一版没有把参数写进结果里，用的是这一组 */
+const OLD_PARAMS = { N: 2 ** 15, r: 8, p: 1 };
+const derive = (pw: string, salt: Buffer, o: typeof PARAMS) => scrypt(pw, salt, 32, { ...o, maxmem: 64 * 1024 * 1024 });
+/** 用 HTTPS 时加上 __Host- 前缀，浏览器会保证它只来自这个网址，同一域名下的其他网站改不了 */
+export const COOKIE = config.cookieSecure ? '__Host-ops_session' : 'ops_session';
+/** 演示账号的密码，写在公开的代码里，不能当真正的密码用 */
+export const DEMO_PASSWORD = 'demo-pass-2026';
 export const MIN_PASSWORD = 10;
 
 const COMMON = 'password|passw0rd|admin|administrator|root|user|login|welcome|letmein|iloveyou|monkey|dragon|football|sunshine|princess|superman|qwerty|qwertyuiop|asdfghjkl|zxcvbnm|1qaz2wsx|1q2w3e4r|1q2w3e4r5t|qazwsx|qazwsxedc|abc|abcd|test|changeme|default|secret|master|woaini|mima|huawei|yunwei';
@@ -25,15 +31,21 @@ export function isWeakPassword(password: string): boolean {
 export async function hashPassword(password: string): Promise<string> {
   if (isWeakPassword(password)) throw badRequest('这个密码太常见，容易被猜中，请换一个');
   const salt = randomBytes(16);
-  const key = await scrypt(password, salt, 32, PARAMS);
-  return `scrypt$${salt.toString('base64')}$${key.toString('base64')}`;
+  const key = await derive(password, salt, PARAMS);
+  return `scrypt$${PARAMS.N},${PARAMS.r},${PARAMS.p}$${salt.toString('base64')}$${key.toString('base64')}`;
 }
+const read = (stored: string) => {
+  const x = stored.split('$');
+  const [N, r, p] = (x.length === 4 ? x[1]! : '').split(',').map(Number);
+  return { params: x.length === 4 ? { N: N!, r: r!, p: p! } : OLD_PARAMS, salt: Buffer.from(x.at(-2) ?? '', 'base64'), key: Buffer.from(x.at(-1) ?? '', 'base64') };
+};
 export async function verifyPassword(password: string, stored: string): Promise<boolean> {
-  const [, salt, key] = stored.split('$');
-  const expected = Buffer.from(key ?? '', 'base64');
-  const actual = await scrypt(password, Buffer.from(salt ?? '', 'base64'), 32, PARAMS);
-  return expected.length === actual.length && timingSafeEqual(expected, actual);
+  const { params, salt, key } = read(stored);
+  const actual = await derive(password, salt, params);
+  return key.length === actual.length && timingSafeEqual(key, actual);
 }
+/** 保存时用的强度比现在低，登录成功后要重新保存一次 */
+export const isOldHash = (stored: string) => { const { params: a } = read(stored); return a.N !== PARAMS.N || a.r !== PARAMS.r || a.p !== PARAMS.p; };
 // 用户名不存在时也做一次同样耗时的校验，避免从响应时间猜出账号是否存在
 export const dummyHash = hashPassword(randomBytes(16).toString('hex'));
 
@@ -48,13 +60,20 @@ export async function createSession(db: Db, userId: number): Promise<string> {
 export const destroySession = (token: string) => pool.query('delete from sessions where token_hash = $1', [sha256(token)]);
 
 export async function userFromRequest(req: FastifyRequest): Promise<User | null> {
-  const token = req.cookies[COOKIE];
-  if (!token) return null;
-  const u = await one<User>(pool,
-    `select u.id, u.username, u.name, u.roles, u.must_change_password
+  return userFromToken(req.cookies[COOKIE]);
+}
+export async function userFromToken(token: string | undefined): Promise<User | null> {
+  // 格式不对的不用查数据库
+  if (!token || !/^[\w-]{43}$/.test(token)) return null;
+  const hash = sha256(token);
+  const u = await one<User & { stale: boolean }>(pool,
+    `select u.id, u.username, u.name, u.roles, u.must_change_password, s.last_seen_at < now() - interval '10 minutes' stale
      from sessions s join users u on u.id = s.user_id
-     where s.token_hash = $1 and s.expires_at > now() and u.active`, [sha256(token)]);
-  return u ?? null;
+     where s.token_hash = $1 and s.expires_at > now() and s.last_seen_at > now() - make_interval(days => $2) and u.active`, [hash, config.sessionIdleDays]);
+  if (!u) return null;
+  const { stale, ...user } = u;
+  if (stale) await pool.query('update sessions set last_seen_at = now() where token_hash = $1', [hash]);
+  return user;
 }
 
 declare module 'fastify' {

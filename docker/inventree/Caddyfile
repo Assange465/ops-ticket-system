@@ -18,6 +18,10 @@
 		}
 		file_server
 	}
+	# 用不到的第二套管理后台，日常用网页里的管理中心。不能用 INVENTREE_ADMIN_ENABLED 关：1.8.0 关掉后所有页面都打不开
+	handle /admin* {
+		respond 404
+	}
 	handle {
 		reverse_proxy inventree:8000
 	}

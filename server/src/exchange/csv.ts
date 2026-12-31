@@ -1,5 +1,6 @@
 import readXlsxFile from 'read-excel-file/node';
 import { badRequest } from '../errors.ts';
+import { checkZip } from '../knowledge/zip.ts';
 
 export const MAX_IMPORT_ROWS = 20_000;
 
@@ -195,6 +196,7 @@ export async function readTableBuffer(buf: Buffer, sheetName?: string): Promise<
 
   if (isZipMagic(buf)) {
     let allSheets: { sheet: string; data: RawCell[][] }[];
+    await checkZip(buf);
     try {
       allSheets = await readXlsxFile(buf);
     } catch {

@@ -1,10 +1,12 @@
 import { checkVendorAnalysisJobs } from './analysis.ts';
 import { clearPersonal } from './access/personal.ts';
+import { config } from './config.ts';
 import { many, pool, tx } from './db.ts';
 import { cleanFiles } from './knowledge/files.ts';
 import { checkManualTodos } from './manual-todos.ts';
 import { notify, sendWebhook, ticketLink } from './notify.ts';
 import { checkPartReminders } from './part-returns.ts';
+import { KEEP_DAYS } from './security.ts';
 import { slaStateSql } from './sla.ts';
 
 /**
@@ -51,7 +53,8 @@ export function startJobs(): () => void {
       await checkVendorAnalysisJobs();
       await checkManualTodos();
       if (new Date().getMinutes() === 0) { await cleanFiles(); await clearPersonal(); }
-      await pool.query('delete from sessions where expires_at < now()');
+      await pool.query('delete from sessions where expires_at < now() or last_seen_at < now() - make_interval(days => $1)', [config.sessionIdleDays]);
+      await pool.query(`delete from security_log where created_at < now() - make_interval(days => $1)`, [KEEP_DAYS]);
       await pool.query(`delete from request_keys where created_at < now() - interval '1 day'`);
     } catch (err) {
       console.error('定时检查失败', (err as Error).message);
