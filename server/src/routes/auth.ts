@@ -4,6 +4,7 @@ import { COOKIE, createSession, destroySession, dummyHash, hashPassword, me, ver
 import { config } from '../config.ts';
 import { one, pool, tx } from '../db.ts';
 import { AppError, badRequest } from '../errors.ts';
+import { revokeAllKeys } from '../open/keys.ts';
 import { can } from '../permissions.ts';
 import * as s from '../schemas.ts';
 
@@ -36,7 +37,7 @@ export default async function auth(app: FastifyInstance) {
     return {
       user: u,
       can: { create: can(u, 'create'), edit: can(u, 'edit'), stuck: can(u, 'stuck'), knowledge: can(u, 'knowledge'), access: can(u, 'access'), import: can(u, 'import'), manage: can(u, 'manage'), handlePart: can(u, 'handlePart'), review: can(u, 'review'), schedule: can(u, 'schedule'), templates: can(u, 'templates') },
-      settings: { timezone: config.timezone, slaStop: config.slaStop, slaRiskHours: config.slaRiskHours, overtimeCategories: s.OVERTIME, sourceUrl: config.sourceUrl, personalDays: config.personalDays },
+      settings: { timezone: config.timezone, slaStop: config.slaStop, slaRiskHours: config.slaRiskHours, overtimeCategories: s.OVERTIME, sourceUrl: config.sourceUrl, personalDays: config.personalDays, apiAccess: config.apiAccess },
     };
   });
 
@@ -47,10 +48,11 @@ export default async function auth(app: FastifyInstance) {
     if (!(await verifyPassword(body.current, row!.passwordHash))) throw badRequest('当前密码不对');
     if (body.current === body.next) throw badRequest('新密码不能和当前密码一样');
     const hash = await hashPassword(body.next);
-    // 改密码后，其他设备上的登录全部失效
+    // 改密码后，其他设备上的登录和接口密钥全部失效
     const token = await tx(async (db) => {
       await db.query('update users set password_hash = $2, must_change_password = false where id = $1', [u.id, hash]);
       await db.query('delete from sessions where user_id = $1', [u.id]);
+      await revokeAllKeys(db, u.id, u.id);
       return createSession(db, u.id);
     });
     reply.setCookie(COOKIE, token, { path: '/', httpOnly: true, sameSite: 'lax', secure: config.cookieSecure, maxAge: config.sessionDays * 86400 });

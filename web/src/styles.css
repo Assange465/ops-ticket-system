@@ -321,3 +321,6 @@ aside .find-btn { justify-content: space-between; border-color: #ffffff33; color
 .ticket-todos .todo-list { border: 0; background: none; border-radius: 0; } .ticket-todos .todo-list > li { grid-template-columns: minmax(0, 1fr); padding: 10px 0; } .ticket-todos .todo-list > li:first-child { padding-top: 0; }
 .ticket-todos .todo-list .due { display: flex; gap: 8px; align-items: center; } .ticket-todos .todo-list .acts { justify-content: flex-start; } .ticket-todos .menu { left: 0; right: auto; }
 @media (max-width: 720px) { .todo-list .menu { left: 0; right: auto; } main > .tabs button { padding-inline: 8px; } }
+
+/* API 和 AI 接入：可以复制的命令和配置 */
+.code { margin: 4px 0 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--sunken); font: .93em/1.55 ui-monospace, "SF Mono", Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }

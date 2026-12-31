@@ -13,6 +13,7 @@
 | `server/src/inventory.ts` | 与库管系统 InvenTree 同步库存，见 `docs/inventory.md` |
 | `server/src/permissions.ts` | 角色权限，`visibleSql` 限制能看到哪些工单 |
 | `server/src/routes/` | HTTP 接口 |
+| `server/src/open/` | 给外部程序和 AI 用的接口：REST、OpenAPI 和 MCP，见 `docs/api.md` |
 | `server/migrations/` | 数据库结构。已发布的文件不能改，只能新增 |
 | `web/src/` | 网页。公共控件在 `ui.tsx`，请求在 `api.ts`，时间和文字在 `format.ts` |
 | `docs/usage-logic.md` | 使用逻辑的统一做法，工单页各部分放在哪里 |
@@ -31,6 +32,7 @@
 9. 不随意增加依赖。确实需要时，在拉取请求里说明用途和许可证。GPL、AGPL 的代码不能复制进来。
 10. 界面用简体中文，写完整的句子。颜色和字号用 `styles.css` 里的变量。手机 390 像素宽时不能横向滚动。
 11. **改库存只改 `stock_items.status`**，不要在工单流程里直接请求库管系统。`inventory.ts` 会定时把变化推送过去，库管系统停机时工单不受影响。
+12. **对外开放的操作只写在 `open/operations.ts`。** 没有写在那里的一律不开放。接口密钥不能访问 `/api/` 下给网页用的地址，返回内容都经过 `present`，会隐藏电话和证件号码。
 
 ## 本地运行
 

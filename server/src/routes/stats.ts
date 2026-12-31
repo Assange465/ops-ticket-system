@@ -27,7 +27,7 @@ const calcRate = (met: number, missed: number, overdue: number): number | null =
 };
 
 /** 统计页和导出共用，两边的数字才会一致 */
-async function loadStats(user: User, query: unknown) {
+export async function loadStats(user: User, query: unknown) {
   if (!seesAllTickets(user)) throw forbidden();
 
   const q = s.parse(statsQuery, query);

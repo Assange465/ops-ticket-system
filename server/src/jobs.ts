@@ -4,6 +4,7 @@ import { many, pool, tx } from './db.ts';
 import { cleanFiles } from './knowledge/files.ts';
 import { checkManualTodos } from './manual-todos.ts';
 import { notify, sendWebhook, ticketLink } from './notify.ts';
+import { cleanCalls } from './open/keys.ts';
 import { checkPartReminders } from './part-returns.ts';
 import { slaStateSql } from './sla.ts';
 
@@ -50,7 +51,7 @@ export function startJobs(): () => void {
       await checkPartReminders();
       await checkVendorAnalysisJobs();
       await checkManualTodos();
-      if (new Date().getMinutes() === 0) { await cleanFiles(); await clearPersonal(); }
+      if (new Date().getMinutes() === 0) { await cleanFiles(); await clearPersonal(); await cleanCalls(); }
       await pool.query('delete from sessions where expires_at < now()');
       await pool.query(`delete from request_keys where created_at < now() - interval '1 day'`);
     } catch (err) {
