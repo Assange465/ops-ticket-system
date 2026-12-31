@@ -12,6 +12,7 @@ import { Phrases } from './Phrases.tsx';
 import { useSession } from './session.tsx';
 import { Area, Button, Check, Dialog, Input, Select } from './ui.tsx';
 import { undoneItems, useChecklist, VisitChecklist } from './VisitChecklist.tsx';
+import { copyText } from './copy.ts';
 
 type Props = { t: any; onClose: () => void };
 const soon = () => toInput(new Date(Date.now() + 300_000));
@@ -299,8 +300,8 @@ export const pickupText = (p: any) => [
 ].filter(Boolean).join('\n');
 export function CopyButton({ text, label }: { text: string; label: string }) {
   const [state, setState] = useState('');
-  // 用 http 打开时没有剪贴板接口，把内容显示出来让人自己复制
-  const copy = () => { if (navigator.clipboard) navigator.clipboard.writeText(text).then(() => { setState('done'); setTimeout(() => setState(''), 1500); }, () => setState('show')); else setState('show'); };
+  // 复制不了时，把内容显示出来让人自己复制
+  const copy = () => { void copyText(text).then(() => { setState('done'); setTimeout(() => setState(''), 1500); }, () => setState('show')); };
   return <><Button onClick={copy}>{state === 'done' ? '已复制' : label}</Button>{state === 'show' && <textarea className="wide" readOnly rows={6} aria-label={label} value={text} onFocus={(e) => e.target.select()} autoFocus />}</>;
 }
 

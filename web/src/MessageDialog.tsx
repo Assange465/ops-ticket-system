@@ -3,6 +3,7 @@ import { useAction, useApi } from './api.ts';
 import { fmt } from './format.ts';
 import type { TicketContactsData } from './TicketContacts.tsx';
 import { Button, Check, Dialog, ErrorNote, Input, Loading, Select, toast } from './ui.tsx';
+import { copyText } from './copy.ts';
 
 interface TemplateChoice {
   id: number;
@@ -80,7 +81,7 @@ export function MessageDialog({
   const copyMessage = async () => {
     setCopyFallback(false);
     try {
-      await navigator.clipboard.writeText(draft);
+      await copyText(draft);
       toast('消息内容已复制，请粘贴到外部沟通工具发送');
     } catch {
       setCopyFallback(true);

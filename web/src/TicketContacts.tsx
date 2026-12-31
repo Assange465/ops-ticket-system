@@ -1,6 +1,7 @@
 import { Fragment, useState } from 'react';
 import { useApi } from './api.ts';
 import { ErrorNote } from './ui.tsx';
+import { copyText } from './copy.ts';
 
 interface Item {
   id: number; duty: string; name: string; accountDisabled: boolean; company: string | null;
@@ -17,7 +18,7 @@ export function TicketContacts({ ticketId }: { ticketId: number }) {
   const [copied, setCopied] = useState('');
   const copy = async (key: string, value: string) => {
     try {
-      await navigator.clipboard.writeText(value);
+      await copyText(value);
       setCopied(key);
       setTimeout(() => setCopied((k) => (k === key ? '' : k)), 1500);
     } catch {

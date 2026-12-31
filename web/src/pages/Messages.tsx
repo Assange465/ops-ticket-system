@@ -4,6 +4,7 @@ import { Form, idOrNull, useFields } from '../form.tsx';
 import { today } from '../format.ts';
 import { useSession } from '../session.tsx';
 import { Button, Check, Dialog, Empty, ErrorNote, Input, Loading, Select, toast } from '../ui.tsx';
+import { copyText } from '../copy.ts';
 
 interface TemplateSite {
   id: number;
@@ -444,7 +445,7 @@ function DailyTab() {
   const copyAll = async () => {
     setCopyFallback(false);
     try {
-      await navigator.clipboard.writeText(draft);
+      await copyText(draft);
       toast('日报汇总已复制');
     } catch {
       setCopyFallback(true);

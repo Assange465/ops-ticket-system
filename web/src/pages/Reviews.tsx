@@ -5,6 +5,7 @@ import { addDays, fmt, fmtClock, since, today, weekday } from '../format.ts';
 import { useSession } from '../session.tsx';
 import { useBatchLinks } from '../ticket/batch.ts';
 import { Button, Check, Empty, Input, Loading, toast } from '../ui.tsx';
+import { copyText } from '../copy.ts';
 
 export function Reviews() {
   const s = useSession();
@@ -48,7 +49,7 @@ function Daily() {
   const [date, setDate] = useState(today());
   const { data, error, refetch } = useApi(`/daily-report?date=${date}`, { keep: true });
   const text = data ? dailyText(date, data.rows) : '';
-  const copy = async () => { try { await navigator.clipboard.writeText(text); toast('日报已复制'); } catch { toast('复制不了，请选中下面的文字手动复制'); } };
+  const copy = async () => { try { await copyText(text); toast('日报已复制'); } catch { toast('复制不了，请选中下面的文字手动复制'); } };
   return (
     <section className="panel stack"><header><h2>现场日报</h2><div className="row">
       <Button onClick={() => setDate(addDays(date, -1))}>前一天</Button><Input label={`日期（${weekday(date)}）`} type="date" required value={date} onChange={(e) => e.target.value && setDate(e.target.value)} />
