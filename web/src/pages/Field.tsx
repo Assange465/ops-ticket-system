@@ -8,6 +8,7 @@ import { Missing, pickIds, stepText, usePick, useStep } from '../ticket/field.ts
 import { More } from '../ticket/More.tsx';
 import { takeable } from '../ticket/tasks.ts';
 import { Button, Empty, ErrorNote, Loading, Sla } from '../ui.tsx';
+import { AccessFor } from '../AccessFor.tsx';
 import { VendorAnalysis } from '../VendorAnalysis.tsx';
 import { VisitChecklist } from '../VisitChecklist.tsx';
 import { TicketContacts } from '../TicketContacts.tsx';
@@ -92,6 +93,7 @@ function Steps({ t, v, open, close, refresh }: { t: any; v: any; open: (d: React
         <dl><Row k="位置"><b>{place(t) || '未填写'}</b>{t.faultPosition && `，${t.faultPosition}`}</Row><Row k="设备 SN"><Copy v={t.deviceSn} /></Row>
           {t.siteAddress && <Row k="地址"><Copy v={t.siteAddress} words /></Row>}
           {(t.contact || t.siteContact) && <Row k="联系人"><Contact text={[t.contact, t.siteContact].filter(Boolean).join('；')} /></Row>}</dl>
+        <AccessFor ticketId={t.id} brief />
         <VisitChecklist ticketId={t.id} visitId={v.id} status={v.status} />
         {parts.length > 0 && <ul className="lines">{parts.map((p: any) => (
           <li key={p.id}><div>{p.name}{p.qty > 1 && ` × ${p.qty}`} <span className="mono">{p.pn}</span>{p.sn && <div><small>SN <span className="mono">{inline(p.sn)}</span></small></div>}{p.deliverTo === 'site' && !['used', 'unused', 'picked'].includes(p.status) && <div><small>直接送机房{p.eta && `，预计 ${fmt(p.eta)}`}</small></div>}</div>

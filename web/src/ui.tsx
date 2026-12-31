@@ -24,7 +24,7 @@ export const Area = ({ label, hint, error, wide = true, ...p }: Labeled & Textar
   <Wrap {...{ label, hint, error, wide }} required={p.required}>{(id, d) => <textarea id={id} rows={3} aria-describedby={d} aria-invalid={!!error} {...p} />}</Wrap>;
 export const Select = ({ label, hint, error, wide, children, ...p }: Labeled & SelectHTMLAttributes<HTMLSelectElement>) =>
   <Wrap {...{ label, hint, error, wide }} required={p.required}>{(id, d) => <select id={id} aria-describedby={d} {...p}>{children}</select>}</Wrap>;
-export const Check = ({ label, ...p }: { label: ReactNode } & InputHTMLAttributes<HTMLInputElement>) =>
+export const Check = ({ label, ...p }: { label: ReactNode; ref?: Ref<HTMLInputElement> } & InputHTMLAttributes<HTMLInputElement>) =>
   <label className="check"><input type="checkbox" {...p} /><span>{label}</span></label>;
 
 /** 用浏览器自带的 dialog：焦点留在窗口内。填过内容后按 Esc 或点取消会先确认。 */
