@@ -1,10 +1,18 @@
 # 模块 R：保存视图、更多筛选和快速查找
 
-- 分支：`agy/views`，测试库：`ops_test_r`
+- 状态：已完成，由 Claude 编写。测试库：`ops_test_r`
 - **前置：模块 E、J 已合并，并且 main 里有 `server/migrations/007_comment_edits.sql`。** 可以和 N、Q、S 同时做
 - 只改这些文件：`server/migrations/017_saved_views.sql`（新建）、`server/src/routes/views.ts`（新建）、`server/src/routes/tickets.ts`（只改 `listQuery`、`ticketFilter`、`SORT` 和 `TICKET_FROM`）、`server/test/views.test.ts`（新建）、`web/src/pages/Tickets.tsx`、`web/src/views/`（新建）、`web/src/QuickFind.tsx`（新建）、`web/src/styles.css`（只在末尾追加）
 - 公共文件只加自己的几行：`server/src/app.ts`（注册路由）、`server/src/permissions.ts`（动作 `shareViews`，给 `tam`）、`web/src/App.tsx`（快速查找）
 - 不增加依赖
+- 实际多改了几个文件：
+  - `server/src/exchange/export.ts`：排序和列表共用 `SORT`，不然按“上门时间”排序的视图不能导出
+  - `web/src/ui.tsx`：`Dialog` 打开后把焦点放到写了 `autoFocus` 的输入框。原来焦点停在关闭按钮上，存视图时不能直接打字
+- 和下面说明不同的地方：
+  - 默认、顺序和隐藏放在 `view_prefs`，每人一行。内置的和别人共享的视图也要能设默认、排序和隐藏，放在 `saved_views` 里只能管自己建的
+  - 增加 `visitIn=today|tomorrow|week`。视图里要的是“今天”，存成固定日期第二天就不对了
+  - 增加 `sort=match`，快速查找用：编号完全一致的排最前，其次是没结单的
+  - 增加 `GET /views/names`，把条件里的 id 换成名称，并写明是否停用。只返回名称，不返回名单
 
 先读 [usage-logic.md](../usage-logic.md)。
 

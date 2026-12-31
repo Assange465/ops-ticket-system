@@ -5,12 +5,12 @@ import { me, need } from '../auth.ts';
 import { config } from '../config.ts';
 import { insert, many, one, pool } from '../db.ts';
 import { forbidden } from '../errors.ts';
-import { can, visibleSql, type User } from '../permissions.ts';
+import { can, ROLES, visibleSql, type User } from '../permissions.ts';
 import * as s from '../schemas.ts';
 import { slaStateSql } from '../sla.ts';
 import { createTicket, editTicket, findBySr, getTicket, mutate } from '../tickets.ts';
 import { ticketNext } from '../todo.ts';
-import { defaultVendorConfig, reviewChecks, type RequiredPhotoKind, type VendorConfig } from '../workflow.ts';
+import { defaultVendorConfig, reviewChecks, WAITING_ON, type RequiredPhotoKind, type VendorConfig } from '../workflow.ts';
 
 const csvList = z.string().max(300).transform((v) => v.split(',').filter(Boolean));
 export const listQuery = z.object({
@@ -21,11 +21,33 @@ export const listQuery = z.object({
   project: s.id.optional(), vendor: z.string().max(50).optional(), site: s.id.optional(),
   open: z.literal('1').optional(), mine: z.literal('1').optional(), stuck: z.literal('1').optional(),
   from: s.day.optional(), to: s.day.optional(),
-  sort: z.enum(['reported', 'due', 'updated']).default('reported'),
+  country: csvList.default([]), customer: s.id.optional(),
+  tam: z.union([z.literal('none'), s.id]).optional(), l2: s.id.optional(),
+  /** 在等哪个角色 */
+  waitingOn: csvList.pipe(z.array(z.enum(ROLES))).default([]),
+  // 下面几项看当前这次上门，日期按系统时区。visitIn 相对今天，保存成视图后每天都对
+  engineer: s.id.optional(), visitFrom: s.day.optional(), visitTo: s.day.optional(), visitIn: z.enum(['today', 'tomorrow', 'week']).optional(),
+  sort: z.enum(['reported', 'due', 'updated', 'visit', 'match']).default('reported'),
   page: z.coerce.number().int().min(1).max(100000).default(1),
   size: z.coerce.number().int().min(1).max(200).default(50),
 });
-const SORT = { reported: 't.reported_at desc, t.id desc', due: 't.sla_due_at asc nulls last, t.id desc', updated: 't.updated_at desc, t.id desc' };
+/** 列表和导出共用 */
+export const SORT = {
+  reported: 't.reported_at desc, t.id desc', due: 't.sla_due_at asc nulls last, t.id desc', updated: 't.updated_at desc, t.id desc',
+  visit: `(select c.scheduled_at from visits c where c.ticket_id = t.id and c.status <> 'cancelled' order by c.seq desc limit 1) asc nulls last, t.id desc`,
+};
+/** 从今天起第几天到第几天 */
+const VISIT_IN = { today: [0, 1], tomorrow: [1, 2], week: [0, 7] };
+
+/** 排序。match 用在快速查找：编号和搜索的内容完全一样的在最前面，其次是没有结单的 */
+function orderBy(f: z.output<typeof listQuery>, args: unknown[]): string {
+  if (f.sort !== 'match') return SORT[f.sort];
+  if (!f.q) return SORT.updated;
+  const q = `lower($${args.push(f.q)})`;
+  return `(case when ${q} in (lower(t.number), lower(t.sr), lower(t.customer_no), lower(t.device_sn))
+      or exists (select 1 from parts x where x.ticket_id = t.id and ${q} in (lower(x.sn), lower(x.bad_sn), lower(x.rma_no))) then 0 else 1 end),
+    (t.closed_at is not null or t.cancelled_at is not null), ${SORT.updated}`;
+}
 
 /** 按筛选条件生成 where 子句。列表、导出共用，保证两边结果一致。 */
 export function ticketFilter(user: User, f: z.output<typeof listQuery>): { where: string; args: unknown[] } {
@@ -51,6 +73,24 @@ export function ticketFilter(user: User, f: z.output<typeof listQuery>): { where
   if (f.mine) w.push(`($1 in (t.tam_id, t.l2_id, t.follow_up_id) or exists (select 1 from visits m where m.ticket_id = t.id and m.status <> 'cancelled' and $1 in (m.engineer_id, m.support_id)))`);
   if (f.from) w.push(`t.reported_at >= ${p(f.from)}::date::timestamp at time zone ${p(config.timezone)}`);
   if (f.to) w.push(`t.reported_at < (${p(f.to)}::date + 1)::timestamp at time zone ${p(config.timezone)}`);
+  if (f.country.length) w.push(`s.country = any(${p(f.country)})`);
+  if (f.customer) w.push(`p.end_customer_id = ${p(f.customer)}`);
+  if (f.tam) w.push(f.tam === 'none' ? 't.tam_id is null' : `t.tam_id = ${p(f.tam)}`);
+  if (f.l2) w.push(`t.l2_id = ${p(f.l2)}`);
+  if (f.waitingOn.length) w.push(`t.status = any(${p(Object.entries(WAITING_ON).filter(([, r]) => r && f.waitingOn.includes(r)).map(([k]) => k))})`);
+  const visit: string[] = [];
+  const midnight = (day: string) => `(${day})::timestamp at time zone ${p(config.timezone)}`;
+  if (f.engineer) visit.push(`c.engineer_id = ${p(f.engineer)}`);
+  if (f.visitFrom) visit.push(`c.scheduled_at >= ${midnight(`${p(f.visitFrom)}::date`)}`);
+  if (f.visitTo) visit.push(`c.scheduled_at < ${midnight(`${p(f.visitTo)}::date + 1`)}`);
+  if (f.visitIn) {
+    const today = `(now() at time zone ${p(config.timezone)})::date`;
+    const [a, b] = VISIT_IN[f.visitIn];
+    visit.push(`c.scheduled_at >= ${midnight(`${today} + ${a}`)} and c.scheduled_at < ${midnight(`${today} + ${b}`)}`);
+  }
+  // 当前这次上门就是最后一次没取消的。不用 TICKET_FROM 里的 cv，导出的查询里没有它
+  if (visit.length) w.push(`exists (select 1 from visits c where c.ticket_id = t.id and c.status <> 'cancelled' and ${visit.join(' and ')}
+    and not exists (select 1 from visits n where n.ticket_id = t.id and n.status <> 'cancelled' and n.seq > c.seq))`);
   return { where: w.join(' and '), args };
 }
 
@@ -68,7 +108,8 @@ export default async function tickets(app: FastifyInstance) {
     const f = s.parse(listQuery, req.query);
     const { where, args } = ticketFilter(me(req), f);
     const total = (await one(pool, `select count(*)::int n ${TICKET_FROM} where ${where}`, args))!.n;
-    const rows = await many(pool, `select ${TICKET_COLUMNS} ${TICKET_FROM} where ${where} order by ${SORT[f.sort]} limit ${f.size} offset ${(f.page - 1) * f.size}`, args);
+    const order = orderBy(f, args);
+    const rows = await many(pool, `select ${TICKET_COLUMNS} ${TICKET_FROM} where ${where} order by ${order} limit ${f.size} offset ${(f.page - 1) * f.size}`, args);
     return { total, page: f.page, size: f.size, rows };
   });
 
