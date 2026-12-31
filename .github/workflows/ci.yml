@@ -49,6 +49,7 @@ jobs:
       - uses: actions/checkout@v7
       - name: 按上线步骤启动
         run: |
+          sudo ss -tlnp '( sport = :80 or sport = :443 )'
           echo '127.0.0.1 ops.test' | sudo tee -a /etc/hosts
           sh scripts/setup.sh ops.test internal
           docker compose up -d --build --wait --wait-timeout 180
@@ -86,7 +87,7 @@ jobs:
           docker compose up -d --wait
           curl -fsS --cacert certs/fullchain.pem https://ops.test/api/health
       - if: failure()
-        run: docker compose logs
+        run: docker compose logs; sudo ss -tlnp '( sport = :80 or sport = :443 )'
   inventory:
     runs-on: ubuntu-latest
     env:
