@@ -24,7 +24,7 @@
 | P 待办工作台（没有用到迁移 016） | 已合并 | Claude | [P-todo.md](P-todo.md) |
 | Q 工单页顺序和连续处理 | `agy/ticket-flow` | agy | [Q-ticket-flow.md](Q-ticket-flow.md) |
 | R 保存视图、更多筛选和快速查找（迁移 017） | `agy/views` | agy | [R-views-search.md](R-views-search.md) |
-| S 建单模板和常用语（迁移 018） | `agy/templates` | agy | [S-templates.md](S-templates.md) |
+| S 建单模板和常用语（迁移 018） | `claude/project-thread-if3is3` | Claude | [S-templates.md](S-templates.md) |
 
 先后：G、H、I、J、L、M、O、Q、S 都可以开始，互不影响，可以同时做。R 要等 J 合并，K 最后做，要等 H、Q 都合并。迁移编号已经分好，不要改用别的编号，编号大的先合并也没有关系。
 

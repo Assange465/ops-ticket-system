@@ -29,13 +29,13 @@ export function TodoList({ url, tab, empty }: { url: string; tab: 'todo' | 'wait
   return (
     <>
       {/* 浮在上面，不占位置，出现时下面的行不会移动 */}
-      <div className="todo-fresh" role="status">{fresh > 0 && <Button onClick={() => { setDone([]); resort(); setTimeout(() => document.querySelector<HTMLElement>('.todo .acts .btn')?.focus(), 0); }}>有 {fresh} 件新的，显示出来</Button>}</div>
+      <div className="todo-fresh" role="status">{fresh > 0 && <Button onClick={() => { setDone([]); resort(); setTimeout(() => document.querySelector<HTMLElement>('.todo-list .acts .btn')?.focus(), 0); }}>有 {fresh} 件新的，显示出来</Button>}</div>
       <div className="stack">
       {!lines.length && !fresh && <Empty>{empty(d)}</Empty>}
       {tab === 'todo' ? GROUPS.map(([key, label]) => {
         const list = lines.filter((l) => l.group === key);
-        return list.length > 0 && <section key={key} className="stack tight"><h2>{label} <span className="dim num">{d.groups[key]}</span></h2><ul className="todo">{list.map(row)}</ul></section>;
-      }) : lines.length > 0 && <ul className="todo">{lines.map(row)}</ul>}
+        return list.length > 0 && <section key={key} className="stack tight"><h2>{label} <span className="dim num">{d.groups[key]}</span></h2><ul className="todo-list">{list.map(row)}</ul></section>;
+      }) : lines.length > 0 && <ul className="todo-list">{lines.map(row)}</ul>}
       {d.total > d.rows.length && <p className="dim">还有 {d.total - d.rows.length} 张没有列出来。先处理上面的，或者按地区筛选。</p>}
       </div>
       {dialog}
@@ -54,7 +54,7 @@ function useMoveOn(li: RefObject<HTMLLIElement | null>) {
       const now = document.activeElement;
       if (!li.current || (now && now !== document.body && now !== from)) return;
       if (from instanceof HTMLElement && from.isConnected && !from.matches(':disabled')) return from.focus();
-      const rows = [...document.querySelectorAll<HTMLElement>('.todo > li')];
+      const rows = [...document.querySelectorAll<HTMLElement>('.todo-list > li')];
       const next = (at < 0 ? first(li.current) : usable(li.current)[at]) ?? rows.slice(rows.indexOf(li.current) + 1).map(first).find(Boolean);
       (next ?? li.current.querySelector<HTMLElement>('a, button'))?.focus();
     }, 0);
