@@ -48,6 +48,13 @@ export function span(ms: number): string {
   if (h < 48) return m % 60 && h < 10 ? `${h} 小时 ${m % 60} 分` : `${h} 小时`;
   return `${Math.floor(h / 24)} 天`;
 }
+/** 急不急：超时是 late，3 小时内到期是 soon。页面上只有这两种情况用颜色 */
+const SOON = 3 * 3600_000;
+export function urgency(at: string | null | undefined): '' | 'soon' | 'late' {
+  if (!at) return '';
+  const left = Date.parse(at) - Date.now();
+  return left < 0 ? 'late' : left <= SOON ? 'soon' : '';
+}
 export const since = (v: string) => span(Date.now() - Date.parse(v));
 
 export const STATUS: Record<string, string> = {

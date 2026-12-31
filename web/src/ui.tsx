@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type Ref, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
 import type { ApiError } from './api.ts';
-import { fmt, SLA, span, STATUS } from './format.ts';
+import { fmt, SLA, span, STATUS, urgency } from './format.ts';
 
 export function Button({ kind = 'plain', busy, children, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { kind?: 'primary' | 'plain' | 'quiet' | 'danger'; busy?: boolean; ref?: Ref<HTMLButtonElement> }) {
   return <button type="button" {...rest} className={`btn ${kind} ${rest.className ?? ''}`} disabled={rest.disabled || busy} aria-busy={busy}>{children}</button>;
@@ -66,12 +66,14 @@ const TONE: Record<string, string> = {
 };
 export const Status = ({ value }: { value: string }) => <span className={`tag ${TONE[value] ?? ''}`}>{STATUS[value] ?? value}</span>;
 
-const SLA_TONE: Record<string, string> = { at_risk: 'warn', overdue: 'bad', missed: 'bad', met: 'ok' };
-/** SLA 状态同时用文字和颜色表示 */
+const LIVE = ['on_track', 'at_risk', 'overdue'];
+/** 还在计时的工单急不急，决定这一行用不用颜色 */
+export const slaUrgency = (t: { slaState: string; slaDueAt: string | null }) => (LIVE.includes(t.slaState) ? urgency(t.slaDueAt) : '');
+/** 还剩多久。颜色只表示急，文字也写明了，看不清颜色也能分辨 */
 export function Sla({ state, due }: { state: string; due?: string | null }) {
-  const live = due && ['on_track', 'at_risk', 'overdue'].includes(state);
-  const text = live ? (state === 'overdue' ? `超时 ${span(Date.now() - Date.parse(due))}` : `剩 ${span(Date.parse(due) - Date.now())}`) : SLA[state];
-  return <span className={`tag ${SLA_TONE[state] ?? 'mute'}`} title={due ? `截止 ${fmt(due)}` : undefined}>{text}</span>;
+  const left = due && LIVE.includes(state) ? Date.parse(due) - Date.now() : null;
+  const text = left === null ? SLA[state] : `${left < 0 ? '超时' : '剩'} ${span(left)}`;
+  return <span className={`sla ${left === null ? '' : urgency(due)}`} title={due ? `截止 ${fmt(due)}` : undefined}>{text}</span>;
 }
 
 export function Pager({ page, size, total, onPage }: { page: number; size: number; total: number; onPage: (p: number) => void }) {

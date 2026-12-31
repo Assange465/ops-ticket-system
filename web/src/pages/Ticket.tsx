@@ -9,6 +9,8 @@ import { BAD, byWhom, fmt, goodState, inline, PART, siteTime, STATUS } from '../
 import { LeaveGuard } from '../LeaveGuard.tsx';
 import { Gallery, Upload } from '../Photos.tsx';
 import { useSession } from '../session.tsx';
+import { StatusInfo } from '../StatusBar.tsx';
+import { Priority } from '../tickets.tsx';
 import { BatchBar, useBatch } from '../ticket/Batch.tsx';
 import { Missing, missingOf, pickIds, Uploads, usePick } from '../ticket/field.tsx';
 import { More } from '../ticket/More.tsx';
@@ -25,7 +27,7 @@ import { AccessFor } from '../AccessFor.tsx';
 import { TicketContacts } from '../TicketContacts.tsx';
 import { TicketTodos } from '../ManualTodos.tsx';
 import { KnowledgeFor } from '../KnowledgeFor.tsx';
-import { Button, Dialog, ErrorNote, Input, Loading, Sla, Status, toast } from '../ui.tsx';
+import { Button, Dialog, ErrorNote, Input, Loading, Sla, toast } from '../ui.tsx';
 import { copyText } from '../copy.ts';
 
 type Open = (d: ReactNode) => void;
@@ -46,14 +48,14 @@ function Page({ id }: { id: number }) {
   const [dialog, setDialog] = useState<ReactNode>(null);
   const nav = useBatch(id);
   const phone = usePhone();
-  if (!t) return <><BatchBar id={id} nav={nav} /><Loading error={error} retry={refetch} /></>;
+  if (!t) return <div className="sheet"><BatchBar id={id} nav={nav} /><Loading error={error} retry={refetch} /></div>;
   const close = () => setDialog(null);
   const plan = planOf(t, s.user);
   const p = { t, plan, open: setDialog, close };
   const cur = t.visits.filter((v: any) => v.status !== 'cancelled').at(-1);
   const old = t.visits.filter((v: any) => v !== cur);
   return (
-    <>
+    <div className="sheet ticket">
       <BatchBar id={id} nav={nav} />
       <Head {...p} />
       <Next {...p} nav={nav} />
@@ -77,8 +79,9 @@ function Page({ id }: { id: number }) {
           <Info t={t} open={setDialog} close={close} phone={phone} />
         </div>
       </div>
+      <StatusInfo><span className="num">{t.sr}</span><span>{STATUS[t.status]}</span>{t.slaDueAt && <span>截止 {fmt(t.slaDueAt)}</span>}<Sla state={t.slaState} due={t.slaDueAt} /></StatusInfo>
       {dialog}
-    </>
+    </div>
   );
 }
 type P = { t: any; open: Open; close: () => void };
@@ -95,15 +98,14 @@ function Head({ t, plan, open, close }: Q) {
     t.allowed.cancel && <Button key="cancel" kind="danger" onClick={() => open(<ReasonDialog title="取消工单" submit="取消工单" danger url={`/tickets/${t.id}/cancel`} done="工单已取消" onClose={close}><p>取消后不能恢复，已安排的上门会一起取消。</p></ReasonDialog>)}>取消工单</Button>,
   ].filter(Boolean);
   return (
-    <header className="stack tight">
+    <header className="ticket-head">
       <div className="head keep"><h1>{t.title}</h1>
         <div className="row">
           {t.allowed.edit && <Button onClick={() => open(<EditDialog t={t} onClose={close} />)}>编辑</Button>}
           <More>{menu}</More>
         </div></div>
-      <div className="row"><Status value={t.status} /><Sla state={t.slaState} due={t.slaDueAt} /><span className={`tag ${t.priority === 'P1' ? 'bad' : ''}`}>{t.priority}</span>{t.highRisk && <span className="tag bad">高危操作</span>}
-        <small className="mono">{t.sr}</small><small className="mono">{t.number}</small></div>
-      <ol className="steps">{t.steps.map((s: any) => <li key={s.key} className={s.state} aria-current={s.state === 'current' ? 'step' : undefined}>{s.label}{s.state === 'skipped' && <small>不需要</small>}</li>)}</ol>
+      <div className="facts"><b>{STATUS[t.status]}</b><Sla state={t.slaState} due={t.slaDueAt} /><Priority value={t.priority} />{t.highRisk && <b>高危操作</b>}<span className="num">{t.sr}</span><span className="num">{t.number}</span></div>
+      <ol className="steps">{t.steps.map((s: any) => <li key={s.key} className={s.state} aria-current={s.state === 'current' ? 'step' : undefined}>{s.state === 'done' && <span aria-hidden>✓ </span>}{s.label}{s.state === 'skipped' && <small>（不需要）</small>}</li>)}</ol>
       {t.stuck && <div className="note warn"><span><b>{t.stuck === 'stuck' ? '卡单' : '已转单'}</b>：{t.stuckReason}。{t.followUpName}跟进，下次 {fmt(t.nextFollowUpAt)}</span>
         {t.allowed.stuck && !plan.todo.some((i) => i.kind === 'follow_up') && <span className="row"><Button onClick={() => open(<StuckDialog t={t} onClose={close} />)}>更新</Button><Unstick t={t} /></span>}</div>}
       {t.cancelledAt && <div className="note bad">{fmt(t.cancelledAt)} 取消：{t.cancelReason}</div>}

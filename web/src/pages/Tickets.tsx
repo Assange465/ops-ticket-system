@@ -6,8 +6,9 @@ import { usePeople } from '../form.tsx';
 import { ROLE, SLA, STATUS } from '../format.ts';
 import { useSession } from '../session.tsx';
 import { usePhone } from '../ticket/usePhone.ts';
-import { TicketTable } from '../tickets.tsx';
-import { Button, Check, Empty, ErrorNote, Input, Loading, Pager, Select } from '../ui.tsx';
+import { StatusInfo } from '../StatusBar.tsx';
+import { TicketRows, TicketTable } from '../tickets.tsx';
+import { Button, Check, Empty, ErrorNote, Input, Loading, Pager, Select, slaUrgency } from '../ui.tsx';
 import { chipsOf, cleanText, hasFilter, needsNames, queryOf, same, VISIT_IN, without, type Names, type Query } from '../views/filters.ts';
 import { ManyPick } from '../views/ManyPick.tsx';
 import { useViews } from '../views/useViews.ts';
@@ -62,19 +63,21 @@ export function Tickets() {
     onSaved={(key) => { setDialog(null); go(q, key); }} onClose={() => setDialog(null)} />);
 
   const order = <Select label="排序" value={q.sort ?? ''} onChange={(e) => put({ sort: e.target.value })}><option value="">最新报修</option><option value="due">SLA 最紧</option><option value="visit">上门时间</option><option value="updated">最近更新</option></Select>;
+  const count = (u: string) => data.rows.filter((r: any) => slaUrgency(r) === u).length;
+  const here = data && data.total > data.rows.length ? '这一页' : '';
 
   return (
-    <>
-      <div className="head"><h1>工单</h1><div className="row"><a className="btn" href={'/api/export?' + new URLSearchParams(q)}>导出</a>{s.can.create && <Link className="btn primary" to="/tickets/new">建单</Link>}</div></div>
-      {views.data && <ViewBar views={views.data} active={view?.key ?? ''} onManage={() => setManage(true)} />}
-      <div className="panel stack">
-        <div className="filter-top">
-          <Input label="搜索" type="search" placeholder="工单号、SR、SN、标题、机房、工程师、备件、处理记录" value={text} onChange={(e) => setText(e.target.value)} />
-          {!phone && order}
-        </div>
-        <Filters q={q} put={put} order={phone ? order : null} />
+    <div className="sheet">
+      <h1 className="sr-only">工单</h1>
+      <div className="bar">
+        {views.data ? <ViewBar views={views.data} active={view?.key ?? ''} /> : <span className="tabs" />}
+        <div className="bar-filters">{views.data && <Button kind="quiet" className="link" onClick={() => setManage(true)}>管理视图</Button>}<a className="link" href={'/api/export?' + new URLSearchParams(q)}>导出</a></div>
+        {s.can.create && <Link className="btn primary" to="/tickets/new">建单</Link>}
+      </div>
+      <div className="filter-strip">
+        <Filters q={q} put={put} order={order} phone={phone} search={<input type="search" aria-label="搜索" placeholder="搜索单号、SN、标题、机房、工程师、备件" value={text} onChange={(e) => setText(e.target.value)} />} />
         {(chips.length > 0 || changed) && <div className="row chips">
-          {chips.map((c) => <button key={c.key + c.value} type="button" className="tag chip" aria-label={`去掉 ${c.label}`} onClick={() => { if (c.key === 'q') setText(''); put(without(q, c)); }}>{c.label}<span aria-hidden> ✕</span></button>)}
+          {chips.map((c) => <button key={c.key + c.value} type="button" className="chip" aria-label={`去掉 ${c.label}`} onClick={() => { if (c.key === 'q') setText(''); put(without(q, c)); }}>{c.label}<span aria-hidden> ✕</span></button>)}
           {chips.length > 0 && <Button kind="quiet" onClick={() => { setText(''); go({}, 'all'); }}>清空条件</Button>}
           {views.data && changed && view!.canEdit && <Button busy={a.busy} onClick={() => a.run('PATCH', `/views/${view!.id}`, { query: q })}>{view!.shared ? '保存修改，所有人都会变' : `保存到“${view!.name}”`}</Button>}
           {views.data && (changed || !view) && <Button onClick={saveAs}>另存为视图</Button>}
@@ -84,18 +87,19 @@ export function Tickets() {
         <ErrorNote error={a.error} />
       </div>
       {waiting || !data ? <Loading error={waiting ? null : error} retry={refetch} /> : !data.rows.length ? <Empty><p>没有符合条件的工单</p>{chips.length > 0 && <Button onClick={() => { setText(''); go({}, 'all'); }}>看全部工单</Button>}</Empty> : <>
-        <TicketTable rows={data.rows} pick={pick} from={view && !changed && view.key !== 'all' ? view.name : undefined} />
-        <Pager page={data.page} size={data.size} total={data.total} onPage={(p) => setParams((o) => { const n = new URLSearchParams(o); n.set('page', String(p)); return n; })} />
+        <TicketTable all={{ rows: data.rows, pick }}><TicketRows rows={data.rows} pick={pick} from={view && !changed && view.key !== 'all' ? view.name : undefined} /></TicketTable>
+        {data.total > data.size && <Pager page={data.page} size={data.size} total={data.total} onPage={(p) => setParams((o) => { const n = new URLSearchParams(o); n.set('page', String(p)); return n; })} />}
         <BulkBar pick={pick} />
+        <StatusInfo><span>共 <b className="num">{data.total}</b> 张</span><span>{here}超时 <b className={`num ${count('late') ? 'late' : ''}`}>{count('late')}</b></span><span>{here}3 小时内到期 <b className={`num ${count('soon') ? 'soon' : ''}`}>{count('soon')}</b></span></StatusInfo>
       </>}
       {dialog}
       {manage && views.data && <ManageViews views={views.data} onClose={() => setManage(false)} onRemoved={(key) => { if (key === viewKey) go(q, null); }} />}
-    </>
+    </div>
   );
 }
 
-/** 常用的直接显示，其他的收起。手机上连排序一起收起（order），先看到列表 */
-function Filters({ q, put, order }: { q: Query; put: (patch: Query) => void; order: ReactNode }) {
+/** 常用的排在一行，其他的收起。手机上只留搜索，其余全部收起，先看到列表 */
+function Filters({ q, put, order, phone, search }: { q: Query; put: (patch: Query) => void; order: ReactNode; phone: boolean; search: ReactNode }) {
   const s = useSession();
   const cat = useApi('/catalog').data;
   const office = !!cat?.projects.length;
@@ -113,8 +117,8 @@ function Filters({ q, put, order }: { q: Query; put: (patch: Query) => void; ord
   };
   const MORE = ['tam', 'l2', 'engineer', 'visitIn', 'visitFrom', 'visitTo', 'customer', 'project', 'vendor', 'country', 'site', 'from', 'to'];
   const n = MORE.filter((k) => q[k]).length;
-  const basic = <div className="filter-line"><div className="grid filters">{many('status', '状态', Object.entries(STATUS))}{many('waitingOn', '在等谁处理', WAITING)}{many('sla', 'SLA', Object.entries(SLA))}</div>
-    <div className="row"><Check label="未结单" {...on('open')} /><Check label="只看我的" {...on('mine')} /><Check label="卡单和转单" {...on('stuck')} /></div></div>;
+  const basic = <>{many('status', '状态', Object.entries(STATUS))}{many('waitingOn', '在等', WAITING)}{many('sla', 'SLA', Object.entries(SLA))}</>;
+  const checks = <div className="row"><Check label="未结单" {...on('open')} /><Check label="只看我的" {...on('mine')} /><Check label="卡单和转单" {...on('stuck')} /></div>;
   const more = (
     <div className="grid filters">
       <Select label="上门日期" value={custom ? 'custom' : q.visitIn ?? ''} onChange={(e) => { const v = e.target.value; setDays(v === 'custom'); put({ visitIn: v === 'custom' ? '' : v, visitFrom: '', visitTo: '' }); }}>
@@ -128,6 +132,6 @@ function Filters({ q, put, order }: { q: Query; put: (patch: Query) => void; ord
         <Select label="厂商" {...sel('vendor')}><option value="">全部</option>{cat.vendors.map((v: string) => <option key={v}>{v}</option>)}</Select></>}
       <Input label="报修日期从" type="date" {...sel('from')} /><Input label="到" type="date" {...sel('to')} />
     </div>);
-  if (order) return <details><summary>筛选和排序</summary><div className="stack">{order}{basic}{more}</div></details>;
-  return <>{basic}<details open={n > 0 || undefined}><summary>更多筛选{n > 0 && `（${n}）`}</summary>{more}</details></>;
+  if (phone) return <>{search}<details><summary>筛选和排序</summary><div className="stack"><div className="grid filters">{order}{basic}</div>{checks}{more}</div></details></>;
+  return <div className="filter-line">{search}{basic}{order}{checks}<details open={n > 0 || undefined}><summary>更多筛选{n > 0 && `（${n}）`}</summary>{more}</details></div>;
 }

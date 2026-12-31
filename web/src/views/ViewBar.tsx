@@ -7,8 +7,8 @@ import { Button, Check, Dialog, ErrorNote, Input } from '../ui.tsx';
 import type { Query } from './filters.ts';
 import { hrefOf, useCounts, type View, type Views } from './useViews.ts';
 
-/** 列表上方的一排视图。手机上左右滑动 */
-export function ViewBar({ views, active, onManage }: { views: Views; active: string; onManage: () => void }) {
+/** 列表上方的一排视图，和工作台的分类一样。手机上左右滑动 */
+export function ViewBar({ views, active }: { views: Views; active: string }) {
   const count = useCounts(useSession().user.id, views.rows);
   const box = useRef<HTMLElement>(null);
   // 默认视图可能排在后面，打开时滚到看得见的地方
@@ -18,11 +18,8 @@ export function ViewBar({ views, active, onManage }: { views: Views; active: str
   }, [active]);
   const shown = views.rows.filter((v) => !v.hidden || v.key === active);
   return (
-    <div className="views-row">
-      <nav ref={box} className="views" aria-label="视图">{shown.map((v) => (
-        <Link key={v.key} to={hrefOf(v)} aria-current={v.key === active ? 'page' : undefined} title={v.owner ? `${v.owner}共享的` : undefined}>{v.name}<small className="num">{count(v.key)}</small></Link>))}</nav>
-      <Button kind="quiet" onClick={onManage}>管理视图</Button>
-    </div>
+    <nav ref={box} className="tabs views" aria-label="视图">{shown.map((v) => (
+      <Link key={v.key} to={hrefOf(v)} aria-current={v.key === active ? 'page' : undefined} title={v.owner ? `${v.owner}共享的` : undefined}>{v.name}<span className="num"> {count(v.key)}</span></Link>))}</nav>
   );
 }
 

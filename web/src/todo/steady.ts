@@ -13,8 +13,10 @@ export interface Todo {
 /** gone：已经不用处理了，留在原位显示成灰色。lines：一开始有几件事 */
 export interface Line extends Row { gone: boolean; goneItems: string[]; lines: number }
 
-const start = (data: Todo): Line[] => data.rows.map((r) => ({ ...r, gone: false, goneItems: [], lines: r.items?.length ?? 0 }));
-const past = (a: Row, b: Row) => (a.deadline ? Date.parse(a.deadline) : Infinity) >= (b.deadline ? Date.parse(b.deadline) : Infinity);
+const at = (r: Row) => (r.deadline ? Date.parse(r.deadline) : Infinity);
+/** 按截止时间排，没有截止时间的排在后面，等得久的在前 */
+const start = (data: Todo): Line[] => [...data.rows].sort((a, b) => (at(a) === at(b) ? Date.parse(a.since) - Date.parse(b.since) : at(a) - at(b))).map((r) => ({ ...r, gone: false, goneItems: [], lines: r.items?.length ?? 0 }));
+const past = (a: Row, b: Row) => at(a) >= at(b);
 
 /** 位置和分组不变，只更新内容。新来的不插进来，处理完的留在原位。 */
 function merge(lines: Line[], data: Todo): Line[] {

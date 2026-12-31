@@ -12,6 +12,8 @@ export interface Kit {
   t: any;
   phone?: string | null;
   userId: number;
+  /** 平台的名字已经写在旁边，按钮上不用再写 */
+  short?: boolean;
   B: (id: string, label: string, onClick: () => void, primary?: boolean) => ReactNode;
   /** 点一次就完成，并留下撤销 */
   act: (id: string, itemKey: string | undefined, text: string, send: Send, undo?: Undo) => void;
@@ -45,8 +47,8 @@ export function itemButtons(i: Item, k: Kit): ReactNode[] | null {
     case 'not_arrived': return [phone, move(true)];
     case 'stay_long': return [phone];
     case 'customer_close': return (i.closures ?? []).flatMap((c) => [
-      c.submit && B(`submit:${c.id}`, `已在${c.platform}提交`, () => act(`submit:${c.id}`, undefined, `已在${c.platform}提交`, ['POST', `${base}/closures/${c.id}/submit`, { submitted: true }], () => ['POST', `${base}/closures/${c.id}/submit`, { submitted: false }])),
-      B(`closure:${c.id}`, `${c.platform}已关单`, () => act(`closure:${c.id}`, i.key, `${c.platform}已关单`, ['POST', `${base}/closures/${c.id}`, { closed: true }], () => ['POST', `${base}/closures/${c.id}`, { closed: false }]))]);
+      c.submit && B(`submit:${c.id}`, k.short ? '已提交' : `已在${c.platform}提交`, () => act(`submit:${c.id}`, undefined, `已在${c.platform}提交`, ['POST', `${base}/closures/${c.id}/submit`, { submitted: true }], () => ['POST', `${base}/closures/${c.id}/submit`, { submitted: false }])),
+      B(`closure:${c.id}`, k.short ? '已关单' : `${c.platform}已关单`, () => act(`closure:${c.id}`, i.key, `${c.platform}已关单`, ['POST', `${base}/closures/${c.id}`, { closed: true }], () => ['POST', `${base}/closures/${c.id}`, { closed: false }]))]);
     case 'close': return [B(i.key, '确认结单', () => show(i.key, i, (x, close) => <CloseDialog t={x} onClose={close} />), true)];
     case 'follow_up': return [unstick(k, `unstick:${t.id}`, i.key), stuck(k, i.key, i)];
     case 'part_handle': return [B(i.key, '处理', () => show(i.key, i, (x, close) => <HandleDialog ticketId={t.id} part={part(x)} onClose={close} />), true)];

@@ -46,7 +46,7 @@ export function QuickFind({ pages }: { pages: Page[] }) {
   return (
     <>
       <Button className="find-btn" aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K" onClick={() => setOpen(true)}>查找<kbd>{MAC ? '⌘K' : 'Ctrl K'}</kbd></Button>
-      {/* 放到 body 下，不受侧栏样式影响 */}
+      {/* 放到 body 下，不受顶部菜单的样式影响 */}
       {open && createPortal(<Finder pages={pages} skip={now} onClose={() => setOpen(false)} />, document.body)}
     </>
   );

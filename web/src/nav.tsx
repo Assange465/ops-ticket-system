@@ -1,35 +1,51 @@
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { NavLink, useLocation } from 'react-router';
-import { Button } from './ui.tsx';
+import { More } from './ticket/More.tsx';
 
-/** 每天用的，按这个顺序排。手机上只直接显示前 3 个 */
+/** 每天用的，按这个顺序排 */
 const DAILY = ['/workbench', '/field', '/tickets', '/parts', '/reviews', '/schedule', '/roster'];
 const MANAGE = ['/reports', '/import', '/checklists', '/admin'];
 /** 没有写在上面的都放“资料” */
 const TITLES = ['', '资料', '管理'];
 const groupOf = (to: string) => (DAILY.includes(to) ? 0 : MANAGE.includes(to) ? 2 : 1);
-const ON_PHONE = 3;
 
+/** 顶部一行菜单。放得下几个就直接显示几个，剩下的收进“更多”，手机上也一样 */
 export function Menu({ items }: { items: { to: string; label: string }[] }) {
   const { pathname } = useLocation();
-  const [open, setOpen] = useState('');
-  const shown = open === pathname; // 换了页面就收起来
+  const box = useRef<HTMLElement>(null);
+  const sizes = useRef<HTMLDivElement>(null);
+  const [n, setN] = useState(items.length);
   const rank = (to: string) => { const i = DAILY.indexOf(to); return i < 0 ? DAILY.length : i; };
   const list = [...items].sort((a, b) => groupOf(a.to) - groupOf(b.to) || rank(a.to) - rank(b.to));
-  const fold = list.length > ON_PHONE + 1;
-  const hidden = fold ? list.slice(ON_PHONE) : [];
+  const names = list.map((x) => x.label).join();
+  useLayoutEffect(() => {
+    const fit = () => {
+      const all = [...sizes.current!.children].map((x) => x.getBoundingClientRect().width);
+      const more = all.pop()!;
+      const room = box.current!.clientWidth;
+      if (all.reduce((a, b) => a + b, 0) <= room) return setN(all.length);
+      let k = 0;
+      for (let used = more; k < all.length && used + all[k]! <= room; k++) used += all[k]!;
+      setN(k);
+    };
+    const seen = new ResizeObserver(fit);
+    seen.observe(box.current!);
+    return () => seen.disconnect();
+  }, [names]);
+  const link = (x: { to: string; label: string }, className: string) => <NavLink key={x.to} to={x.to} className={({ isActive }) => `${className} ${isActive ? 'active' : ''}`}>{x.label}</NavLink>;
+  const hidden = list.slice(n);
   const inMore = hidden.some((x) => pathname === x.to || pathname.startsWith(x.to + '/'));
   return (
-    <nav aria-label="主菜单" className={shown ? 'open' : ''}>
-      {TITLES.map((title, g) => {
-        const group = list.filter((x) => groupOf(x.to) === g);
-        return group.length > 0 && (
-          <div key={g} className={`nav-group ${group.every((x) => hidden.includes(x)) ? 'more' : ''}`}>
-            {title && <small>{title}</small>}
-            {group.map((x) => <NavLink key={x.to} to={x.to} className={({ isActive }) => `${isActive ? 'active' : ''} ${hidden.includes(x) ? 'more' : ''}`}>{x.label}</NavLink>)}
-          </div>);
-      })}
-      {fold && <Button kind="quiet" className={`nav-more ${inMore ? 'active' : ''}`} aria-expanded={shown} onClick={() => setOpen(shown ? '' : pathname)}>{shown ? '收起' : '更多'}</Button>}
+    <nav ref={box} className="nav" aria-label="主菜单">
+      {/* 只用来量每一项有多宽 */}
+      <div ref={sizes} className="nav-sizes" aria-hidden>{list.map((x) => <span key={x.to} className="nav-item active">{x.label}</span>)}<span className="nav-item active">更多 ▾</span></div>
+      {list.slice(0, n).map((x) => link(x, 'nav-item'))}
+      {hidden.length > 0 && <More label={<>更多<span aria-hidden> ▾</span></>} className={`nav-item ${inMore ? 'active' : ''}`}>
+        {TITLES.map((title, g) => {
+          const group = hidden.filter((x) => groupOf(x.to) === g);
+          return group.length > 0 && <div key={g} className="menu-group">{title && <small>{title}</small>}{group.map((x) => link(x, 'btn'))}</div>;
+        })}
+      </More>}
     </nav>
   );
 }
