@@ -2,7 +2,7 @@ import { useId, useRef, useState } from 'react';
 import { valuesOf } from './filters.ts';
 
 /** 能选多个的下拉。Tab 或上下键走到每一项，Esc 关闭并回到按钮 */
-export function ManyPick({ label, value, options, onChange }: { label: string; value: string | undefined; options: [string, string][]; onChange: (v: string) => void }) {
+export function ManyPick({ label, value, options, onChange, empty = '全部' }: { label: string; empty?: string; value: string | undefined; options: [string, string][]; onChange: (v: string) => void }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const btn = useRef<HTMLButtonElement>(null);
@@ -23,7 +23,7 @@ export function ManyPick({ label, value, options, onChange }: { label: string; v
         if (['ArrowDown', 'ArrowUp'].includes(e.key)) { e.preventDefault(); if (!open) setOpen(true); else move(e.key === 'ArrowDown' ? 1 : -1); }
       }}>
       <label id={id + 'l'} htmlFor={id}>{label}</label>
-      <button ref={btn} type="button" id={id} className="many-btn" aria-expanded={open} aria-labelledby={`${id}l ${id}`} onClick={() => setOpen(!open)}><span>{text || '全部'}</span></button>
+      <button ref={btn} type="button" id={id} className="many-btn" aria-expanded={open} aria-labelledby={`${id}l ${id}`} onClick={() => setOpen(!open)}><span>{text || empty}</span></button>
       {open && <><div className="menu-back" onClick={() => setOpen(false)} />
         <div className="many-list" role="group" aria-label={label}>{all.map(([k, l]) => (
           <label key={k} className="check"><input type="checkbox" checked={on.includes(k)} onChange={(e) => onChange((e.target.checked ? [...on, k] : on.filter((x) => x !== k)).join(','))} /><span>{l}</span></label>))}</div></>}
