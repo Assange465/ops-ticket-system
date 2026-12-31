@@ -202,7 +202,8 @@ export async function setStatus(user: User, b: { people: { id: number; from: Sta
       if (p.status !== want.get(p.id)) { no(`刚刚有人改成了${STATUS[p.status as Status]}`); continue; }
       const next = move(p as any, b.status, b);
       if (typeof next === 'string') { no(next); continue; }
-      await update(db, 'access_people', p.id, { ...next });
+      // next 里可能带着整行内容（登记离开、改回已入室），只写会变的几列
+      await update(db, 'access_people', p.id, { status: next.status, reason: next.reason, actualIn: next.actualIn, actualOut: next.actualOut });
       changes.set(p.requestId, [...(changes.get(p.requestId) ?? []), { field: p.shown, from: STATUS[p.status as Status], to: STATUS[b.status], at: next.status === 'left' ? next.actualOut : next.status === 'entered' ? next.actualIn : null, reason: b.reason || null }]);
       done++;
     }

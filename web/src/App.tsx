@@ -35,7 +35,12 @@ export function App() {
   const qc = useQueryClient();
   const me = useApi<Session>('/me');
   useEffect(() => {
-    const out = () => { qc.clear(); void qc.invalidateQueries(); };
+    // 先重新读取 /me：它变成没有登录，页面才会换成登录页。同时发现的几个 401 只处理一次
+    const out = () => {
+      if (!qc.getQueryData(['/me'])) return;
+      void qc.resetQueries({ queryKey: ['/me'] });
+      qc.removeQueries({ predicate: (q) => q.queryKey[0] !== '/me' });
+    };
     window.addEventListener('ops:logout', out);
     return () => window.removeEventListener('ops:logout', out);
   }, [qc]);
