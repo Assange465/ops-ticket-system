@@ -1,6 +1,7 @@
+import { isUtf8 } from 'node:buffer';
 import { randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { mkdir, rename, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -73,10 +74,13 @@ export default async function files(app: FastifyInstance) {
     const { id } = s.parse(z.object({ id: s.id }), req.params);
     const a = await one(pool, `select a.* from attachments a join tickets t on t.id = a.ticket_id where a.id = $1 and $2::int is not null and ${visibleSql(user, '$2')}`, [id, user.id]);
     if (!a) throw notFound();
-    reply.header('content-type', a.mime)
+    const full = path.join(config.uploadDir, a.storedName);
+    // TXT 没写编码时浏览器会猜错，中文变成乱码。国内的电脑常存成 GBK
+    const type = a.mime === 'text/plain' ? `text/plain; charset=${isUtf8(await readFile(full)) ? 'utf-8' : 'gbk'}` : a.mime;
+    reply.header('content-type', type)
       .header('content-disposition', `${opens(a.mime) ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(a.filename)}`)
       .header('x-content-type-options', 'nosniff')
       .header('cache-control', 'private, max-age=86400, immutable');
-    return reply.send(createReadStream(path.join(config.uploadDir, a.storedName)));
+    return reply.send(createReadStream(full));
   });
 }

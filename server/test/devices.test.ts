@@ -133,6 +133,15 @@ test('SOP 收原文件：Word、Excel、PPT、PDF 都能传，内容不对的不
   assert.equal((await call('l1a', 'GET', `/attachments/${a.body.id}`)).status, 404, '看不到工单就看不到它的 SOP');
 });
 
+test('SOP 是 TXT 时写明编码，UTF-8 和 GBK 的中文打开都不是乱码', async () => {
+  const t = await newTicket();
+  for (const [data, charset] of [[Buffer.from('第一步 核对槽位'), 'utf-8'], [Buffer.from([0xb5, 0xda, 0xd2, 0xbb, 0xb2, 0xbd]), 'gbk']] as const) {
+    const f = await upload('tam', t.id, 'kind=sop', data, '步骤.txt');
+    assert.equal(f.status, 201, JSON.stringify(f.body));
+    assert.equal((await call('tam', 'GET', `/attachments/${f.body.id}`)).headers['content-type'], `text/plain; charset=${charset}`);
+  }
+});
+
 test('大批导入途中数据库的统计不准时，存设备档案也不会变慢', async () => {
   const c = await pool.connect();
   try {

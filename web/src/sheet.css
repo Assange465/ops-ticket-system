@@ -95,7 +95,7 @@ main:has(.sheet) { padding: 0; gap: 0; }
 @media (min-width: 1001px) { .flow > .stack:first-child { padding-right: 20px; } .flow > .stack + .stack { padding-left: 20px; border-left: 1px solid var(--line); } }
 
 /* 我的上门：每件两三行文字，展开后当前的按钮一直在屏幕下边 */
-.field-page { max-width: 640px; width: 100%; } .day h2 { padding: 5px 16px; background: var(--sunken); border-bottom: 1px solid var(--line); font-size: var(--s); }
+.field-page { max-width: 640px; width: 100%; } .day > h2 { padding: 5px 16px; background: var(--sunken); border-bottom: 1px solid var(--line); font-size: var(--s); }
 .job-card { scroll-margin-top: 0; padding: 0 16px; border-bottom: 1px solid var(--line); } .job-card.late { box-shadow: inset 4px 0 var(--bad-bar); } .job-card.soon { box-shadow: inset 4px 0 var(--warn-bar); }
 .job { all: unset; box-sizing: border-box; width: 100%; cursor: pointer; display: grid; gap: 2px; padding: 10px 0; } .job:focus-visible { outline: 2px solid var(--brand); outline-offset: -1px; } .job > .row { flex-wrap: nowrap; } .job .sla, .fold { flex: none; } .fold { color: var(--dim); } .next-hint { color: var(--ink); }
 .job-card > .stack { padding-bottom: 12px; } .job-card .lines > li { padding: 7px 0; } .job-card .visit { background: none; } .job-card .panel { padding: 12px 0; border: 0; }

@@ -279,7 +279,7 @@ details.panel > dl + .btn { margin-top: 12px; } .progress > .event { padding: 6p
 .sop-pick .label { font-weight: 600; font-size: var(--s); }
 .sop-pick .files { display: flex; flex-wrap: wrap; gap: 6px; }
 .picker-tick { display: inline-block; width: 18px; color: var(--brand); }
-@media (max-width: 720px) { .chosen .btn, .sop-pick .files .btn { min-height: 44px; } .files li a { display: inline-block; padding: 8px 0; } }
+@media (max-width: 720px) { .chosen .btn, .sop-pick .files .btn { min-height: 44px; } .files li a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; } }
 .device-filters input { flex: 1 1 260px; max-width: 420px; } .device-filters select { flex: 0 1 200px; }
 .pre > small { display: inline-block; }
 .entries td:nth-child(n+3) { word-break: normal; } .entries td:nth-child(2) { min-width: 8em; }
