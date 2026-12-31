@@ -80,8 +80,20 @@ export interface ParsedRow {
   partPn: string;
   badSn: string;
   badPn: string;
+  partStatus: string;
   errors: ImportError[];
 }
+
+export const PART_LABEL: Record<string, string> = {
+  requested: '待确认',
+  shortage: '缺料',
+  in_transit: '在途',
+  arrived: '已到货',
+  picked: '已取件',
+  used: '已使用',
+  unused: '未使用',
+  cancelled: '已取消',
+};
 
 export const EXPORT_HEADERS = [
   '厂商工单号',
@@ -301,6 +313,7 @@ export async function parseImportFile(buf: Buffer, timezone: string): Promise<Pa
       partPn: getStr('partPn'),
       badSn: getStr('badSn'),
       badPn: getStr('badPn'),
+      partStatus: getStr('partStatus'),
       errors,
     });
   }

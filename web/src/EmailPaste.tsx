@@ -81,6 +81,10 @@ export function EmailPaste({ onFill }: { onFill: (draft: EmailDraft) => void }) 
     action.reset();
   };
 
+  // 改过机房文字后，原来匹配到的机房就不算数了
+  const siteMatched = (value: string) =>
+    !!result && result.siteId !== null && value.trim() === result.fields.find((f) => f.field === 'site')?.value;
+
   const handleFill = () => {
     if (!result) return;
     const draft: EmailDraft = {};
@@ -89,7 +93,7 @@ export function EmailPaste({ onFill }: { onFill: (draft: EmailDraft) => void }) 
       const val = item.value.trim();
       if (!val) continue;
       if (item.field === 'site') {
-        if (result.siteId !== null) draft.siteId = result.siteId;
+        if (siteMatched(val)) draft.siteId = result.siteId!;
       } else if (item.field === 'reportedAt') {
         const iso = fromInput(val);
         if (iso) draft.reportedAt = iso;
@@ -108,7 +112,6 @@ export function EmailPaste({ onFill }: { onFill: (draft: EmailDraft) => void }) 
   const missingImportant = result
     ? IMPORTANT_FIELDS.filter((f) => !result.fields.some((x) => x.field === f.key))
     : [];
-  const hasSiteText = !!result?.fields.some((x) => x.field === 'site');
 
   return (
     <section className="panel stack">
@@ -212,10 +215,10 @@ export function EmailPaste({ onFill }: { onFill: (draft: EmailDraft) => void }) 
                           aria-label={LABELS[item.field] ?? item.field}
                         />
                       )}
-                      {item.field === 'site' && hasSiteText && result.siteId === null && (
-                        <span className="hint">未唯一匹配到系统里的机房，请填入后手动选择机房。</span>
+                      {item.field === 'site' && !siteMatched(item.value) && (
+                        <span className="hint">没有对应到系统里的机房，填入后请在表单里选择机房。</span>
                       )}
-                      {item.field === 'site' && result.siteId !== null && (
+                      {item.field === 'site' && siteMatched(item.value) && (
                         <span className="hint">已匹配到系统机房，填入后会自动选中。</span>
                       )}
                     </div>

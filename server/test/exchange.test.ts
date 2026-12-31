@@ -419,6 +419,53 @@ describe('导入导出接口集成测试', () => {
     assert.equal(formulaRow.description, '=SUM(A1:A2)');
   });
 
+  const HEAD = 'SR,项目,机房,报修时间,SLA截止时间,维修状态,现场工程师,预约上门时间,进场时间,离场时间,结单时间';
+  const clear = () => h.pool.query('truncate audit_log, comments, notifications, attachments, closures, parts, visits, tickets restart identity cascade');
+
+  test('导入前就超时的历史工单不再发超时提醒', async () => {
+    await clear();
+    const res = await postImport('tam', 'mode=commit', Buffer.from(`${HEAD}\nSR-OLD-1,示例项目,示例机房一,2025-01-01 09:00,2025-01-02 18:00,未完成,,,,,`));
+    assert.equal(res.body.created, 1);
+    const { checkSla } = await import('../src/jobs.ts');
+    assert.equal(await checkSla(), 0);
+  });
+
+  test('已结束的工单不留下未完成的上门，结单早于报修要报错', async () => {
+    await clear();
+    const res = await postImport('tam', 'mode=commit&skipErrors=1', Buffer.from([HEAD,
+      'SR-END-1,示例项目,示例机房一,2025-01-01 09:00,,确认结单,测试l1a,2025-01-01 10:00,2025-01-01 11:00,,2025-01-01 12:00',
+      'SR-END-2,示例项目,示例机房一,2025-01-01 09:00,,确认结单,测试l1a,2025-01-01 10:00,,,2025-01-01 12:00',
+      'SR-END-3,示例项目,示例机房一,2025-01-01 09:00,,工单取消,,2025-01-01 10:00,,,',
+      'SR-END-4,示例项目,示例机房一,2025-01-05 09:00,,确认结单,,,,,2025-01-01 12:00',
+    ].join('\n')));
+    assert.equal(res.body.created, 3);
+    assert.equal(res.body.failed, 1);
+    assert.match(res.body.errors[0].message, /早于报修时间/);
+    const rows = (await h.pool.query('select t.sr, v.status from tickets t join visits v on v.ticket_id = t.id order by t.sr')).rows;
+    assert.deepEqual(rows.map((r) => `${r.sr} ${r.status}`), ['SR-END-1 finished', 'SR-END-2 finished', 'SR-END-3 cancelled']);
+  });
+
+  test('多个备件导出再导入，数量和状态不变', async () => {
+    await clear();
+    await h.newTicket({ sr: 'SR-PARTS-1', parts: [{ name: '硬盘', pn: 'PN-DEMO-A', qty: 1, deliverTo: 'warehouse' }, { name: '电源', pn: 'PN-DEMO-B', qty: 1, deliverTo: 'warehouse' }] });
+    const csv = String((await h.call('tam', 'GET', '/export')).body);
+    assert.match(csv, /PN-DEMO-A；PN-DEMO-B/);
+    await clear();
+    assert.equal((await postImport('tam', 'mode=commit', Buffer.from(csv))).body.created, 1);
+    const parts = (await h.pool.query('select pn, sn, status from parts order by id')).rows;
+    assert.deepEqual(parts, [{ pn: 'PN-DEMO-A', sn: null, status: 'requested' }, { pn: 'PN-DEMO-B', sn: null, status: 'requested' }]);
+  });
+
+  test('两个人同时导入同一个文件：不重复建单，也不报服务器错误', async () => {
+    await clear();
+    const buf = Buffer.from(HEAD + '\n' + Array.from({ length: 50 }, (_, i) => `SR-RACE-${i},示例项目,示例机房一,2025-01-01 09:00,,,,,,,`).join('\n'));
+    const res = await Promise.all([postImport('tam', 'mode=commit', buf), postImport('tam', 'mode=commit', buf)]);
+    for (const r of res) assert.ok(r.status === 200 || r.status === 409, `状态码 ${r.status}`);
+    assert.equal((await h.pool.query('select count(*)::int n from tickets')).rows[0].n, 50);
+    const numbers = (await h.pool.query('select count(distinct number)::int n from tickets')).rows[0].n;
+    assert.equal(numbers, 50);
+  });
+
   test('事务原子性：中途出错时一行都不写入', async () => {
     await h.pool.query('truncate audit_log, comments, notifications, attachments, closures, parts, visits, tickets restart identity cascade');
     await h.pool.query(`

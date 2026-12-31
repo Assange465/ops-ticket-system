@@ -2,7 +2,7 @@
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12px;
-  align-items: end;
+  align-items: start;
 }
 
 .reports-kpis {
@@ -74,8 +74,6 @@
 
 .chart-svg {
   display: block;
-  width: 100%;
-  height: auto;
 }
 
 .chart-bar-hit,

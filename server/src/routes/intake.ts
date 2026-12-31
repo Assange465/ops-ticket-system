@@ -13,20 +13,12 @@ const parseBody = z.strictObject({
 
 interface SiteOption { id: number; code: string; name: string }
 
+/** 只认完整的名称或代码。DC10 不能匹配到 DC1，匹配不准时宁可留空让人选。 */
 function matchSiteId(raw: string, sites: SiteOption[]): number | null {
-  const target = raw.trim().toLowerCase();
-  if (!target) return null;
-  const exact = sites.filter((x) => x.name.toLowerCase() === target || x.code.toLowerCase() === target);
-  if (exact.length === 1) return exact[0].id;
-  if (exact.length > 1) return null;
-
-  const partial = sites.filter(
-    (x) =>
-      x.name.toLowerCase().includes(target) ||
-      target.includes(x.name.toLowerCase()) ||
-      (x.code.length >= 2 && target.includes(x.code.toLowerCase())),
-  );
-  return partial.length === 1 ? partial[0].id : null;
+  const norm = (v: string) => v.replace(/\s+/g, ' ').trim().toLowerCase();
+  const words = new Set([raw, ...raw.split(/[\s,，、;；/|()（）]+/)].map(norm).filter(Boolean));
+  const hits = sites.filter((x) => words.has(norm(x.name)) || words.has(norm(x.code)));
+  return hits.length === 1 ? hits[0].id : null;
 }
 
 export default async function intake(app: FastifyInstance) {

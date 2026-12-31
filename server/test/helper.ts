@@ -11,12 +11,15 @@ const { buildApp } = await import('../src/app.ts');
 const { hashPassword, createSession, COOKIE } = await import('../src/auth.ts');
 import type { FastifyInstance } from 'fastify';
 
-export { pool };
+export { insert, pool };
 export let app: FastifyInstance;
 export const ids: Record<string, number> = {};
 const cookies: Record<string, string> = {};
 
 export async function setup() {
+  // 看实际连上的库，不看环境变量：测试文件如果先导入了 src/ 里的模块，连接会指向正式库
+  const db = (await pool.query('select current_database() name')).rows[0].name;
+  if (!/test/.test(db)) throw new Error(`连接的是 ${db}，不是测试库，已停止。测试文件里请从 helper.ts 导入 pool 和 insert，不要直接导入 src/db.ts`);
   await pool.query('drop schema public cascade; create schema public');
   await migrate();
   app = await buildApp();

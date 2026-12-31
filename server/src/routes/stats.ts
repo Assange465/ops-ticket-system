@@ -100,7 +100,7 @@ export default async function stats(app: FastifyInstance) {
         `select coalesce(nullif(trim(t.overtime_category), ''), '未填写') as name, count(*)::int as n
         ${baseFrom}
         where ${where} and ${slaStateSql} in ('missed', 'overdue')
-        group by name
+        group by 1
         order by n desc, name asc`,
         args,
       ),
@@ -109,7 +109,7 @@ export default async function stats(app: FastifyInstance) {
         `select trim(f) as name, count(*)::int as n
         ${baseFrom}, unnest(t.fault_types) as f
         where ${where} and trim(f) <> ''
-        group by name
+        group by 1
         order by n desc, name asc
         limit 10`,
         args,
@@ -157,7 +157,7 @@ export default async function stats(app: FastifyInstance) {
           count(*) filter (where ${slaStateSql} = 'overdue')::int as overdue
         ${baseFrom}
         where ${where}
-        group by start
+        group by 1
         order by start asc`,
         args,
       ),

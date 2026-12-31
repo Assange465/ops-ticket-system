@@ -17,6 +17,7 @@ interface ImportResult {
   errors: ImportErrorItem[];
   warnings: ImportWarningItem[];
   unknownColumns: string[];
+  failed: number;
   created?: number;
 }
 
@@ -126,10 +127,6 @@ export function ImportPage() {
     setAgreeSkip(false);
     if (inputRef.current) inputRef.current.value = '';
   };
-
-  const errorTicketCount = preview
-    ? new Set(preview.errors.map((e) => e.row)).size
-    : 0;
 
   return (
     <>
@@ -274,7 +271,7 @@ export function ImportPage() {
           {preview.errors.length > 0 && (
             <div className="stack">
               <div className="note warn" role="alert">
-                <span>发现 {preview.errors.length} 处错误（涉及约 {errorTicketCount} 行）。出错的 SR 会整张跳过，不会被写入数据库。</span>
+                <span>发现 {preview.errors.length} 处错误。有 {preview.failed} 张工单会整张跳过，不会写入。</span>
               </div>
               <div className="table">
                 <table>

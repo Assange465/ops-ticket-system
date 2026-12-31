@@ -8,7 +8,7 @@ import { STATUS_LABEL } from '../workflow.ts';
 import { ticketFilter, type listQuery } from '../routes/tickets.ts';
 import type { z } from 'zod';
 import { formatCsvRow } from './csv.ts';
-import { EXPORT_HEADERS } from './parse.ts';
+import { EXPORT_HEADERS, PART_LABEL } from './parse.ts';
 
 const SORT_SQL = {
   reported: 't.reported_at desc, t.id desc',
@@ -26,16 +26,8 @@ const SLA_LABEL: Record<string, string> = {
   missed: '未达成',
 };
 
-const PART_LABEL: Record<string, string> = {
-  requested: '待确认',
-  shortage: '缺料',
-  in_transit: '在途',
-  arrived: '已到货',
-  picked: '已取件',
-  used: '已使用',
-  unused: '未使用',
-  cancelled: '已取消',
-};
+/** 全空时留空格子，不输出一串分号 */
+const joinParts = (v: string[] | null | undefined): string => (v?.some(Boolean) ? v.join('；') : '');
 
 const fmtDate = (v: Date | string | null | undefined, tz: string): string => {
   if (!v) return '';
@@ -61,7 +53,7 @@ export function createExportStream(user: User, filter: z.output<typeof listQuery
   const tz = config.timezone;
   const order = `${SORT_SQL[filter.sort]}, v.seq asc nulls first`;
 
-  // 每次上门一行；0 上门的工单输出一行。备件挂在该工单第一行，避免多上门工单重复导出备件。
+  // 每次上门一行；0 上门的工单输出一行。工单的全部备件写在第一行，多个用全角分号隔开。
   const sql = `
     select
       t.sr,
@@ -89,15 +81,15 @@ export function createExportStream(user: User, filter: z.output<typeof listQuery
       v.next_plan,
       t.overtime_reason,
       t.sla_exempt,
-      case when row_number() over (partition by t.id order by v.seq asc nulls first) = 1 then pt.sn else null end as part_sn,
-      case when row_number() over (partition by t.id order by v.seq asc nulls first) = 1 then pt.pn else null end as part_pn,
-      case when row_number() over (partition by t.id order by v.seq asc nulls first) = 1 then pt.bad_sn else null end as bad_sn,
-      case when row_number() over (partition by t.id order by v.seq asc nulls first) = 1 then pt.bad_pn else null end as bad_pn,
+      case when row_number() over (partition by t.id order by v.seq asc nulls first) = 1 then pt.part_sn end as part_sn,
+      case when row_number() over (partition by t.id order by v.seq asc nulls first) = 1 then pt.part_pn end as part_pn,
+      case when row_number() over (partition by t.id order by v.seq asc nulls first) = 1 then pt.bad_sn end as bad_sn,
+      case when row_number() over (partition by t.id order by v.seq asc nulls first) = 1 then pt.bad_pn end as bad_pn,
       t.number,
       ${slaStateSql} as sla_state,
       t.overtime_category,
       tam.name as tam_name,
-      case when row_number() over (partition by t.id order by v.seq asc nulls first) = 1 then pt.status else null end as part_status
+      case when row_number() over (partition by t.id order by v.seq asc nulls first) = 1 then pt.part_status end as part_status
     from tickets t
     join projects p on p.id = t.project_id
     join sites s on s.id = t.site_id
@@ -105,11 +97,11 @@ export function createExportStream(user: User, filter: z.output<typeof listQuery
     left join visits v on v.ticket_id = t.id and v.status <> 'cancelled'
     left join users eng on eng.id = v.engineer_id
     left join lateral (
-      select x.sn, x.pn, x.bad_sn, x.bad_pn, x.status
+      select array_agg(coalesce(x.sn, '') order by x.id) part_sn, array_agg(coalesce(x.pn, '') order by x.id) part_pn,
+        array_agg(coalesce(x.bad_sn, '') order by x.id) bad_sn, array_agg(coalesce(x.bad_pn, '') order by x.id) bad_pn,
+        array_agg(x.status order by x.id) part_status
       from parts x
       where x.ticket_id = t.id and x.status <> 'cancelled'
-      order by (x.status = 'used') desc, x.id asc
-      limit 1
     ) pt on true
     where ${where}
     order by ${order}
@@ -151,15 +143,15 @@ export function createExportStream(user: User, filter: z.output<typeof listQuery
             r.next_plan,
             r.overtime_reason,
             r.sla_exempt ? '是' : '否',
-            r.part_sn,
-            r.part_pn,
-            r.bad_sn,
-            r.bad_pn,
+            joinParts(r.part_sn),
+            joinParts(r.part_pn),
+            joinParts(r.bad_sn),
+            joinParts(r.bad_pn),
             r.number,
             SLA_LABEL[r.sla_state] ?? r.sla_state ?? '',
             r.overtime_category,
             r.tam_name,
-            r.part_status ? (PART_LABEL[r.part_status] ?? r.part_status) : '',
+            joinParts(r.part_status?.map((x: string) => PART_LABEL[x] ?? x)),
           ]);
         }
         yield chunk;

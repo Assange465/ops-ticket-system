@@ -99,12 +99,15 @@ export async function resolveDue(db: Db, policyId: number | null | undefined, re
   return computeDue(policy, reportedAt, site.timezone, new Set(days.map((d) => d.day)));
 }
 
-export async function nextNumber(db: Db): Promise<string> {
+/** 一次取连续的多个单号。计数行会锁到事务结束，批量写入时要最后才取，免得挡住别人建单。 */
+export async function nextNumbers(db: Db, count: number): Promise<string[]> {
+  if (count < 1) return [];
   const day = DateTime.now().setZone(config.timezone).toISODate()!;
   const row = await one<{ n: number }>(db,
-    `insert into ticket_counters (day, n) values ($1, 1) on conflict (day) do update set n = ticket_counters.n + 1 returning n`, [day]);
-  return `WO${day.replaceAll('-', '')}-${String(row!.n).padStart(3, '0')}`;
+    `insert into ticket_counters (day, n) values ($1, $2) on conflict (day) do update set n = ticket_counters.n + $2 returning n`, [day, count]);
+  return Array.from({ length: count }, (_, i) => `WO${day.replaceAll('-', '')}-${String(row!.n - count + 1 + i).padStart(3, '0')}`);
 }
+export const nextNumber = async (db: Db): Promise<string> => (await nextNumbers(db, 1))[0];
 
 export const normalizeSr = (sr: string) => sr.trim().replace(/\s+/g, ' ');
 

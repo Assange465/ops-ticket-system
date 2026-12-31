@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
 import { useApi } from '../api.ts';
 import { addDays, today } from '../format.ts';
@@ -79,7 +79,7 @@ function ChartCard({
         <>
           {chart}
           <div className="chart-detail" aria-live="polite">
-            {detail ?? '鼠标移到图形上或用键盘切换焦点可查看详情。'}
+            {detail ?? '点按图形、移上鼠标或用键盘切换焦点可查看详情。'}
           </div>
         </>
       ) : (
@@ -89,10 +89,31 @@ function ChartCard({
   );
 }
 
+/**
+ * 按容器的实际宽度画图，1 个单位就是 1 像素，字号在任何屏幕上都一样大。
+ * 周数太多放不下时，图在框内横向滚动，先显示最近几周。
+ */
+function useChartWidth(needed: number) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [box, setBox] = useState(0);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => setBox(el.clientWidth);
+    measure();
+    const ob = new ResizeObserver(measure);
+    ob.observe(el);
+    return () => ob.disconnect();
+  }, []);
+  const width = Math.max(box, needed);
+  useLayoutEffect(() => { if (ref.current) ref.current.scrollLeft = ref.current.scrollWidth; }, [width]);
+  return { ref, width };
+}
+
 function WeeklyVolumeChart({ weeks }: { weeks: WeekStat[] }) {
   const [active, setActive] = useState<number | null>(null);
   const max = Math.max(1, ...weeks.map((w) => w.total));
-  const chartW = Math.max(460, weeks.length * 46 + 48);
+  const { ref, width: chartW } = useChartWidth(weeks.length * 44 + 48);
   const chartH = 220;
   const padTop = 26;
   const padBottom = 42;
@@ -102,7 +123,6 @@ function WeeklyVolumeChart({ weeks }: { weeks: WeekStat[] }) {
   const innerH = chartH - padTop - padBottom;
   const step = innerW / Math.max(1, weeks.length);
   const barW = Math.min(34, Math.max(12, step * 0.62));
-  const labelEvery = weeks.length > 14 ? Math.ceil(weeks.length / 10) : 1;
   const focused = active !== null ? weeks[active] : null;
 
   return (
@@ -120,10 +140,11 @@ function WeeklyVolumeChart({ weeks }: { weeks: WeekStat[] }) {
         !weeks.length ? (
           <div className="chart-empty">当前范围没有周数据</div>
         ) : (
-          <div className="chart-svg-wrap">
+          <div className="chart-svg-wrap" ref={ref}>
             <svg
               className="chart-svg"
-              viewBox={`0 0 ${chartW} ${chartH}`}
+              width={chartW}
+              height={chartH}
               role="img"
               aria-label="每周工单数柱状图"
             >
@@ -132,7 +153,6 @@ function WeeklyVolumeChart({ weeks }: { weeks: WeekStat[] }) {
                 const cx = padLeft + step * i + step / 2;
                 const h = w.total > 0 ? Math.max(3, (w.total / max) * innerH) : 0;
                 const y = padTop + innerH - h;
-                const showX = i % labelEvery === 0 || i === weeks.length - 1;
                 return (
                   <g
                     key={w.start}
@@ -164,17 +184,15 @@ function WeeklyVolumeChart({ weeks }: { weeks: WeekStat[] }) {
                     >
                       {w.total}
                     </text>
-                    {showX && (
-                      <text
-                        x={cx}
-                        y={chartH - 14}
-                        textAnchor="middle"
-                        fontSize="11"
-                        fill="var(--dim)"
-                      >
-                        {shortWeek(w.start)}
-                      </text>
-                    )}
+                                        <text
+                      x={cx}
+                      y={chartH - 14}
+                      textAnchor="middle"
+                      fontSize="11"
+                      fill="var(--dim)"
+                    >
+                      {shortWeek(w.start)}
+                    </text>
                   </g>
                 );
               })}
@@ -207,7 +225,7 @@ function WeeklyVolumeChart({ weeks }: { weeks: WeekStat[] }) {
 function WeeklySlaChart({ weeks }: { weeks: WeekStat[] }) {
   const [active, setActive] = useState<number | null>(null);
   const hasAnyRate = weeks.some((w) => w.slaRate !== null);
-  const chartW = Math.max(460, weeks.length * 46 + 56);
+  const { ref, width: chartW } = useChartWidth(weeks.length * 44 + 66);
   const chartH = 220;
   const padTop = 26;
   const padBottom = 42;
@@ -216,7 +234,6 @@ function WeeklySlaChart({ weeks }: { weeks: WeekStat[] }) {
   const innerW = chartW - padLeft - padRight;
   const innerH = chartH - padTop - padBottom;
   const step = innerW / Math.max(1, weeks.length);
-  const labelEvery = weeks.length > 14 ? Math.ceil(weeks.length / 10) : 1;
   const focused = active !== null ? weeks[active] : null;
 
   const segments: string[] = [];
@@ -252,10 +269,11 @@ function WeeklySlaChart({ weeks }: { weeks: WeekStat[] }) {
         !hasAnyRate ? (
           <div className="chart-empty">无数据：当前范围内没有可计入 SLA 分母的工单</div>
         ) : (
-          <div className="chart-svg-wrap">
+          <div className="chart-svg-wrap" ref={ref}>
             <svg
               className="chart-svg"
-              viewBox={`0 0 ${chartW} ${chartH}`}
+              width={chartW}
+              height={chartH}
               role="img"
               aria-label="每周 SLA 达成率折线图"
             >
@@ -283,7 +301,6 @@ function WeeklySlaChart({ weeks }: { weeks: WeekStat[] }) {
               ))}
               {weeks.map((w, i) => {
                 const cx = padLeft + step * i + step / 2;
-                const showX = i % labelEvery === 0 || i === weeks.length - 1;
                 const cy = w.slaRate !== null ? padTop + innerH * (1 - w.slaRate) : null;
                 return (
                   <g
@@ -320,11 +337,9 @@ function WeeklySlaChart({ weeks }: { weeks: WeekStat[] }) {
                         </text>
                       </>
                     )}
-                    {showX && (
-                      <text x={cx} y={chartH - 14} textAnchor="middle" fontSize="11" fill="var(--dim)">
-                        {shortWeek(w.start)}
-                      </text>
-                    )}
+                                        <text x={cx} y={chartH - 14} textAnchor="middle" fontSize="11" fill="var(--dim)">
+                      {shortWeek(w.start)}
+                    </text>
                   </g>
                 );
               })}

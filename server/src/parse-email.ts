@@ -136,34 +136,8 @@ function cleanTitle(raw: string): string {
 
 /** 从一段文本里提取第一个合法的 http/https 链接，忽略 javascript:、data: 等 */
 function extractHttpUrl(raw: string): string | null {
-  const lower = raw.toLowerCase();
-  let start = -1;
-  let idx = 0;
-  while (idx < raw.length) {
-    const h1 = lower.indexOf('https://', idx);
-    const h2 = lower.indexOf('http://', idx);
-    if (h1 === -1 && h2 === -1) break;
-    if (h1 !== -1 && (h2 === -1 || h1 < h2)) start = h1;
-    else start = h2;
-
-    let end = start;
-    while (end < raw.length) {
-      const c = raw[end];
-      if (c === ' ' || c === '\t' || c === '\r' || c === '\n' || c === '<' || c === '>' || c === '"' || c === "'" || c === ')' || c === '）' || c === ']' || c === '】' || c === ',' || c === '，' || c === ';' || c === '；') {
-        break;
-      }
-      end++;
-    }
-    const candidate = raw.slice(start, end);
-    try {
-      const u = new URL(candidate);
-      if (u.protocol === 'http:' || u.protocol === 'https:') {
-        return candidate;
-      }
-    } catch {
-      // 忽略无效链接，继续扫描
-    }
-    idx = end + 1;
+  for (const m of raw.matchAll(/https?:\/\/[^\s<>"')）\]】,，;；]+/gi)) {
+    if (URL.canParse(m[0])) return m[0];
   }
   return null;
 }
@@ -238,11 +212,11 @@ function parseTableCells(cells: string[]): ParsedPair[] {
     }
   }
 
-  // 两栏形式：第一格是标签，剩余拼回值
+  // 第一格是标签：故障描述保留整行，其他字段只取紧跟着的一格，不把后面几列也拼进去
   const first = lookupLabel(cleaned[0]);
   if (first) {
     if (first.kind === 'field') {
-      out.push({ kind: 'field', field: first.field, value: cleaned.slice(1).join(' | ').trim() });
+      out.push({ kind: 'field', field: first.field, value: first.field === 'description' ? cleaned.slice(1).join(' | ').trim() : cleaned[1] });
     } else {
       out.push({ kind: 'boundary' });
     }
@@ -287,31 +261,23 @@ function parseLinePairs(raw: string): ParsedPair[] {
   return [];
 }
 
-/** 检查两行横向表格：第 i 行全部是标签（>=2 列），第 i+1 行是对应的值 */
+/** 去掉行首的引用符，但保留制表符：表格第一格为空时，列才不会错位 */
+const tableLine = (raw: string): string => raw.replace(/^[> ]+/, '');
+
+/**
+ * 横向表格：一行表头，下一行是对应的值。允许夹杂不认识的列。
+ * 至少两列认识，且有认识的标签落在“值”的位置上，才当成表头（否则是“标签、值、标签、值”的写法）。
+ */
 function tryHorizontalTabTable(line1: string, line2: string | undefined): ParsedPair[] | null {
-  if (!line2 || !line1.includes('\t') || !line2.includes('\t')) return null;
-  const headers = line1.split('\t').map((s) => s.trim());
-  const values = line2.split('\t').map((s) => s.trim());
-  if (headers.length < 2 || values.length < headers.length) return null;
-
-  let fieldCount = 0;
-  const mapped: ({ kind: 'field'; field: string } | { kind: 'boundary' } | null)[] = [];
-  for (const h of headers) {
-    if (!h) { mapped.push(null); continue; }
-    const hit = lookupLabel(h);
-    if (!hit) return null;
-    if (hit.kind === 'field') fieldCount++;
-    mapped.push(hit);
-  }
-  if (fieldCount < 2) return null;
-
+  if (!line1.includes('\t')) return null;
+  const hits = line1.split('\t').map(lookupLabel);
+  if (hits.filter((h) => h?.kind === 'field').length < 2 || !hits.some((h, i) => h && i % 2 === 1)) return null;
+  // 下一行不是表格就没有值可取。这时也不能把表头当成值
+  const values = line2?.includes('\t') ? line2.split('\t') : [];
   const out: ParsedPair[] = [];
-  for (let i = 0; i < mapped.length; i++) {
-    const m = mapped[i];
-    if (!m) continue;
-    if (m.kind === 'field') out.push({ kind: 'field', field: m.field, value: values[i] ?? '' });
-    else out.push({ kind: 'boundary' });
-  }
+  hits.forEach((h, i) => {
+    if (h?.kind === 'field') out.push({ kind: 'field', field: h.field, value: (values[i] ?? '').trim() });
+  });
   return out;
 }
 
@@ -319,6 +285,7 @@ export function parseEmail(text: string, timezone: string): { fields: Found[]; w
   const warnings: string[] = [];
   const rawLines = text.split(/\r?\n/);
   const lines = rawLines.map((l) => stripQuotePrefix(l));
+  const cells = rawLines.map(tableLine);
 
   // 记录每个字段出现过的所有值，保持首次（最上面）出现的值
   const firstFound = new Map<string, Found>();
@@ -378,13 +345,16 @@ export function parseEmail(text: string, timezone: string): { fields: Found[]; w
     const trimmed = stripped.trim();
 
     // 优先检查两行横向制表符表格
-    const horiz = tryHorizontalTabTable(stripped, lines[i + 1]);
+    const horiz = tryHorizontalTabTable(cells[i], cells[i + 1]);
     if (horiz) {
       flushDesc();
+      if (cells[i + 1]?.includes('\t') && cells[i + 2]?.includes('\t') && parseLinePairs(lines[i + 2]).length === 0) {
+        warnings.push(`第 ${lineNo} 行开始的表格有多行数据，只识别了第一行`);
+      }
       for (const item of horiz) {
         if (item.kind === 'field') recordField(item.field, item.value, lineNo + 1);
       }
-      i++;
+      if (cells[i + 1]?.includes('\t')) i++;
       continue;
     }
 
@@ -418,12 +388,14 @@ export function parseEmail(text: string, timezone: string): { fields: Found[]; w
           isSeparatorLine(lines[nextIdx].trim()) ||
           isReplyHeaderLine(lines[nextIdx].trim()) ||
           parseLinePairs(lines[nextIdx]).length > 0 ||
-          tryHorizontalTabTable(lines[nextIdx], lines[nextIdx + 1]) !== null
+          tryHorizontalTabTable(cells[nextIdx], cells[nextIdx + 1]) !== null
         ) {
           flushDesc();
-          continue;
+        } else {
+          for (let k = i; k < nextIdx; k++) descParts.push('');
         }
-        descParts.push('');
+        // 一整段空行只处理一次，否则大量连续空行会让耗时按平方增长
+        i = nextIdx - 1;
       } else {
         descParts.push(trimmed);
       }

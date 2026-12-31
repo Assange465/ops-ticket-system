@@ -194,6 +194,20 @@ describe('parseEmail 解析函数', () => {
     assert.equal(byField(r3.fields).sopUrl, undefined);
   });
 
+  test('横向表格：有不认识的列、第一格为空、缺少值、有多行时都不错位', () => {
+    const pick = (lines: string[]) => {
+      const r = parseEmail(lines.join('\n'), 'Asia/Shanghai');
+      return { v: Object.fromEntries(r.fields.map((f) => [f.field, f.value])), w: r.warnings };
+    };
+    assert.deepEqual(pick(['SR\t机房\tSN\t其他', 'SR-DEMO-1\t示例机房一\tSN-1\tx']).v, { sr: 'SR-DEMO-1', site: '示例机房一', deviceSn: 'SN-1' });
+    assert.deepEqual(pick(['客户工单号\tSR\tSN', '\tSR-DEMO-1\tSN-1']).v, { sr: 'SR-DEMO-1', deviceSn: 'SN-1' });
+    assert.deepEqual(pick(['SR\tSN\t机房\t型号', 'SR-DEMO-1\tSN-1']).v, { sr: 'SR-DEMO-1', deviceSn: 'SN-1' });
+    assert.deepEqual(pick(['SR\tSN\t机房\t型号', '']).v, {});
+    const multi = pick(['SR\tSN\t机房', 'SR-DEMO-1\tSN-1\tDC1', 'SR-DEMO-2\tSN-2\tDC1']);
+    assert.equal(multi.v.sr, 'SR-DEMO-1');
+    assert.match(multi.w[0], /只识别了第一行/);
+  });
+
   test('性能：10 万字符正常与极端输入均在 200ms 内返回', () => {
     const normal = 'SR：SR-DEMO-PERF\n' + '普通的说明文字内容。\n'.repeat(10_000);
     const t0 = performance.now();
@@ -207,6 +221,13 @@ describe('parseEmail 解析函数', () => {
     parseEmail(adversarial, 'Asia/Shanghai');
     const elapsed1 = performance.now() - t1;
     assert.ok(elapsed1 < 200, `adversarial took ${elapsed1.toFixed(1)}ms`);
+
+    for (const [name, text] of [['连续空行', '故障描述：x\n' + '\n'.repeat(99_000) + 'abc'], ['残缺链接', 'SR：1\n' + 'http://,'.repeat(12_000)]]) {
+      const t = performance.now();
+      parseEmail(text, 'Asia/Shanghai');
+      const ms = performance.now() - t;
+      assert.ok(ms < 200, `${name} 用了 ${ms.toFixed(1)}ms`);
+    }
   });
 });
 
@@ -243,6 +264,10 @@ describe('POST /api/intake/parse 接口集成测试', () => {
     const byCode = await h.ok('l2', 'POST', '/intake/parse', { text: 'Site: DC2\nSR: SR-DEMO-NEW' });
     assert.equal(byCode.siteId, h.ids.freeSite);
     assert.equal(byCode.existing, null);
+
+    // 名称和代码写在一起也认；DC10 不能当成 DC1
+    assert.equal((await h.ok('tam', 'POST', '/intake/parse', { text: '机房：DC1（示例机房一）' })).siteId, h.ids.site);
+    assert.equal((await h.ok('tam', 'POST', '/intake/parse', { text: '机房：DC10' })).siteId, null);
 
     // 模糊/多个匹配时返回 null
     const ambiguous = await h.ok('tam', 'POST', '/intake/parse', { text: '机房：示例机房' });

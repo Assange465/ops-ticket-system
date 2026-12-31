@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
-import { insert } from '../src/db.ts';
-import { call, ids, ok, pool, setup, teardown } from './helper.ts';
+import { call, ids, insert, ok, pool, setup, teardown } from './helper.ts';
 
 before(setup);
 after(teardown);

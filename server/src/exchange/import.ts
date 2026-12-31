@@ -1,11 +1,11 @@
 import { config } from '../config.ts';
-import { insert, many, pool, tx, type Db } from '../db.ts';
-import { badRequest } from '../errors.ts';
+import { insert, many, pool, toSnake, tx, type Db, type Row } from '../db.ts';
+import { badRequest, conflict } from '../errors.ts';
 import type { User } from '../permissions.ts';
 import { OVERTIME } from '../schemas.ts';
-import { nextNumber, normalizeSr } from '../tickets.ts';
+import { nextNumbers, normalizeSr } from '../tickets.ts';
 import { deriveStatus, type PartFacts, type VisitFacts } from '../workflow.ts';
-import { parseImportFile, type ImportError, type ImportWarning, type ParsedRow } from './parse.ts';
+import { PART_LABEL, parseImportFile, type ImportError, type ImportWarning, type ParsedRow } from './parse.ts';
 
 interface ExistingTicket { id: number; number: string; sr: string }
 interface ExistingProject { id: number; code: string; name: string }
@@ -17,7 +17,7 @@ interface PlannedVisit {
   scheduledAt: Date | null;
   engineerId: number | null;
   externalPeople: string | null;
-  status: 'planned' | 'in_progress' | 'finished';
+  status: VisitFacts['status'];
   arrivedAt: Date | null;
   leftAt: Date | null;
   result: 'fixed' | 'revisit' | null;
@@ -34,7 +34,7 @@ interface PlannedPart {
   badPn: string | null;
   badSn: string | null;
   qty: number;
-  status: 'used';
+  status: PartFacts['status'];
   deliverTo: 'warehouse';
 }
 
@@ -75,9 +75,12 @@ export interface ImportResult {
   errors: ImportError[];
   warnings: ImportWarning[];
   unknownColumns: string[];
+  /** 因为有错误而整张跳过的工单数 */
+  failed: number;
   created?: number;
 }
 
+const PART_STATUS = new Map(Object.entries(PART_LABEL).map(([k, v]) => [v, k as PartFacts['status']]));
 const VALID_OVERTIME = new Set<string>(OVERTIME);
 
 const earliest = (dates: (Date | null)[]): Date | null => {
@@ -165,12 +168,14 @@ export async function runImport(
   const skipped: { sr: string; number: string; id: number }[] = [];
 
   // 按 SR 分组
+  let noSr = 0;
   const groups = new Map<string, { sr: string; rows: ParsedRow[] }>();
   for (const row of parsed.rows) {
     const srNorm = normalizeSr(row.sr);
     if (!srNorm) {
       errors.push(...row.errors);
       errors.push({ row: row.row, column: '厂商工单号', value: '', message: 'SR 不能为空' });
+      noSr++;
       continue;
     }
     const key = srNorm.toUpperCase();
@@ -180,6 +185,7 @@ export async function runImport(
   }
 
   const planned: PlannedTicket[] = [];
+  let failed = 0;
   const newProjectSet = new Set<string>();
   const newSiteSet = new Set<string>();
   let totalVisits = 0;
@@ -257,8 +263,13 @@ export async function runImport(
       completedAt = latestLeftAt ?? reportedAt;
     }
 
+    if (closedAt && reportedAt && closedAt < reportedAt) {
+      groupErrors.push({ row: last.row, column: '结单时间', value: '', message: '结单时间早于报修时间' });
+    }
+
     if (groupErrors.length > 0) {
       errors.push(...groupErrors);
+      failed++;
       continue;
     }
 
@@ -272,11 +283,13 @@ export async function runImport(
       const isTicketDone = !!(closedAt || closeRequestedAt);
       for (let i = 0; i < sorted.length; i++) {
         const r = sorted[i];
-        const vStatus: 'planned' | 'in_progress' | 'finished' = r.leftAt
-          ? 'finished'
-          : r.arrivedAt
-            ? 'in_progress'
-            : 'planned';
+        let vStatus: VisitFacts['status'] = r.leftAt ? 'finished' : r.arrivedAt ? 'in_progress' : 'planned';
+        // 工单已经结束，上门就不能还挂着，否则会一直算在工程师的待办和日程里
+        if (vStatus !== 'finished' && (closedAt || cancelledAt)) {
+          const went = r.arrivedAt || (closedAt && (r.engineer || r.findings || r.actionTaken));
+          vStatus = went ? 'finished' : 'cancelled';
+          if (went) warnings.push({ row: r.row, column: '离场时间', message: '工单已结束但没有离场时间，这次上门按已完成记录' });
+        }
         const matchedUid = r.engineer ? matchUserId(r.engineer) : null;
         visits.push({
           seq: i + 1,
@@ -306,17 +319,12 @@ export async function runImport(
 
     const parts: PlannedPart[] = [];
     for (const r of sorted) {
-      if (r.partSn || r.partPn || r.badSn || r.badPn) {
-        parts.push({
-          name: '备件',
-          pn: r.partPn || null,
-          sn: r.partSn || null,
-          badPn: r.badPn || null,
-          badSn: r.badSn || null,
-          qty: 1,
-          status: 'used',
-          deliverTo: 'warehouse',
-        });
+      // 导出时一张工单的多个备件写在同一格，用全角分号隔开
+      const [sns, pns, badSns, badPns, states] = [r.partSn, r.partPn, r.badSn, r.badPn, r.partStatus].map((v) => v.split('；').map((x) => x.trim()));
+      const count = Math.max(sns.length, pns.length, badSns.length, badPns.length);
+      for (let i = 0; i < count; i++) {
+        const [sn, pn, badSn, badPn] = [sns[i], pns[i], badSns[i], badPns[i]].map((v) => v || null);
+        if (sn || pn || badSn || badPn) parts.push({ name: '备件', pn, sn, badPn, badSn, qty: 1, status: PART_STATUS.get(states[i] ?? '') ?? 'used', deliverTo: 'warehouse' });
       }
     }
 
@@ -372,6 +380,7 @@ export async function runImport(
     errors,
     warnings,
     unknownColumns: parsed.unknownColumns,
+    failed: failed + noSr,
   };
 
   if (opts.mode === 'preview') return preview;
@@ -380,131 +389,84 @@ export async function runImport(
     throw badRequest('导入数据存在错误，请修正后重试，或勾选跳过出错工单', preview);
   }
 
-  let created = 0;
-  await tx(async (db: Db) => {
-    const usedProjectCodes = new Set(existingProjects.map((p) => p.code.toLowerCase()));
-    const usedSiteCodes = new Set(existingSites.map((s) => s.code.toLowerCase()));
-
-    for (const item of planned) {
-      let project = projectByName.get(item.projectName.toLowerCase());
-      if (!project) {
-        const code = uniqueCode(item.projectName, usedProjectCodes);
-        const createdProj = await insert<ExistingProject>(db, 'projects', {
-          code,
-          name: item.projectName,
-          vendor: item.vendor,
-          country: item.country,
-        });
-        project = createdProj;
-        projectByName.set(item.projectName.toLowerCase(), createdProj);
-      }
-
-      let site = siteByName.get(item.siteName.toLowerCase());
-      if (!site) {
-        const code = uniqueCode(item.siteName, usedSiteCodes);
-        const createdSite = await insert<ExistingSite>(db, 'sites', {
-          code,
-          name: item.siteName,
-          country: item.country,
-          timezone: config.timezone,
-        });
-        site = createdSite;
-        siteByName.set(item.siteName.toLowerCase(), createdSite);
-      }
-
-      const visitFacts: VisitFacts[] = item.visits.map((v) => ({
-        seq: v.seq,
-        status: v.status,
-        scheduledAt: v.scheduledAt,
-        engineerId: v.engineerId,
-        onsiteConfirmed: false,
-        workerCount: 0,
-        workerConfirmed: false,
-        result: v.result,
-        reviewStatus: v.reviewStatus,
-      }));
-      const partFacts: PartFacts[] = item.parts.map((p) => ({
-        status: p.status,
-        deliverTo: p.deliverTo,
-        badStatus: null,
-      }));
-      const status = deriveStatus(
-        { cancelledAt: item.cancelledAt, closedAt: item.closedAt, closeRequestedAt: item.closeRequestedAt },
-        visitFacts,
-        partFacts,
-        site.onsiteConfirmRequired,
-      );
-
-      const number = await nextNumber(db);
-      const t = await insert<{ id: number }>(db, 'tickets', {
-        number,
-        sr: item.sr,
-        customerNo: item.customerNo,
-        projectId: project.id,
-        siteId: site.id,
-        title: item.title,
-        description: item.description,
-        faultTypes: item.faultTypes,
-        deviceSn: item.deviceSn,
-        rack: item.rack,
-        reportedAt: item.reportedAt,
-        slaDueAt: item.slaDueAt,
-        overtimeCategory: item.overtimeCategory,
-        overtimeReason: item.overtimeReason,
-        slaExempt: item.slaExempt,
-        exemptReason: item.exemptReason,
-        status,
-        completedAt: item.completedAt,
-        closeRequestedAt: item.closeRequestedAt,
-        closedAt: item.closedAt,
-        cancelledAt: item.cancelledAt,
-        cancelReason: item.cancelReason,
-        imported: true,
-        createdBy: user.id,
-      });
-
-      for (const v of item.visits) {
-        await insert(db, 'visits', {
-          ticketId: t.id,
-          seq: v.seq,
-          scheduledAt: v.scheduledAt,
-          engineerId: v.engineerId,
-          externalPeople: v.externalPeople,
-          status: v.status,
-          arrivedAt: v.arrivedAt,
-          leftAt: v.leftAt,
-          result: v.result,
-          findings: v.findings,
-          actionTaken: v.actionTaken,
-          nextPlan: v.nextPlan,
-          reviewStatus: v.reviewStatus,
-        });
-      }
-
-      for (const p of item.parts) {
-        await insert(db, 'parts', {
-          ticketId: t.id,
-          name: p.name,
-          pn: p.pn,
-          sn: p.sn,
-          badPn: p.badPn,
-          badSn: p.badSn,
-          qty: p.qty,
-          status: p.status,
-          deliverTo: p.deliverTo,
-          requestedBy: user.id,
-        });
-      }
-
-      await insert(db, 'audit_log', {
-        ticketId: t.id,
-        ticketVersion: 1,
-        userId: user.id,
-        action: '导入',
-      });
-      created++;
+  try {
+    await tx((db) => writeTickets(db, user, planned, { projectByName, siteByName, existingProjects, existingSites }));
+  } catch (err: any) {
+    // 预览之后、写入之前，别人刚好建了同一个 SR：整批回滚，重新导入时会自动跳过它
+    if (err.code === '23505' && err.constraint === 'tickets_sr_key') {
+      throw conflict('duplicate_sr', '导入期间有人建了相同 SR 的工单，这次没有写入任何数据，请重新预览后再导入');
     }
-  });
+    throw err;
+  }
+  return { ...preview, created: planned.length };
+}
 
-  return { ...preview, created };
+interface WriteContext {
+  projectByName: Map<string, ExistingProject>;
+  siteByName: Map<string, ExistingSite>;
+  existingProjects: ExistingProject[];
+  existingSites: ExistingSite[];
+}
+
+/** 整批写入，一行一条语句会让两万行导入耗时近一分钟。列名只来自代码里的常量。 */
+async function insertMany(db: Db, table: 'tickets' | 'visits' | 'parts' | 'audit_log', rows: Row[]): Promise<Row[]> {
+  const out: Row[] = [];
+  for (let i = 0; i < rows.length; i += 1000) {
+    const chunk = rows.slice(i, i + 1000);
+    const cols = Object.keys(chunk[0]).map((k) => `"${toSnake(k)}"`).join(', ');
+    const data = chunk.map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [toSnake(k), v])));
+    out.push(...await many(db, `insert into ${table} (${cols}) select ${cols} from jsonb_populate_recordset(null::${table}, $1::jsonb) returning id${table === 'tickets' ? ', number' : ''}`, [JSON.stringify(data)]));
+  }
+  return out;
+}
+
+async function writeTickets(db: Db, user: User, planned: PlannedTicket[], ctx: WriteContext): Promise<void> {
+  const { projectByName, siteByName } = ctx;
+  const usedProjectCodes = new Set(ctx.existingProjects.map((p) => p.code.toLowerCase()));
+  const usedSiteCodes = new Set(ctx.existingSites.map((s) => s.code.toLowerCase()));
+
+  const rows: Row[] = [];
+  for (const item of planned) {
+    let project = projectByName.get(item.projectName.toLowerCase());
+    if (!project) {
+      project = await insert<ExistingProject>(db, 'projects', {
+        code: uniqueCode(item.projectName, usedProjectCodes), name: item.projectName, vendor: item.vendor, country: item.country,
+      });
+      projectByName.set(item.projectName.toLowerCase(), project);
+    }
+    let site = siteByName.get(item.siteName.toLowerCase());
+    if (!site) {
+      site = await insert<ExistingSite>(db, 'sites', {
+        code: uniqueCode(item.siteName, usedSiteCodes), name: item.siteName, country: item.country, timezone: config.timezone,
+      });
+      siteByName.set(item.siteName.toLowerCase(), site);
+    }
+
+    const visitFacts: VisitFacts[] = item.visits.map((v) => ({
+      seq: v.seq, status: v.status, scheduledAt: v.scheduledAt, engineerId: v.engineerId,
+      onsiteConfirmed: false, workerCount: 0, workerConfirmed: false, result: v.result, reviewStatus: v.reviewStatus,
+    }));
+    const partFacts: PartFacts[] = item.parts.map((p) => ({ status: p.status, deliverTo: p.deliverTo, badStatus: null }));
+    const status = deriveStatus(
+      { cancelledAt: item.cancelledAt, closedAt: item.closedAt, closeRequestedAt: item.closeRequestedAt },
+      visitFacts, partFacts, site.onsiteConfirmRequired,
+    );
+    rows.push({
+      number: '', sr: item.sr, customerNo: item.customerNo, projectId: project.id, siteId: site.id, title: item.title, description: item.description,
+      faultTypes: item.faultTypes, deviceSn: item.deviceSn, rack: item.rack, reportedAt: item.reportedAt, slaDueAt: item.slaDueAt,
+      overtimeCategory: item.overtimeCategory, overtimeReason: item.overtimeReason, slaExempt: item.slaExempt, exemptReason: item.exemptReason,
+      // 导入前就已经超时的，不再给每张单发超时提醒
+      slaAlerted: item.slaDueAt && item.slaDueAt.getTime() < Date.now() ? 'overdue' : null,
+      status, completedAt: item.completedAt, closeRequestedAt: item.closeRequestedAt, closedAt: item.closedAt,
+      cancelledAt: item.cancelledAt, cancelReason: item.cancelReason, imported: true, createdBy: user.id,
+    });
+  }
+
+  const numbers = await nextNumbers(db, rows.length);
+  rows.forEach((r, i) => { r.number = numbers[i]; });
+  const idByNumber = new Map((await insertMany(db, 'tickets', rows)).map((t) => [t.number as string, t.id as number]));
+  const idOf = (i: number) => idByNumber.get(numbers[i])!;
+  await insertMany(db, 'visits', planned.flatMap((item, i) => item.visits.map((v) => ({ ticketId: idOf(i), ...v }))));
+  await insertMany(db, 'parts', planned.flatMap((item, i) => item.parts.map((p) => ({ ticketId: idOf(i), ...p, requestedBy: user.id }))));
+  await insertMany(db, 'audit_log', planned.map((_, i) => ({ ticketId: idOf(i), ticketVersion: 1, userId: user.id, action: '导入' })));
 }

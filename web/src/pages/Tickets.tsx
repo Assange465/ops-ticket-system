@@ -29,11 +29,12 @@ export function Tickets() {
   const { data, error, refetch } = useApi('/tickets?' + q, { keep: true });
   const sel = (k: string) => ({ value: q.get(k) ?? '', onChange: (e: { target: { value: string } }) => put({ [k]: e.target.value }) });
   const on = (k: string) => ({ checked: q.get(k) === '1', onChange: (e: { target: { checked: boolean } }) => put({ [k]: e.target.checked ? '1' : '' }) });
+  const exportQuery = new URLSearchParams([...q].filter(([k]) => k !== 'page')).toString();
   const active = FILTERS.filter((k) => q.get(k)).length;
   const more = ['vendor', 'project', 'site', 'from', 'to'].filter((k) => q.get(k)).length;
   return (
     <>
-      <div className="head"><h1>工单</h1>{s.can.create && <Link className="btn primary" to="/tickets/new">建单</Link>}</div>
+      <div className="head"><h1>工单</h1><div className="row"><a className="btn" href={'/api/export?' + exportQuery}>导出</a>{s.can.create && <Link className="btn primary" to="/tickets/new">建单</Link>}</div></div>
       <div className="panel stack">
         <div className="grid filters">
           <Input label="搜索" type="search" placeholder="工单号、SR、SN、标题、机房、工程师、备件" value={text} onChange={(e) => setText(e.target.value)} wide />
