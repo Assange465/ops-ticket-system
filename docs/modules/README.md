@@ -21,10 +21,16 @@
 | M 负责人表和对外消息模板（迁移 013） | `agy/contacts-messages` | agy | [M-contacts-messages.md](M-contacts-messages.md) |
 | N 备件领用、坏件去向和按月返还（迁移 014） | `agy/part-returns` | agy | [N-part-returns.md](N-part-returns.md) |
 | O 厂商远程分析和客户平台提交跟踪（迁移 015） | `agy/vendor-analysis` | agy | [O-vendor-analysis.md](O-vendor-analysis.md) |
+| P 待办工作台（迁移 016） | `agy/todo` | agy | [P-todo.md](P-todo.md) |
+| Q 工单页顺序和连续处理 | `agy/ticket-flow` | agy | [Q-ticket-flow.md](Q-ticket-flow.md) |
+| R 保存视图、更多筛选和快速查找（迁移 017） | `agy/views` | agy | [R-views-search.md](R-views-search.md) |
+| S 建单模板和常用语（迁移 018） | `agy/templates` | agy | [S-templates.md](S-templates.md) |
 
-先后：E、G、H、I、J、L、M、O 互不影响，可以同时做。N 要等 E 合并。K 最后做，要等 E、H、N 都合并。迁移编号已经分好，不要改用别的编号，编号大的先合并也没有关系。
+先后：E、G、H、I、J、L、M、O、P 互不影响，可以同时做。N 和 S 要等 E 合并，R 要等 E 和 J 合并，Q 要等 E、N、P 合并。K 最后做，要等 E、H、N、Q 都合并。迁移编号已经分好，不要改用别的编号，编号大的先合并也没有关系。
 
 这些模块都会在 `app.ts`、`App.tsx`、`permissions.ts`、`jobs.ts` 里加几行。只加自己的，不要调整别人的顺序和格式，合并时的冲突由 Claude 处理。
+
+加页面、按钮和提醒前，先看 [使用逻辑](../usage-logic.md)，里面有工单页各部分放在哪里。
 
 流程：从最新的 `main` 建分支 → 按说明完成 → 推送并创建拉取请求 → Claude 审核 → 修改 → 合并。
 

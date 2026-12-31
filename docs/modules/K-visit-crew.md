@@ -1,8 +1,8 @@
 # 模块 K：多名工程师、工时和跨天
 
 - 分支：`agy/visit-crew`，测试库：`ops_test_k`
-- **前置：模块 E、H、N 都已合并。** 少任何一个都不要开始，因为要改 E 和 N 改过的文件，并使用 H 的选人组件
-- 只改这些文件：`server/migrations/011_visit_crew.sql`（新建）、`server/src/{schemas,actions,tickets,permissions,jobs,seed}.ts`、`server/src/routes/{tickets,stats,roster}.ts`、`server/src/exchange/{import,export}.ts`、`server/test/crew.test.ts`（新建）、`web/src/dialogs.tsx`、`web/src/tickets.tsx`、`web/src/pages/{Ticket,Field,Schedule}.tsx`
+- **前置：模块 E、H、N、P、Q 都已合并。** 少任何一个都不要开始，因为要改 E、N、Q 改过的文件，使用 H 的选人组件，并更新 P 里判断“谁处理”的函数
+- 只改这些文件：`server/migrations/011_visit_crew.sql`（新建）、`server/src/{schemas,actions,tickets,permissions,jobs,seed,todo}.ts`、`server/src/routes/{tickets,stats,roster}.ts`、`server/src/exchange/{import,export}.ts`、`server/test/crew.test.ts`（新建）、`web/src/dialogs.tsx`、`web/src/tickets.tsx`、`web/src/pages/{Ticket,Field,Schedule}.tsx`、`web/src/ticket/`
 - `actions.ts` 里“备件”那一段不要动
 
 用途：一次上门可以派多个人，记录每个人的工时，跨天的工作在第二天也能看到。
