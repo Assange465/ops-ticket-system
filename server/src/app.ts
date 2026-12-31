@@ -23,6 +23,7 @@ import parts from './routes/parts.ts';
 import returns from './routes/returns.ts';
 import stats from './routes/stats.ts';
 import tickets from './routes/tickets.ts';
+import todo from './routes/todo.ts';
 
 const PUBLIC = new Set(['/api/login', '/api/logout', '/api/health']);
 const BEFORE_PASSWORD_CHANGE = new Set(['/api/me', '/api/password']);
@@ -73,7 +74,7 @@ export async function buildApp(opts: { logger?: boolean } = {}): Promise<Fastify
 
   await app.register(async (api) => {
     api.get('/health', async () => { await pool.query('select 1'); return { ok: true }; });
-    for (const routes of [auth, tickets, corrections, files, parts, catalog, events, stats, exchange, intake, returns]) await api.register(routes);
+    for (const routes of [auth, tickets, corrections, files, parts, catalog, events, stats, exchange, intake, returns, todo]) await api.register(routes);
   }, { prefix: '/api' });
 
   const web = fileURLToPath(new URL('../../web/dist', import.meta.url));
