@@ -223,12 +223,11 @@ test('分组：先处理、今天、以后，按系统时区分“今天”；�
   const group = async () => { const r = (await todo('tam')).rows.find((x) => x.ticketId === id)!; return [r.group, r.deadline && new Date(r.deadline).getTime()]; };
   assert.deepEqual(await group(), ['later', null]);
   const due = (d: Date, risk = 1) => sql('update tickets set sla_due_at = $2, sla_risk_hours = $3 where id = $1', id, d, risk);
-  // 离午夜不到预警时间时，两边都算“先处理”
-  const early = end.diffNow('hours').hours > 1.1;
-  await due(end.plus({ minutes: 1 }).toJSDate());
-  assert.equal((await group())[0], early ? 'later' : 'now');
-  await due(end.minus({ minutes: 1 }).toJSDate());
-  assert.equal((await group())[0], early ? 'today' : 'now');
+  // 快到午夜时跑测试，离截止不到 1 小时的都算“先处理”。两个时间要分开判断，它们不是同时进入 1 小时以内的
+  for (const [d, far] of [[end.plus({ minutes: 1 }), 'later'], [end.minus({ minutes: 1 }), 'today']] as const) {
+    await due(d.toJSDate());
+    assert.equal((await group())[0], d.diffNow('hours').hours > 1 ? far : 'now');
+  }
   await due(at(3), 4);
   assert.equal((await group())[0], 'now', '剩下的时间不超过预警小时数');
   await due(at(-1));

@@ -227,7 +227,7 @@ export async function mutate<T>(user: User, ticketId: number, action: string, fn
     }
     const version = ticket.version + 1;
     await update(db, 'tickets', ticketId, { ...patch, version, updatedAt: new Date() });
-    await insert(db, 'audit_log', { ticketId, ticketVersion: version, userId: user.id, action, note: auditNote, changes: JSON.stringify(changes) });
+    await insert(db, 'audit_log', { ticketId, ticketVersion: version, userId: user.id, apiKeyId: user.via?.keyId, action, note: auditNote, changes: JSON.stringify(changes) });
     await db.query(`select pg_notify('ops', $1)`, [JSON.stringify({ type: 'ticket', id: ticketId })]);
     return result;
   });
@@ -380,7 +380,7 @@ export async function createTicket(user: User, input: Row): Promise<{ id: number
         status: blocked ? 'waiting_parts' : 'new', createdBy: user.id,
       });
       for (const p of parts) await insert(db, 'parts', { ...partRow(p), ticketId: t.id, requestedBy: user.id });
-      await insert(db, 'audit_log', { ticketId: t.id, ticketVersion: 1, userId: user.id, action: '建单' });
+      await insert(db, 'audit_log', { ticketId: t.id, ticketVersion: 1, userId: user.id, apiKeyId: user.via?.keyId, action: '建单' });
       await notify(db, [t.tamId], t.id, `新工单 ${t.number}：${t.title}`, user.id);
       if (blocked) await notify(db, await roleIds(db, 'keeper'), t.id, `${t.number} 需要确认 ${parts.length} 项备件`, user.id);
       await db.query(`select pg_notify('ops', $1)`, [JSON.stringify({ type: 'ticket', id: t.id })]);
@@ -502,6 +502,15 @@ export async function editTicket(user: User, id: number, version: number, patch:
   }
 }
 
+/** 写一条处理记录。只追加，不会互相覆盖，也不影响工单版本号 */
+export async function addComment(user: User, ticketId: number, body: string): Promise<{ id: number }> {
+  const ok = await one(pool, `select 1 from tickets t where t.id = $1 and $2::int is not null and ${visibleSql(user, '$2')}`, [ticketId, user.id]);
+  if (!ok) throw forbidden('没有权限查看这张工单');
+  const c = await insert(pool, 'comments', { ticketId, userId: user.id, apiKeyId: user.via?.keyId, body });
+  await pool.query(`select pg_notify('ops', $1)`, [JSON.stringify({ type: 'ticket', id: ticketId })]);
+  return { id: c.id };
+}
+
 /** 离场后改坏件去向：库管、TAM、二线，以及去过现场的工程师 */
 export const canChangeBad = (user: User, visits: Row[]) =>
   can(user, 'handlePart') || can(user, 'edit') || visits.some((v) => v.status !== 'cancelled' && isOnVisit(user, v));
@@ -532,10 +541,10 @@ export async function getTicket(user: User, id: number): Promise<Row> {
     many(pool, `select c.*, u.name updated_by_name from closures c left join users u on u.id = c.updated_by where c.ticket_id = $1 order by c.id`, [id]),
     many(pool, `select a.id, a.visit_id, a.kind, a.filename, a.mime, a.size, a.created_at, u.name uploaded_by_name
       from attachments a left join users u on u.id = a.uploaded_by where a.ticket_id = $1 order by a.id`, [id]),
-    many(pool, `select c.id, case when c.withdrawn_at is null then c.body end body, c.created_at, c.edited_at, c.withdrawn_at, c.user_id, u.name user_name, u.roles user_roles
-      from comments c left join users u on u.id = c.user_id where c.ticket_id = $1 order by c.id`, [id]),
-    many(pool, `select a.id, a.action, a.note, a.changes, a.created_at, a.ticket_version, u.name user_name
-      from audit_log a left join users u on u.id = a.user_id where a.ticket_id = $1 order by a.id desc limit 300`, [id]),
+    many(pool, `select c.id, case when c.withdrawn_at is null then c.body end body, c.created_at, c.edited_at, c.withdrawn_at, c.user_id, u.name user_name, u.roles user_roles, k.name via
+      from comments c left join users u on u.id = c.user_id left join api_keys k on k.id = c.api_key_id where c.ticket_id = $1 order by c.id`, [id]),
+    many(pool, `select a.id, a.action, a.note, a.changes, a.created_at, a.ticket_version, u.name user_name, k.name via
+      from audit_log a left join users u on u.id = a.user_id left join api_keys k on k.id = a.api_key_id where a.ticket_id = $1 order by a.id desc limit 300`, [id]),
     t.deviceSn
       ? many(pool, `select t.id, t.number, t.sr, t.title, t.status, t.reported_at from tickets t
           where upper(t.device_sn) = upper($1) and t.id <> $2 and ${visibleSql(user, '$3')} and $3::int is not null

@@ -68,6 +68,9 @@ export const goodState = (p: any): [string, string] | null =>
 export const inline = (sn: string | null | undefined) => (sn ?? '').replaceAll('\n', '、');
 export const isDiskName = (name: string) => /硬盘|SSD|HDD|NVMe/i.test(name);
 
+/** 谁做的。通过接口做的写明是哪个密钥 */
+export const byWhom = (x: { userName?: string | null; via?: string | null }) => (x.userName ?? '系统') + (x.via ? `（通过接口密钥“${x.via}”）` : '');
+
 /** 按 key 分组并保持原来的顺序。Map.groupBy 在较旧的手机上没有。 */
 export function groupBy<T>(rows: T[], key: (r: T) => string): Map<string, T[]> {
   const m = new Map<string, T[]>();

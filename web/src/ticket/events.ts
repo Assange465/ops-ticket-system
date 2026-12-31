@@ -1,6 +1,6 @@
 // 从修改记录里挑出关键动作，写成一句话。完整内容在“修改记录”里。
 import { crewNames } from '../crewData.ts';
-import { fmt } from '../format.ts';
+import { byWhom, fmt } from '../format.ts';
 
 export interface Event { id: number; at: string; who: string; text: string }
 interface Change { field: string; from: any; to: any }
@@ -51,7 +51,7 @@ export function eventsOf(t: any): Event[] {
         default: return '';
       }
     })();
-    if (text) out.push({ id: h.id, at: h.createdAt, who: h.userName ?? '系统', text });
+    if (text) out.push({ id: h.id, at: h.createdAt, who: byWhom(h), text });
   }
   return out;
 }

@@ -12,6 +12,9 @@ import { config } from './config.ts';
 import { pool } from './db.ts';
 import { AppError } from './errors.ts';
 import { idempotency } from './idempotency.ts';
+import { keyAuth } from './open/keys.ts';
+import open from './open/routes.ts';
+import apiKeys from './routes/api-keys.ts';
 import { requireDisk, trustProxy } from './security.ts';
 import auth from './routes/auth.ts';
 import bulk from './routes/bulk.ts';
@@ -77,10 +80,20 @@ export async function buildApp(opts: { logger?: boolean } = {}): Promise<Fastify
   });
 
   app.decorateRequest('user', null);
+  const byKey = keyAuth(app);
   // 上面按会话计数，会话编号可以随便编，所以每个 IP 再有一个总的上限。一个办公室几十人共用出口也够用
   const perIp = app.createRateLimit({ max: 3000, timeWindow: '1 minute', keyGenerator: (req) => `ip:${req.ip}` });
   // 默认所有接口都要登录，只有 PUBLIC 里的例外
-  app.addHook('onRequest', async (req) => {
+  app.addHook('onRequest', async (req, reply) => {
+    // 对外接口只认密钥，不看 cookie，所以也不会有跨站冒用。它按密钥限制次数，云端 AI 工具的用户会共用出口 IP
+    const { open } = req.routeOptions.config;
+    if (open === 'public') return;
+    if (open === 'key') {
+      reply.header('www-authenticate', 'Bearer');
+      req.user = await byKey(req);
+      reply.removeHeader('www-authenticate');
+      return;
+    }
     const path = apiPath(req);
     if (!path) return;
     const quota = await perIp(req);
@@ -97,13 +110,14 @@ export async function buildApp(opts: { logger?: boolean } = {}): Promise<Fastify
   app.addHook('onSend', async (req, reply) => {
     // 内部系统，不让搜索引擎收录。用不到的浏览器功能都关掉
     reply.header('x-robots-tag', 'noindex, nofollow').header('permissions-policy', 'camera=(self), geolocation=(), microphone=(), payment=(), usb=()');
-    if (apiPath(req) && !reply.hasHeader('cache-control')) reply.header('cache-control', 'no-store');
+    if ((apiPath(req) || req.routeOptions.config.open) && !reply.hasHeader('cache-control')) reply.header('cache-control', 'no-store');
   });
 
   await app.register(async (api) => {
     api.get('/health', async () => { await pool.query('select 1'); return { ok: true }; });
-    for (const routes of [auth, tickets, corrections, files, parts, catalog, events, stats, exchange, intake, returns, todo, manualTodos, checklists, analysis, contacts, messages, templates, roster, bulk, knowledge, access, views, security]) await api.register(routes);
+    for (const routes of [auth, tickets, corrections, files, parts, catalog, events, stats, exchange, intake, returns, todo, manualTodos, checklists, analysis, contacts, messages, templates, roster, bulk, knowledge, access, views, security, apiKeys]) await api.register(routes);
   }, { prefix: '/api' });
+  if (config.apiAccess !== 'off') await app.register(open);
 
   const web = fileURLToPath(new URL('../../web/dist', import.meta.url));
   if (existsSync(web)) {
@@ -113,7 +127,8 @@ export async function buildApp(opts: { logger?: boolean } = {}): Promise<Fastify
     });
   }
   app.setNotFoundHandler((req, reply) => {
-    if (req.url.startsWith('/api/') || req.method !== 'GET' || !existsSync(web)) return reply.code(404).send({ error: 'not_found', message: '没有这个地址' });
+    // /.well-known/ 和 /mcp：AI 工具会来探测，给它网页会让它报看不懂的错
+    if (/^\/(api|\.well-known|mcp)(\/|$|\?)/.test(req.url) || req.method !== 'GET' || !existsSync(web)) return reply.code(404).send({ error: 'not_found', message: '没有这个地址' });
     return reply.sendFile('index.html');
   });
   return app;
