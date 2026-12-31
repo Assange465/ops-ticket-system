@@ -4,7 +4,7 @@ create table manual_todos (
   title text not null,
   note text,
   owner_id int not null references users (id),
-  ticket_id int references tickets (id),
+  ticket_id int references tickets (id) on delete set null,
   due_at timestamptz,
   -- 已经提醒到哪一步：today 今天到期，overdue 过了截止时间。改了责任人或截止时间就重新算
   alerted text check (alerted in ('today', 'overdue')),
