@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { useMutationState, useQueryClient } from '@tanstack/react-query';
-import { Link, Navigate, NavLink, Route, Routes, useNavigate } from 'react-router';
+import { Link, Navigate, Route, Routes, useNavigate } from 'react-router';
 import { api, useApi } from './api.ts';
 import { fmt, ROLE, setTimezone } from './format.ts';
 import { LeaveGuard } from './LeaveGuard.tsx';
+import { Menu } from './nav.tsx';
 import { useScrollMemory } from './scroll.ts';
 import { SessionContext, useLiveUpdates, useSession, type Session } from './session.tsx';
 import { Button, Loading, Toasts } from './ui.tsx';
@@ -53,14 +54,8 @@ function Unsaved() {
   return <div ref={ref} popover="manual" className="unsaved" role="status">有 {n} 项修改还没有保存。{waiting.includes('offline') ? '网络断开了，恢复后会自动保存，请不要关闭这个页面。' : '服务器没有响应，正在自动重试。'}</div>;
 }
 
-/** 每个角色登录后先看到自己的工作页 */
-function homeFor(s: Session): string {
-  const r = s.user.roles;
-  if (r.includes('admin') || r.includes('tam')) return '/workbench';
-  if (r.includes('l2')) return '/reviews';
-  if (r.includes('keeper')) return '/parts';
-  return '/field';
-}
+/** 登录后先看到等自己处理的事；只有一线角色的人直接看自己的上门 */
+const homeFor = (s: Session) => (s.user.roles.some((r) => r !== 'l1') ? '/workbench' : '/field');
 
 function Shell() {
   const s = useSession();
@@ -84,7 +79,7 @@ function Shell() {
       <a className="skip" href="#main">跳到正文</a>
       <aside>
         <Link to="/" className="brand"><img src="/icon.svg" alt="" width="28" height="28" />运维工单</Link>
-        <nav aria-label="主菜单">{nav.filter((n) => n[2]).map(([to, label]) => <NavLink key={to} to={to}>{label}</NavLink>)}</nav>
+        <Menu items={nav.filter((n) => n[2]).map(([to, label]) => ({ to, label }))} />
         <div className="aside-foot"><Notices /><Account /></div>
       </aside>
       <main id="main" tabIndex={-1}>

@@ -2,7 +2,8 @@
 
 - 分支：`agy/todo`，测试库：`ops_test_p`
 - 前置：无，可以和其他模块同时做
-- 只改这些文件：`server/migrations/016_todo.sql`（新建，只放需要的索引，不需要就不建）、`server/src/todo.ts`（新建）、`server/src/routes/todo.ts`（新建）、`server/test/todo.test.ts`（新建）、`web/src/pages/Workbench.tsx`、`web/src/todo/`（新建）、`web/src/nav.ts`（新建）、`web/src/styles.css`（只在文件末尾追加）
+- 状态：已完成，由 Claude 编写。不需要新索引，迁移 016 没有使用
+- 只改这些文件：`server/src/todo.ts`（新建）、`server/src/routes/todo.ts`（新建）、`server/test/todo.test.ts`（新建）、`web/src/pages/Workbench.tsx`、`web/src/todo/`（新建）、`web/src/nav.tsx`（新建）、`web/src/styles.css`（只在文件末尾追加）
 - 公共文件：`server/src/app.ts` 只加注册路由的行。`web/src/App.tsx` 只改 `homeFor` 和 `Shell` 里显示菜单的那一行，不改 `nav` 数组里别人的行
 - 不改 `dialogs.tsx`、`tickets.ts`、`actions.ts`、`routes/tickets.ts`、`Ticket.tsx`。窗口直接用 `dialogs.tsx` 现有的
 - 不增加依赖
@@ -40,18 +41,14 @@
 - 工单没有指定 TAM 时，TAM 的待办给全部 TAM，注明“还没有人跟”，多一个“我来跟”按钮，用 `PATCH /tickets/:id` 把自己设为 TAM。
 - 审核人不能是这次上门的工程师本人。工单的二线就是工程师本人时，给其他二线。
 - 卡单或转单还没到跟进时间的，`dispatch`、`confirm_*`、`customer_close`、`close` 不出现，工单放进“已挂起”。`part_late`、`not_arrived`、`stay_long`、`review` 照常出现。
-- 判断“谁处理”只写在一个函数里，模块 K 会改它。
-- 每一种写成一个来源，放在 `sources` 数组里。后面的模块会增加自己的来源，例如检查清单、返还厂商和等厂商分析：
+- 判断“谁处理”只写在 `ticketTodos` 里，模块 K 会改它。
+- 看工单本身、上门、备件和关单就能算出来的，写在 `ticketTodos`。要查别的表时写成一个来源，加进 `sources` 数组，坏件归还就是这样写的。后面的模块照着加，例如检查清单、返还厂商和等厂商分析：
 
 ```ts
-export interface TodoItem {
-  key: string;            // 例如 confirm_onsite:123，同一件事每次都一样
-  kind: string; ticketId: number; visitId: number | null; partId: number | null;
-  owners: number[];       // 空数组表示这个角色的所有人
-  role: Role; text: string; ownDeadline: Date | null;
-}
-export interface TodoSource { kind: string; load(db: Db, user: User): Promise<TodoItem[]> }
+export interface TodoSource { load(db: Db, user: User, ticketId?: number): Promise<TodoItem[]> }
 ```
+
+`TodoItem` 的每个字段在 `server/src/todo.ts` 里有说明。新的 `kind` 还要在 `web/src/todo/TodoList.tsx` 的 `buttons` 里写按钮，不写时只有“打开工单”。`pausable` 表示卡单期间先不出现；`aside` 表示和修好的时限无关，不看 SLA，也不能拿来催办。
 
 ## 2. 排序
 
@@ -64,11 +61,11 @@ export interface TodoSource { kind: string; load(db: Db, user: User): Promise<To
 
 ## 3. 接口
 
-`GET /api/todo?scope=mine|role`：登录即可，按 `visibleSql` 过滤。
+`GET /api/todo?tab=todo|waiting|paused&scope=mine|role&country=`：登录即可，按 `visibleSql` 过滤。
 
 - `mine`：owner 有我，或 owner 为空并且我有这个角色。`role`：我的角色下所有人的，用来在同事休假时代做，每行写出原来是谁的。
 - 只有管理员角色的人默认看 `role`，能看到全部角色的。
-- 返回三组待办（最多 200 张工单，另给完整数量）、已挂起、等别人。每行带上显示需要的工单信息：标题、SR、优先级、高危、机房、国家、机房时区、机柜、SLA、工程师姓名和电话。
+- 每次返回一个标签的行，最多 200 张工单，另给每个标签、每组和每个地区的完整数量。每行带上显示需要的工单信息：标题、SR、优先级、高危、机房、国家、机房时区、机柜、SLA、工程师姓名和电话。
 
 **等别人：** 我是 TAM、二线或跟进人，没有结单，并且我自己没有待办的工单。写明在等哪个角色或哪个人、等了多久。
 
@@ -93,7 +90,7 @@ export interface TodoSource { kind: string; load(db: Db, user: User): Promise<To
 - 自己有今天的上门时，顶部显示一行“你今天有 2 次上门”，链接到 `/field`。
 - `homeFor`：有一线以外角色的人都先到工作台，只有一线角色的到 `/field`。
 
-**菜单分组：** 后面几个模块会加很多菜单。在 `web/src/nav.ts` 里按路径写明分组：“每天用”（没有标题）、“资料”“管理”，没写到的放“资料”。`Shell` 按分组显示。手机上只显示“每天用”的前 3 个和“更多”，点开显示全部。当前页在“更多”里时，“更多”要显示为选中。
+**菜单分组：** 后面几个模块会加很多菜单。在 `web/src/nav.tsx` 里按路径写明分组：“每天用”（没有标题）、“资料”“管理”，没写到的放“资料”。`Shell` 按分组显示。手机上只显示“每天用”的前 3 个和“更多”，点开显示全部。当前页在“更多”里时，“更多”要显示为选中。
 
 **时间：** 机房在别的时区时，用 `format.ts` 的 `siteTime` 同时写出当地时间。
 

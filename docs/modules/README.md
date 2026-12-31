@@ -21,7 +21,7 @@
 | M 负责人表和对外消息模板（迁移 013） | `agy/contacts-messages` | agy | [M-contacts-messages.md](M-contacts-messages.md) |
 | N 备件领用、坏件去向和按月返还（迁移 014） | `agy/part-returns` | agy | [N-part-returns.md](N-part-returns.md) |
 | O 厂商远程分析和客户平台提交跟踪（迁移 015） | `agy/vendor-analysis` | agy | [O-vendor-analysis.md](O-vendor-analysis.md) |
-| P 待办工作台（迁移 016） | `agy/todo` | agy | [P-todo.md](P-todo.md) |
+| P 待办工作台（没有用到迁移 016） | `claude/project-thread-if3is3` | Claude | [P-todo.md](P-todo.md) |
 | Q 工单页顺序和连续处理 | `agy/ticket-flow` | agy | [Q-ticket-flow.md](Q-ticket-flow.md) |
 | R 保存视图、更多筛选和快速查找（迁移 017） | `agy/views` | agy | [R-views-search.md](R-views-search.md) |
 | S 建单模板和常用语（迁移 018） | `agy/templates` | agy | [S-templates.md](S-templates.md) |
