@@ -26,6 +26,10 @@ export const config = {
   inventoryToken: env.INVENTORY_TOKEN ?? '',
   inventoryTokenFile: env.INVENTORY_TOKEN_FILE ?? '',
   inventoryPublicUrl: (env.INVENTORY_PUBLIC_URL ?? '').replace(/\/$/, ''),
+  /** 加密入室人员证件、签证和电话的密钥。留空时自动生成，存在附件目录里 */
+  personalKey: env.PERSONAL_DATA_KEY ?? '',
+  /** 计划离开多少天以后清除证件、签证和电话。0 表示一直保留 */
+  personalDays: /^\d{1,5}$/.test(env.PERSONAL_DATA_DAYS ?? '') ? Number(env.PERSONAL_DATA_DAYS) : 90,
   maxUploadBytes: 20 * 1024 * 1024,
   sessionDays: 14,
 };

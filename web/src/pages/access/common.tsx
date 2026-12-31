@@ -10,7 +10,12 @@ export type AccessStatus = 'todo' | 'submitted' | 'approved' | 'rejected' | 'ent
 export const ACCESS: Record<AccessStatus, [string, string]> = {
   todo: ['待申请', 'warn'], submitted: ['已提交', 'info'], approved: ['已批准', 'ok'], rejected: ['被拒绝', 'bad'], entered: ['已入室', 'info'], left: ['已离开', 'mute'], cancelled: ['已取消', 'mute'],
 };
-export interface AccessPerson { id: number; userId: number | null; name: string; company: string | null; status: AccessStatus; reason: string | null; actualIn: string | null; actualOut: string | null }
+/** 只有末四位。看不到的人这里是 null */
+export type PersonalKey = 'idNo' | 'visa' | 'phone';
+export const PERSONAL: Record<PersonalKey, string> = { idNo: '证件号码', visa: '签证', phone: '电话' };
+export const PERSONAL_KEYS = Object.keys(PERSONAL) as PersonalKey[];
+export type Personal = Record<PersonalKey, string | null>;
+export interface AccessPerson { personal: Personal | null; id: number; userId: number | null; name: string; company: string | null; status: AccessStatus; reason: string | null; actualIn: string | null; actualOut: string | null }
 export interface AccessRequest {
   id: number; siteId: number; siteName: string; country: string; timezone: string | null; projectId: number | null; projectName: string | null; customerName: string | null;
   reason: string; plannedIn: string; plannedOut: string; note: string | null; version: number; ticketId: number | null; ticketNumber: string | null; people: AccessPerson[]; peopleTotal: number;

@@ -2,13 +2,16 @@ import { insert, many, one, pool, tx, update, type Db, type Row } from '../db.ts
 import { badRequest, conflict, forbidden, notFound } from '../errors.ts';
 import { can, seesAllTickets, visibleSql, type User } from '../permissions.ts';
 import { crewSql, type CrewMember } from '../crew.ts';
+import { KEYS, logSeen, PERSONAL, present, reveal, seal, SEALED, unseal, type Personal } from './personal.ts';
 import { checkPlan, move, splitNames, STATUS, type PersonInput, type Status } from './rules.ts';
 
 const PAGE = 20;
 export interface Filter { siteId?: number; projectId?: number; status?: Status; from?: string; to?: string; q: string; page: number }
-export interface RequestInput { siteId: number; projectId?: number | null; ticketId?: number | null; reason: string; plannedIn: Date; plannedOut: Date; note?: string | null; people: (PersonInput & { id?: number })[] }
+export interface RequestInput { siteId: number; projectId?: number | null; ticketId?: number | null; reason: string; plannedIn: Date; plannedOut: Date; note?: string | null; people: (PersonInput & Personal & { id?: number; copyFrom?: number })[] }
+type Someone = RequestInput['people'][number];
 
-/** 一线只能看有自己名字的申请。r 是申请，param 是用户编号 */
+/** people 里带着加密的内容，返回给页面之前要经过 present 或 reveal。
+ * 一线只能看有自己名字的申请。r 是申请，param 是用户编号 */
 const mine = (user: User, param: string) => (seesAllTickets(user) ? `${param}::int is not null` : `exists (select 1 from access_people me where me.request_id = r.id and me.user_id = ${param}::int)`);
 const like = (q: string) => `%${q.replace(/[\\%_]/g, '\\$&')}%`;
 
@@ -31,7 +34,7 @@ function conditions(user: User, f: Filter, tz: string) {
   if (f.status) where.push(`exists (select 1 from access_people a where a.request_id = r.id and ${person})`);
   return { args, where: where.join(' and '), person };
 }
-const PEOPLE = (cond: string) => `(select coalesce(json_agg(json_build_object('id', a.id, 'userId', a.user_id, 'name', coalesce(u.name, a.name), 'company', a.company, 'status', a.status, 'reason', a.reason, 'actualIn', a.actual_in, 'actualOut', a.actual_out) order by a.position, a.id), '[]')
+const PEOPLE = (cond: string) => `(select coalesce(json_agg(json_build_object('id', a.id, 'userId', a.user_id, 'name', coalesce(u.name, a.name), 'company', a.company, 'status', a.status, 'reason', a.reason, 'actualIn', a.actual_in, 'actualOut', a.actual_out, 'idSealed', a.id_sealed, 'visaSealed', a.visa_sealed, 'phoneSealed', a.phone_sealed) order by a.position, a.id), '[]')
   from access_people a left join users u on u.id = a.user_id where a.request_id = r.id and ${cond})`;
 const FROM = 'access_requests r join sites s on s.id = r.site_id left join projects pr on pr.id = r.project_id left join end_customers ec on ec.id = pr.end_customer_id left join tickets t on t.id = r.ticket_id';
 const columns = (user: User, people: string) => `r.id, r.site_id, s.name site_name, s.country, s.timezone, r.project_id, pr.name project_name, ec.name customer_name, r.reason, r.planned_in, r.planned_out, r.note, r.version,
@@ -42,7 +45,7 @@ export async function list(user: User, f: Filter, tz: string, all = false) {
   const c = conditions(user, f, tz);
   const total = (await one<{ n: number }>(pool, `select count(*)::int n from ${FROM} where ${c.where}`, c.args))!.n;
   const rows = await many(pool, `select ${columns(user, c.person)} from ${FROM} where ${c.where} order by r.planned_in ${f.from ? '' : 'desc'}, r.id ${all ? 'limit 20000' : `limit ${PAGE} offset ${(f.page - 1) * PAGE}`}`, c.args);
-  return { total, page: f.page, size: PAGE, rows };
+  return { total, page: f.page, size: PAGE, rows: all ? rows : present(user, rows) };
 }
 
 export async function detail(user: User, id: number) {
@@ -51,11 +54,32 @@ export async function detail(user: User, id: number) {
   const log = await many(pool, 'select l.id, l.action, l.changes, l.created_at, u.name user_name from access_log l left join users u on u.id = l.user_id where l.request_id = $1 order by l.id desc limit 200', [id]);
   // 关联的工单看不到时，修改记录里的工单号也不给
   if (!r.ticketId) for (const l of log) l.changes = l.changes.filter((c: Row) => c.field !== '工单');
-  return { ...r, canEdit: can(user, 'access'), log };
+  return { ...present(user, [r])[0], canEdit: can(user, 'access'), log };
 }
 
+/** 完整的证件号码、签证和电话。先留记录，再返回 */
+export async function personal(user: User, id: number) {
+  const r = await one(pool, `select ${PEOPLE('true')} people from access_requests r where r.id = $2 and ${mine(user, '$1')}`, [user.id, id]);
+  if (!r) throw notFound('找不到这张申请');
+  const rows = reveal(user, r.people);
+  if (rows.length) await logSeen(user, '查看证件和电话', [{ requestId: id, names: rows.map((p) => p.name) }]);
+  return { rows };
+}
+/** 导出含证件的名单。每张申请各留一条记录 */
+export async function personalExport(user: User, rows: Row[]) {
+  const seen = rows.map((r) => ({ requestId: r.id as number, shown: reveal(user, r.people) })).filter((x) => x.shown.length);
+  await logSeen(user, '导出证件和电话', seen.map((x) => ({ requestId: x.requestId, names: x.shown.map((p) => p.name) })));
+  return new Map(seen.flatMap((x) => x.shown.map((p) => [p.id, p] as const)));
+}
+/** 复制以前的登记时带上原来的内容。人对不上的不带 */
+async function copied(db: Db, people: Someone[]): Promise<Map<number, Row>> {
+  const from = people.flatMap((p) => (p.copyFrom ? [p.copyFrom] : []));
+  return new Map((from.length ? await many(db, 'select id, user_id, name, id_sealed, visa_sealed, phone_sealed from access_people where id = any($1)', [from]) : []).map((r) => [r.id as number, r]));
+}
+const samePerson = (old: Row, p: Someone) => (p.userId ? old.userId === p.userId : !old.userId && old.name.toLowerCase() === p.name.toLowerCase());
+
 /** 检查并整理：系统里的人以账号的姓名为准 */
-async function prepare(db: Db, user: User, b: RequestInput): Promise<PersonInput[]> {
+async function prepare(db: Db, user: User, b: RequestInput): Promise<Someone[]> {
   const ids = b.people.flatMap((p) => (p.userId ? [p.userId] : []));
   const names = new Map((await many(db, 'select id, name from users where id = any($1)', [ids])).map((u) => [u.id, u.name]));
   if (names.size !== new Set(ids).size) throw badRequest('选的人不存在');
@@ -89,7 +113,12 @@ export async function create(user: User, b: RequestInput, confirmed: boolean): P
     const people = await prepare(db, user, b);
     await warn(db, b, people, confirmed);
     const r = await insert(db, 'access_requests', { siteId: b.siteId, projectId: b.projectId, ticketId: b.ticketId, reason: b.reason, plannedIn: b.plannedIn, plannedOut: b.plannedOut, note: b.note, createdBy: user.id });
-    for (const [position, p] of people.entries()) await insert(db, 'access_people', { requestId: r.id, position, userId: p.userId, name: p.name, company: p.company });
+    const old = await copied(db, people);
+    for (const [position, p] of people.entries()) {
+      const from = p.copyFrom ? old.get(p.copyFrom) : undefined;
+      const kept = from && samePerson(from, p) ? from : null;
+      await insert(db, 'access_people', { requestId: r.id, position, userId: p.userId, name: p.name, company: p.company, ...Object.fromEntries(KEYS.map((k) => [SEALED[k], p[k] === undefined ? kept?.[SEALED[k]] ?? null : seal(k, p[k])])) });
+    }
     await log(db, user, r.id, '新建', [{ field: '人员', from: null, to: people.map((p) => p.name).join('、') }]);
     return { id: r.id };
   });
@@ -101,7 +130,7 @@ export async function edit(user: User, id: number, version: number, b: RequestIn
     const old = await one(db, 'select * from access_requests where id = $1 for update', [id]);
     if (!old) throw notFound('找不到这张申请');
     if (old.version !== version) throw conflict('version', '刚刚有人改过这张申请，请先看一下再修改。你填的内容还在');
-    const people = (await prepare(db, user, b)) as (PersonInput & { id?: number })[];
+    const people = await prepare(db, user, b);
     await warn(db, b, people, confirmed, id);
     const changes: object[] = [];
     if (old.siteId !== b.siteId) changes.push({ field: '机房', from: await nameOf(db, 'sites', old.siteId), to: await nameOf(db, 'sites', b.siteId) });
@@ -114,7 +143,7 @@ export async function edit(user: User, id: number, version: number, b: RequestIn
       const [from, to] = [old[k] ?? null, b[k] ?? null];
       if (JSON.stringify(from) !== JSON.stringify(to)) changes.push({ field: label, from, to });
     }
-    const had = await many(db, 'select id, name, user_id, company, status from access_people where request_id = $1', [id]);
+    const had = await many(db, 'select id, name, user_id, company, status, id_sealed, visa_sealed, phone_sealed from access_people where request_id = $1', [id]);
     const byId = new Map(had.map((p) => [p.id, p]));
     const keep = new Set(people.flatMap((p) => (p.id ? [p.id] : [])));
     if ([...keep].some((x) => !byId.has(x))) throw badRequest('名单里有人已经不在这张申请里，请刷新后再改');
@@ -128,9 +157,19 @@ export async function edit(user: User, id: number, version: number, b: RequestIn
     const added: string[] = [];
     for (const [position, p] of people.entries()) {
       const prev = p.id ? byId.get(p.id)! : null;
-      if (!prev) { await insert(db, 'access_people', { requestId: id, position, userId: p.userId, name: p.name, company: p.company }); added.push(p.name); continue; }
+      if (!prev) { await insert(db, 'access_people', { requestId: id, position, userId: p.userId, name: p.name, company: p.company, ...Object.fromEntries(KEYS.map((k) => [SEALED[k], seal(k, p[k])])) }); added.push(p.name); continue; }
       if (prev.name !== p.name || prev.company !== p.company) changes.push({ field: '人员', from: [prev.name, prev.company].filter(Boolean).join('，'), to: [p.name, p.company].filter(Boolean).join('，') });
-      await update(db, 'access_people', p.id!, { position, userId: p.userId ?? null, name: p.name, company: p.company });
+      // 没有提交的保持原样。换成了另一个账号，就不能留着前一个人的证件
+      const other = prev.userId && prev.userId !== (p.userId ?? null);
+      const sealed: Row = {};
+      for (const k of KEYS) {
+        const next = p[k] === undefined ? (other ? null : undefined) : p[k];
+        if (next === undefined || next === unseal(k, prev[SEALED[k]])) continue;
+        sealed[SEALED[k]] = seal(k, next);
+        // 只记改过，不记内容
+        changes.push({ field: `${p.name}的${PERSONAL[k]}`, from: null, to: !next ? '已清除' : prev[SEALED[k]] ? '已修改' : '已填写' });
+      }
+      await update(db, 'access_people', p.id!, { position, userId: p.userId ?? null, name: p.name, company: p.company, ...sealed });
     }
     if (added.length) changes.push({ field: '增加人员', from: null, to: added.join('、') });
     // 时间或机房变了，原来的批准就不算数了
@@ -179,7 +218,7 @@ export async function setStatus(user: User, b: { people: { id: number; from: Sta
 export async function forTicket(user: User, ticketId: number) {
   const t = await one(pool, `select t.id, t.number, t.site_id, t.project_id from tickets t where t.id = $1 and $2::int is not null and ${visibleSql(user, '$2')}`, [ticketId, user.id]);
   if (!t) throw notFound();
-  const rows = await many(pool, `select ${columns(user, 'true')} from ${FROM} where r.ticket_id = $2 and ${mine(user, '$1')} order by r.planned_in desc, r.id desc limit 20`, [user.id, ticketId]);
+  const rows = await many(pool, `select ${columns(user, 'true')} from ${FROM} where r.ticket_id = $2 and ${mine(user, '$1')} order by r.planned_in desc, r.id desc limit 20`, [user.id, ticketId]).then((x) => present(user, x));
   const v = await one(pool, `
     select v.scheduled_at, v.planned_minutes, v.external_people, ${crewSql('v')} crew from visits v
     where v.ticket_id = $1 and v.status in ('planned', 'in_progress') order by v.seq desc limit 1`, [ticketId]);

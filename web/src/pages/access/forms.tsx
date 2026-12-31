@@ -4,14 +4,16 @@ import { Form, idOrNull, splitTags, useFields } from '../../form.tsx';
 import { fmt, fromInput, toInput } from '../../format.ts';
 import { PersonPicker } from '../../PersonPicker.tsx';
 import { useSession } from '../../session.tsx';
+import { CopyButton } from '../../dialogs.tsx';
 import { Area, Button, Check, Dialog, Empty, ErrorNote, Input, Loading, Select, toast } from '../../ui.tsx';
-import { personNote, range, SelfButton, StatusTag, type AccessPerson, type AccessRequest } from './common.tsx';
+import { PERSONAL, PERSONAL_KEYS, personNote, range, SelfButton, StatusTag, type AccessPerson, type AccessRequest, type Personal, type PersonalKey } from './common.tsx';
 
-interface Row { key: number; id?: number; userId: number | null; name: string; company: string }
-export interface Prefill { siteId?: number | null; projectId?: number | null; ticketNumber?: string | null; ticketId?: number | null; reason?: string; plannedIn?: string | null; plannedOut?: string | null; note?: string | null; people?: { id?: number; userId?: number | null; name: string; company?: string | null }[] }
+/** saved 是已经保存的末四位。idNo 这几项没有改过时是 undefined，不提交 */
+type Row = { key: number; id?: number; copyFrom?: number; userId: number | null; name: string; company: string; saved: Personal | null; open: boolean } & Partial<Personal>;
+export interface Prefill { siteId?: number | null; projectId?: number | null; ticketNumber?: string | null; ticketId?: number | null; reason?: string; plannedIn?: string | null; plannedOut?: string | null; note?: string | null; people?: { id?: number; copyFrom?: number; personal?: Personal | null; userId?: number | null; name: string; company?: string | null }[] }
 
 let seq = 0;
-const rowsOf = (list: Prefill['people'] = []): Row[] => list.map((p) => ({ key: ++seq, id: p.id, userId: p.userId ?? null, name: p.name, company: p.company ?? '' }));
+const rowsOf = (list: Prefill['people'] = []): Row[] => list.map((p) => ({ key: ++seq, id: p.id, copyFrom: p.copyFrom, saved: p.personal ?? null, open: false, userId: p.userId ?? null, name: p.name, company: p.company ?? '' }));
 const wall = (v: string) => Date.parse(v + ':00Z');
 
 /** 新增和修改用同一张表单。时间按机房时区填写 */
@@ -75,7 +77,7 @@ function Fields({ init, edit, copy, onClose, cat }: { init: Prefill; edit?: { id
     }
     const body = {
       siteId: Number(v.siteId), projectId: idOrNull(v.projectId), ticketId, reason: v.reason, note: v.note, plannedIn: fromInput(v.plannedIn, zone), plannedOut: fromInput(v.plannedOut, zone), confirmed,
-      people: people.map((p) => ({ ...(p.id ? { id: p.id } : {}), userId: p.userId, name: p.name, company: p.company || null })),
+      people: people.map((p) => ({ ...(p.id ? { id: p.id } : {}), userId: p.userId, name: p.name, company: p.company || null, ...(p.copyFrom ? { copyFrom: p.copyFrom } : {}), ...Object.fromEntries(PERSONAL_KEYS.filter((k) => p[k] !== undefined).map((k) => [k, p[k]])) })),
     };
     const r = edit ? await a.run('PUT', `/access/${edit.id}`, { ...body, version: edit.version }) : await a.run('POST', '/access', body);
     if (!r) return;
@@ -103,7 +105,10 @@ function Fields({ init, edit, copy, onClose, cat }: { init: Prefill; edit?: { id
             {p.userId ? <div><b>{p.name}</b> <small className="dim">系统里的账号</small></div> : <>
               <input aria-label="姓名" required maxLength={100} value={p.name} onChange={(e) => patch(p.key, { name: e.target.value })} />
               <input aria-label={`${p.name}的公司`} placeholder="公司" maxLength={100} value={p.company} onChange={(e) => patch(p.key, { company: e.target.value })} /></>}
-            <Button kind="quiet" aria-label={`去掉${p.name}`} onClick={() => setPeople(people.filter((x) => x.key !== p.key))}>去掉</Button></li>))}</ul>}
+            <Button kind="quiet" aria-expanded={p.open} aria-label={`${p.name}的证件和电话`} onClick={() => patch(p.key, { open: !p.open })}>{filled(p) ? '证件 ✓' : '证件'}</Button>
+            <Button kind="quiet" aria-label={`去掉${p.name}`} onClick={() => setPeople(people.filter((x) => x.key !== p.key))}>去掉</Button>
+            {p.open && <PersonalFields p={p} onChange={(x) => patch(p.key, x)} />}</li>))}</ul>}
+        {people.some((p) => p.open) && <p className="dim">证件号码、签证和电话加密保存，只有 TAM、二线、管理员和本人能看，每次查看都留记录。{s.settings.personalDays > 0 && `计划离开 ${s.settings.personalDays} 天后自动清除。`}</p>}
         {hint && <p className="dim" role="status">{hint}</p>}
         <div className="grid">
           <PersonPicker label="加系统里的人" load={false} value="" allowEmpty={false} excludeIds={people.flatMap((p) => (p.userId ? [p.userId] : []))}
@@ -115,6 +120,22 @@ function Fields({ init, edit, copy, onClose, cat }: { init: Prefill; edit?: { id
       </fieldset>
       {overlap && <div className="note warn" role="alert"><div>{a.error!.message}<ul>{(a.error!.details ?? []).map((h: any) => <li key={`${h.requestId}${h.name}`}>{h.name}：{range(h, zone)}</li>)}</ul></div></div>}
     </Form>
+  );
+}
+
+const filled = (p: Row) => PERSONAL_KEYS.some((k) => (p[k] !== undefined ? p[k] : p.saved?.[k]));
+/** 已经保存的只显示末四位，要改就重新填 */
+function PersonalFields({ p, onChange }: { p: Row; onChange: (x: Partial<Personal>) => void }) {
+  const MAX: Record<PersonalKey, number> = { idNo: 50, visa: 100, phone: 40 };
+  return (
+    <div className="grid personal">{PERSONAL_KEYS.map((k) => {
+      const saved = p.saved?.[k];
+      if (saved && p[k] === undefined) return (
+        <div key={k} className="field"><label>{PERSONAL[k]}</label><div className="row"><span className="mono">{saved}</span>
+          <Button kind="quiet" aria-label={`重新填写${p.name}的${PERSONAL[k]}`} onClick={() => onChange({ [k]: '' })}>重新填写</Button></div></div>);
+      return <Input key={k} label={PERSONAL[k]} aria-label={`${p.name}的${PERSONAL[k]}`} type={k === 'phone' ? 'tel' : 'text'} autoComplete="off" spellCheck={false} maxLength={MAX[k]} value={p[k] ?? ''}
+        placeholder={k === 'visa' ? '类型、号码、到期日' : undefined} hint={saved ? '留空保存会清除原来的' : undefined} onChange={(e) => onChange({ [k]: e.target.value })} />;
+    })}</div>
   );
 }
 
@@ -132,6 +153,7 @@ export function AccessDetail({ id, onClose, onEdit }: { id: number; onClose: () 
             {r.ticketNumber && <><dt>工单</dt><dd><a href={`/tickets/${r.ticketId}`}>{r.ticketNumber}</a></dd></>}<dt>事由</dt><dd className="pre">{r.reason}</dd>{r.note && <><dt>备注</dt><dd className="pre">{r.note}</dd></>}
             <dt>登记</dt><dd>{r.createdByName ?? '系统'} {fmt(r.createdAt)}</dd></dl>
           <People list={r.people} zone={zone} />
+          {r.people.some((p: AccessPerson) => p.personal) && <Reveal id={id} onSeen={() => void refetch()} />}
           <div className="actions"><SelfButton r={r} />{r.canEdit && <><Button onClick={() => onEdit(r, true)}>复制</Button><Button kind="primary" onClick={() => onEdit(r, false)}>修改</Button></>}</div>
           <details><summary>修改记录（{r.log.length}）</summary><ul className="lines">{r.log.map((l: any) => (
             <li key={l.id}><div><b>{l.action}</b> <small>{l.userName ?? '系统'} {fmt(l.createdAt)}</small>
@@ -141,7 +163,41 @@ export function AccessDetail({ id, onClose, onEdit }: { id: number; onClose: () 
   );
 }
 export const People = ({ list, zone }: { list: AccessPerson[]; zone?: string }) => (
-  <ul className="lines">{list.map((p) => <li key={p.id}><div>{p.name}{p.company && <small className="dim"> {p.company}</small>}{personNote(p, zone) && <div><small>{personNote(p, zone)}</small></div>}</div><StatusTag value={p.status} /></li>)}</ul>);
+  <ul className="lines">{list.map((p) => <li key={p.id}><div>{p.name}{p.company && <small className="dim"> {p.company}</small>}{personNote(p, zone) && <div><small>{personNote(p, zone)}</small></div>}{p.personal && <div><small>{PERSONAL_KEYS.filter((k) => p.personal![k]).map((k) => `${PERSONAL[k]} ${p.personal![k]}`).join('，')}</small></div>}</div><StatusTag value={p.status} /></li>)}</ul>);
+
+/** 点了才读完整内容，服务器会留记录。关掉窗口就没有了 */
+function Reveal({ id, onSeen }: { id: number; onSeen: () => void }) {
+  const [rows, setRows] = useState<(Personal & { id: number; name: string; company: string | null })[] | null>(null);
+  const [error, setError] = useState<Error | null>(null);
+  const [busy, setBusy] = useState(false);
+  const load = async () => {
+    setBusy(true); setError(null);
+    try { setRows((await api('GET', `/access/${id}/personal`)).rows); onSeen(); } catch (e) { setError(e as Error); }
+    setBusy(false);
+  };
+  if (!rows) return <div><Button busy={busy} onClick={() => void load()}>查看证件和电话</Button> <small className="dim">会记下是谁看的</small><ErrorNote error={error} /></div>;
+  const text = [['姓名', '公司', ...PERSONAL_KEYS.map((k) => PERSONAL[k])], ...rows.map((p) => [p.name, p.company ?? '', ...PERSONAL_KEYS.map((k) => p[k] ?? '')])].map((l) => l.join('\t')).join('\n');
+  return (
+    <section className="stack tight" aria-label="证件和电话">
+      <div className="table"><table className="cards"><thead><tr><th>姓名</th>{PERSONAL_KEYS.map((k) => <th key={k}>{PERSONAL[k]}</th>)}</tr></thead><tbody>{rows.map((p) => (
+        <tr key={p.id}><td><b>{p.name}</b></td>{PERSONAL_KEYS.map((k) => <td key={k} data-l={PERSONAL[k]} className="personal-value">{p[k] ?? '没有填'}</td>)}</tr>))}</tbody></table></div>
+      <div className="row"><CopyButton text={text} label="复制，可以粘贴到表格" /><Button kind="quiet" onClick={() => setRows(null)}>收起</Button></div>
+    </section>
+  );
+}
+
+/** 含证件的单独导出，先说清楚再下载 */
+export function PersonalExport({ query, total, onClose }: { query: string; total: number; onClose: () => void }) {
+  return (
+    <Dialog title="导出含证件和电话的名单" onClose={onClose} dirty={false}>
+      <div className="stack">
+        <p>会导出当前筛选出的 {total} 张申请，文件里有完整的证件号码、签证和电话。每张申请都会记下是你导出的。</p>
+        <p className="dim">文件下载以后系统就管不到了，用完请删除。</p>
+        <div className="actions"><a className="btn primary" href={`/api/access/export?${new URLSearchParams([...new URLSearchParams(query), ['personal', '1']])}`} onClick={() => setTimeout(onClose, 300)}>下载 Excel</a></div>
+      </div>
+    </Dialog>
+  );
+}
 
 /** 从表格导入名单：先看结果，再写入 */
 export function AccessImport({ onClose }: { onClose: () => void }) {
@@ -168,7 +224,7 @@ export function AccessImport({ onClose }: { onClose: () => void }) {
   return (
     <Dialog wide title="从表格导入入室名单" onClose={onClose} dirty={!!p && p.people > 0}>
       <div className="stack">
-        <p className="dim">支持 .xlsx 和 CSV，每行一个人。必须有机房、姓名、计划入室、计划离开；可以有公司、事由、项目、工单号、状态、原因、实际入室、实际离开、备注。时间按机房当地时间写。机房和项目要和系统里的名称或编号一样。</p>
+        <p className="dim">支持 .xlsx 和 CSV，每行一个人。必须有机房、姓名、计划入室、计划离开；可以有公司、事由、项目、工单号、状态、原因、实际入室、实际离开、备注、证件号码、签证、电话。证件号码那一列要设成文本，不然长号码会丢掉后几位。时间按机房当地时间写。机房和项目要和系统里的名称或编号一样。</p>
         <Input label="文件" type="file" accept=".xlsx,.csv" onChange={(e) => { file.current = e.target.files?.[0] ?? null; setP(null); void preview({ ...o, sheet: '', skip: false }); }} />
         {busy && <p role="status">正在读取…</p>}
         <ErrorNote error={error ?? a.error} />

@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
-import { call, ids, newTicket, ok, pool, setup, teardown } from './helper.ts';
+import { app, call, ids, newTicket, ok, pool, setup, teardown } from './helper.ts';
+import { clearPersonal } from '../src/access/personal.ts';
+import { COOKIE, createSession } from '../src/auth.ts';
+import { readTableBuffer } from '../src/exchange/csv.ts';
 
 before(setup); after(teardown);
 
@@ -167,6 +170,90 @@ test('导出的内容不会变成公式，再导入没有变化', async () => {
   assert.match(csv, /'=1\+1,'@公司,2027-06-20 10:00/);
   const rows = csv.replace('\ufeff', '').trim().split('\r\n').map((l) => l.split(','));
   assert.deepEqual([(await load('preview', rows)).body].map((x: any) => [x.people, x.unchanged, x.unknownColumns]), [[0, 1, []]]);
+});
+
+// ---------- 证件号码、签证和电话 ----------
+
+const SECRET = { idNo: 'E12345678', visa: '工作签证 S9900，2028-01 到期', phone: '+65 8000 1234' };
+const personal = (id: number, as = 'tam') => call(as, 'GET', `/access/${id}/personal`);
+const dump = async () => JSON.stringify((await pool.query('select * from access_people')).rows)
+  + JSON.stringify((await pool.query('select * from access_log')).rows) + JSON.stringify((await pool.query('select * from request_keys')).rows);
+
+test('证件、签证和电话：数据库里没有明文，列表只给末四位，查看要留记录', async () => {
+  const id = await create({ plannedIn: day(22), plannedOut: day(22, 8), people: [{ name: '持证人', ...SECRET }, { userId: ids.l1a, name: 'x', idNo: 'L1A-00009999' }, { name: '没填的人' }] });
+  assert.doesNotMatch(await dump(), /E12345678|S9900|8000 1234|00009999/);
+  const r = await one(id);
+  assert.deepEqual(r.people.map((p: any) => p.personal), [{ idNo: '••••5678', visa: '已填', phone: '••••1234' }, { idNo: '••••9999', visa: null, phone: null }, null]);
+  const everything = JSON.stringify([r, await ok('tam', 'GET', '/access?from=2027-06-22&to=2027-06-22')]);
+  assert.doesNotMatch(everything, /E12345678|S9900|Sealed/);
+  assert.deepEqual((await personal(id)).body.rows.map(({ id: _, company: _c, ...p }: any) => p), [{ name: '持证人', ...SECRET }, { name: '测试l1a', idNo: 'L1A-00009999', visa: null, phone: null }]);
+  const seen = (await one(id)).log.find((l: any) => l.action === '查看证件和电话');
+  assert.deepEqual([seen.userName, seen.changes[0].to], ['测试tam', '持证人、测试l1a']);
+});
+
+test('库管看不到，一线只看到自己的，也不知道别人填没填', async () => {
+  const id = await create({ plannedIn: day(23), plannedOut: day(23, 8), people: [{ name: '别人', ...SECRET }, { userId: ids.l1a, name: 'x', phone: '80005555' }] });
+  assert.ok((await one(id, 'keeper')).people.every((p: any) => p.personal === null));
+  assert.deepEqual((await personal(id, 'keeper')).body.rows, []);
+  assert.deepEqual((await one(id, 'l1a')).people.map((p: any) => p.personal?.phone ?? null), [null, '••••5555']);
+  assert.deepEqual((await personal(id, 'l1a')).body.rows.map((p: any) => [p.name, p.phone]), [['测试l1a', '80005555']]);
+  assert.equal((await personal(id, 'l1b')).status, 404);
+  for (const who of ['keeper', 'l1a']) assert.equal((await call(who, 'GET', '/access/export?personal=1')).status, 403);
+  assert.equal((await personal(id, 'l2')).body.rows.length, 2);
+});
+
+test('修改：不填保持原样，可以改和清除，记录里没有内容；换成别的账号不留前一个人的', async () => {
+  const id = await create({ plannedIn: day(24), plannedOut: day(24, 8), people: [{ name: '改证件的人', ...SECRET }, { userId: ids.l1a, name: 'x', idNo: 'OLD-PERSON-1' }] });
+  let r = await one(id);
+  const put = async (people: object[]) => { await ok('tam', 'PUT', `/access/${id}`, { ...body({ plannedIn: r.plannedIn, plannedOut: r.plannedOut }), version: r.version, people }); r = await one(id); };
+  const [a, b] = r.people;
+  await put([{ id: a.id, name: a.name }, { id: b.id, userId: b.userId, name: b.name }]);
+  assert.equal((await personal(id)).body.rows[0].idNo, SECRET.idNo);
+  await put([{ id: a.id, name: '改证件的人', idNo: 'N87654321', phone: null }, { id: b.id, userId: ids.l1b, name: 'x' }]);
+  assert.deepEqual((await personal(id)).body.rows.map(({ id: _, company: _c, ...p }: any) => p), [{ name: '改证件的人', idNo: 'N87654321', visa: SECRET.visa, phone: null }]);
+  const log = JSON.stringify(r.log);
+  const said = new Map(r.log.flatMap((l: any) => l.changes).map((c: any) => [c.field, c.to]));
+  assert.deepEqual([said.get('改证件的人的证件号码'), said.get('改证件的人的电话'), said.has('改证件的人的签证')], ['已修改', '已清除', false]);
+  assert.doesNotMatch(log, /N87654321|E12345678/);
+});
+
+test('复制以前的登记带上原来的证件，人对不上时不带', async () => {
+  const id = await create({ plannedIn: day(25), plannedOut: day(25, 8), people: [{ name: '常来的人', ...SECRET }, { name: '另一个人', ...SECRET }] });
+  const [a, b] = (await one(id)).people;
+  const next = await create({ plannedIn: day(26), plannedOut: day(26, 8), people: [{ name: '常来的人', copyFrom: a.id, phone: '80001111' }, { name: '改了名的人', copyFrom: b.id }] });
+  assert.deepEqual((await personal(next)).body.rows.map(({ id: _, company: _c, ...p }: any) => p), [{ name: '常来的人', ...SECRET, phone: '80001111' }]);
+});
+
+test('导入和导出：长号码不会被当成数字，出错时不回显内容，含证件的导出留记录', async () => {
+  const head = ['机房', '姓名', '计划入室', '计划离开', '证件号码', '签证', '电话'];
+  const row = (n: string, no: string) => ['DC1', n, '2027-11-01 09:00', '2027-11-01 18:00', no, 'S1', '80002222'];
+  const p = (await load('preview', [head, row('好的', '990000202701010018'), row('坏的', '9.9E+17'), row('太长', 'X'.repeat(51))])).body;
+  assert.deepEqual(p.errors.map((e: any) => [e.row, e.column, e.value]), [[3, '证件号码', ''], [4, '证件号码', '']]);
+  assert.equal((await load('commit', [head, row('好的', '990000202701010018')])).body.people, 1);
+  const again = (await load('preview', [head, row('好的', '990000202701010019')])).body;
+  assert.deepEqual([again.unchanged, again.warnings.length], [1, 1]);
+  const plain = (await call('tam', 'GET', '/access/export?from=2027-11-01')).body as string;
+  assert.doesNotMatch(plain, /9900002027|证件/);
+  const res = await app.inject({ method: 'GET', url: '/api/access/export?from=2027-11-01&personal=1', cookies: { [COOKIE]: await createSession(pool, ids.tam!) } });
+  const { rows } = await readTableBuffer(res.rawPayload);
+  assert.deepEqual(rows[1]!.cells.slice(-3), ['990000202701010018', 'S1', '80002222']);
+  const id = (await ok('tam', 'GET', '/access?from=2027-11-01')).rows[0].id;
+  assert.ok((await one(id)).log.some((l: any) => l.action === '导出证件和电话' && l.changes[0].to === '好的'));
+});
+
+test('计划离开满期限后自动清除，还在里面的不清，姓名和时间留着', async () => {
+  const past = { plannedIn: '2026-01-05T02:00:00Z', plannedOut: '2026-01-05T08:00:00Z' };
+  const id = await create({ ...past, people: [{ name: '该清的人', ...SECRET }, { name: '没离开的人', ...SECRET }] });
+  const [, b] = (await one(id)).people;
+  await set('tam', [b], 'entered', { reason: '补登', at: '2026-01-05T03:00:00Z' });
+  const later = await create({ plannedIn: day(28), plannedOut: day(28, 8), people: [{ name: '以后的人', ...SECRET }] });
+  assert.equal(await clearPersonal(0), 0);
+  assert.equal(await clearPersonal(90), 1);
+  assert.equal(await clearPersonal(90), 0);
+  const r = await one(id);
+  assert.deepEqual(r.people.map((p: any) => [p.name, !!p.personal]), [['该清的人', false], ['没离开的人', true]]);
+  assert.ok(r.log.some((l: any) => l.action === '到期清除证件和电话' && l.changes[0].to === '该清的人'));
+  assert.equal((await personal(later)).body.rows.length, 1);
 });
 
 test('5000 人在 5 秒内导入', async () => {

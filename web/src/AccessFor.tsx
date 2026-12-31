@@ -12,7 +12,7 @@ export function AccessFor({ ticketId, brief }: { ticketId: number; brief?: boole
   if (!data) return error && !brief ? <section className="panel"><h2>入室登记</h2><ErrorNote error={error} /></section> : null;
   if (!data.rows.length && (brief || !data.canEdit)) return null;
   const form = (r: AccessRequest, copy: boolean) => setDialog(<AccessForm copy={copy} edit={copy ? undefined : { id: r.id, version: r.version }}
-    init={{ ...r, people: r.people.map(({ id, userId, name, company }) => ({ ...(copy ? {} : { id }), userId, name, company })) }} onClose={close} />);
+    init={{ ...r, people: r.people.map(({ id, userId, name, company, personal }) => ({ ...(copy ? { copyFrom: id } : { id }), userId, name, company, personal })) }} onClose={close} />);
   const list = (
     <ul className="lines">{data.rows.map((r) => {
       const zone = r.timezone ?? undefined;

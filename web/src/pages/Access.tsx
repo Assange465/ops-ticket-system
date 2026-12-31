@@ -6,7 +6,7 @@ import { dayOf, groupBy, weekday } from '../format.ts';
 import { useSession } from '../session.tsx';
 import { Button, Check, Empty, Input, Loading, Pager, Select, toast } from '../ui.tsx';
 import { ACCESS, personNote, range, SelfButton, StatusDialog, StatusTag, type AccessPerson, type AccessRequest, type AccessStatus } from './access/common.tsx';
-import { AccessDetail, AccessForm, AccessImport } from './access/forms.tsx';
+import { AccessDetail, AccessForm, AccessImport, PersonalExport } from './access/forms.tsx';
 
 const KEYS = ['q', 'siteId', 'projectId', 'status', 'from', 'to'];
 
@@ -39,7 +39,7 @@ export function Access() {
   const exportQuery = new URLSearchParams([...q].filter(([k]) => k !== 'page')).toString();
 
   const form = (r: AccessRequest, copy: boolean) => setDialog(<AccessForm copy={copy} edit={copy ? undefined : { id: r.id, version: r.version }}
-    init={{ ...r, people: r.people.map(({ id, userId, name, company }) => ({ ...(copy ? {} : { id }), userId, name, company })) }} onClose={close} />);
+    init={{ ...r, people: r.people.map(({ id, userId, name, company, personal }) => ({ ...(copy ? { copyFrom: id } : { id }), userId, name, company, personal })) }} onClose={close} />);
   // 列表里可能只有一部分人（按状态筛选时），修改和复制前读完整的
   const load = async (id: number, copy: boolean) => { try { form(await api('GET', `/access/${id}`), copy); } catch (e) { toast((e as Error).message); } };
   const bulk = () => {
@@ -51,6 +51,7 @@ export function Access() {
       <div className="head"><h1>入室登记</h1><div className="row">
         {s.can.access && <Button onClick={() => setDialog(<AccessImport onClose={close} />)}>导入</Button>}
         <a className="btn" href={`/api/access/export?${exportQuery}`}>导出</a>
+        {s.can.access && <Button onClick={() => setDialog(<PersonalExport query={exportQuery} total={data?.total ?? 0} onClose={close} />)}>导出含证件</Button>}
         {s.can.access && <Button kind="primary" onClick={() => setDialog(<AccessForm init={{}} onClose={close} />)}>新增登记</Button>}</div></div>
       <section className="panel stack">
         <div className="grid filters">
