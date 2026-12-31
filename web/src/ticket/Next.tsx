@@ -6,7 +6,7 @@ import { groupBy, since } from '../format.ts';
 import { Gallery } from '../Photos.tsx';
 import { useSession } from '../session.tsx';
 import { itemButtons, remote, type Kit, type Send, type Undo } from '../todo/buttons.tsx';
-import { Button, ErrorNote } from '../ui.tsx';
+import { Button, ErrorNote, slaUrgency } from '../ui.tsx';
 import { NextOne, useStepDone, type useBatch } from './Batch.tsx';
 import { markDone } from './batch.ts';
 import { Missing, stepText, useStep } from './field.tsx';
@@ -83,7 +83,7 @@ export function Next({ t, plan, open, close, nav }: P & { nav: ReturnType<typeof
   const who = mine ? '等你处理' : head ? `等${head.who}处理` : wait ? `等${wait.who}处理` : '';
   const row = (i: NextItem, first: boolean) => <div key={i.key} className="also"><span>{!i.mine && <small>{i.who}：</small>}{i.text}</span><div className="row">{actions(i, first)}</div></div>;
   return (
-    <section ref={box} id="step" tabIndex={-1} className="panel next" aria-label="下一步">
+    <section ref={box} id="step" tabIndex={-1} className={`panel next ${live ? slaUrgency(t) : ''}`} aria-label="下一步">
       {moving ? <NextOne key={done} t={t} nav={nav} done={done} undo={back && { busy: busy === 'undo', run: back }} />
         : mark && <div className="done-step row"><p role="status">✓ {mark.text}</p>{back && <Button kind="quiet" busy={busy === 'undo'} onClick={back}>撤销</Button>}</div>}
       <ErrorNote error={field.error ?? a.error} />

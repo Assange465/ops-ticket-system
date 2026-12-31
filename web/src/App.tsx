@@ -8,6 +8,7 @@ import { Menu } from './nav.tsx';
 import { clearRecent, QuickFind } from './QuickFind.tsx';
 import { useScrollMemory } from './scroll.ts';
 import { SessionContext, useLiveUpdates, useSession, type Session } from './session.tsx';
+import { Clocks, StatusSlot } from './StatusBar.tsx';
 import { Button, Loading, Toasts } from './ui.tsx';
 import { Access } from './pages/Access.tsx';
 import { SiteEntries } from './pages/SiteEntries.tsx';
@@ -77,6 +78,7 @@ function Shell() {
   const s = useSession();
   const r = s.user.roles;
   const office = r.some((x) => x !== 'l1');
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
   useLiveUpdates();
   useScrollMemory();
   const nav: [string, string, boolean][] = [
@@ -101,14 +103,13 @@ function Shell() {
   return (
     <div className="shell">
       <a className="skip" href="#main">跳到正文</a>
-      <aside>
-        <Link to="/" className="brand"><img src="/icon.svg" alt="" width="28" height="28" />运维工单</Link>
-        <QuickFind pages={[...nav.filter((n) => n[2]).map(([to, label]) => ({ to, label })), ...(s.can.create ? [{ to: '/tickets/new', label: '建单' }] : []), { to: '/api-access', label: 'API 和 AI 接入' }]} />
+      <header className="topbar">
+        <Link to="/" className="brand">运维工单</Link>
         <Menu items={nav.filter((n) => n[2]).map(([to, label]) => ({ to, label }))} />
-        <div className="aside-foot"><Notices /><Account /></div>
-      </aside>
+        <div className="topbar-end"><QuickFind pages={[...nav.filter((n) => n[2]).map(([to, label]) => ({ to, label })), ...(s.can.create ? [{ to: '/tickets/new', label: '建单' }] : []), { to: '/api-access', label: 'API 和 AI 接入' }]} /><Notices /><Account /></div>
+      </header>
       <main id="main" tabIndex={-1}>
-        <Routes>
+        <StatusSlot value={slot}><Routes>
           <Route path="/" element={<Navigate to={homeFor(s)} replace />} />
           <Route path="/workbench" element={<Workbench />} />
           <Route path="/field" element={<Field />} />
@@ -134,8 +135,9 @@ function Shell() {
           <Route path="/api-access" element={<ApiAccess />} />
           <Route path="/password" element={<ChangePassword onDone={() => history.back()} />} />
           <Route path="*" element={<div className="empty"><p>没有这个页面</p><Link to="/">回到首页</Link></div>} />
-        </Routes>
+        </Routes></StatusSlot>
       </main>
+      <footer className="statusbar"><div ref={setSlot} className="status-info" /><Clocks /></footer>
     </div>
   );
 }
@@ -149,7 +151,7 @@ function Notices() {
   };
   return (
     <div className="pop-host">
-      <Button kind="quiet" aria-expanded={open} onClick={() => { if (open) void read(); setOpen(!open); }}>通知{data?.unread > 0 && <b className="count">{data.unread}</b>}</Button>
+      <Button kind="quiet" aria-expanded={open} onClick={() => { if (open) void read(); setOpen(!open); }}>通知{data?.unread > 0 && <b className="count num">{data.unread}</b>}</Button>
       {open && (
         <div className="pop notices">
           <div className="row spread"><b>通知</b><Button kind="quiet" onClick={() => { void read(); setOpen(false); }}>关闭</Button></div>

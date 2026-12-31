@@ -1,35 +1,64 @@
+import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { fmt, since } from './format.ts';
 import { useBatchLinks } from './ticket/batch.ts';
-import { Sla, Status } from './ui.tsx';
+import { Sla, slaUrgency, Status } from './ui.tsx';
 
 export interface Pick { has: (id: number) => boolean; set: (ids: number[], on: boolean) => void }
 
-/** 放不下时只在日期和时间中间换行 */
-const When = ({ at }: { at: string }) => <>{fmt(at).split(' ').map((x, i) => <span key={i}>{i > 0 && ' '}<span className="date">{x}</span></span>)}</>;
+export const Priority = ({ value }: { value: string }) => <span className={value === 'P1' ? 'late' : undefined}>{value}</span>;
+/** 没有派人的用红字 */
+export const Engineer = ({ name, open = true }: { name?: string | null; open?: boolean }) => (name ? <>{name}</> : open ? <span className="late">未派</span> : null);
 
-/** 工单表格，工作台和列表共用。手机上每行变成一张卡片。from 是列表的名字，打开工单后可以接着看下一张 */
-export function TicketTable({ rows, status = true, from = '工单列表', pick }: { rows: any[]; status?: boolean; from?: string; pick?: Pick }) {
-  const link = useBatchLinks(from, rows.map((t) => t.id));
-  const n = pick ? rows.filter((t) => pick.has(t.id)).length : 0;
+/** 工作台和工单列表的前几列。手机上没有表头，每行变成两三行文字 */
+export const TicketHead = ({ due = '截止', pick }: { due?: string; pick?: ReactNode }) => (
+  <>{pick}<th className="c-due">{due}</th><th className="c-left">剩余</th><th className="c-no">单号</th><th className="c-prio">优先级</th><th className="c-title">故障</th><th className="c-site">机房</th></>);
+export function TicketCells({ t, link, due, left, more }: { t: any; link: object; due: ReactNode; left: ReactNode; more?: ReactNode }) {
+  const to = link as { to: string }; // 单号和故障打开的是同一张工单，按 Tab 时只停一次
   return (
-    <div className="table">
-      <table className="cards tickets">
-        <thead><tr><th>{pick && <input type="checkbox" className="pick" aria-label="勾选这一页" checked={n > 0 && n === rows.length} ref={(e) => { if (e) e.indeterminate = n > 0 && n < rows.length; }} onChange={(e) => pick.set(rows.map((t) => t.id), e.target.checked)} />}工单</th><th>机房与设备</th>{status && <th>状态</th>}<th>SLA</th><th>上门</th><th>TAM</th></tr></thead>
-        <tbody>{rows.map((t) => (
-          <tr key={t.id} className={pick?.has(t.id) ? 'picked' : undefined}>
-            <td>
-              {pick && <input type="checkbox" className="pick" aria-label={`勾选 ${t.number}`} checked={pick.has(t.id)} onChange={(e) => pick.set([t.id], e.target.checked)} />}
-              <Link {...link(t.id)}><b>{t.title}</b></Link>
-              <div className="row tight"><small className="mono">{t.sr}</small>{t.priority !== 'P3' && <span className={`tag ${t.priority === 'P1' ? 'bad' : ''}`}>{t.priority}</span>}{t.highRisk && <span className="tag bad">高危</span>}{t.stuck && <span className="tag warn" title={t.stuckReason}>{t.stuck === 'stuck' ? '卡单' : '转单'}</span>}</div>
-            </td>
-            <td>{t.siteName}{t.rack && ` ${t.rack}`}<div><small>{t.projectName}{t.deviceSn && <> <span className="mono">{t.deviceSn}</span></>}</small></div></td>
-            {status && <td><Status value={t.status} /><div><small className="nowrap">{since(t.statusSince)}</small></div></td>}
-            <td><Sla state={t.slaState} due={t.slaDueAt} />{t.slaDueAt && <div><small>截止 <When at={t.slaDueAt} /></small></div>}</td>
-            <td data-l="上门">{t.scheduledAt ? <><When at={t.scheduledAt} /><div><small>{t.engineerName ?? '未派人'}{t.visitSeq > 1 && `，第 ${t.visitSeq} 次`}</small></div></> : <small>{t.partsWaiting ? `等 ${t.partsWaiting} 项备件` : '未预约'}</small>}</td>
-            <td data-l="TAM">{t.tamName ?? <small>未指定</small>}</td>
-          </tr>))}</tbody>
-      </table>
-    </div>
+    <>
+      <td className="c-due num">{due}</td>
+      <td className="c-left num">{left}</td>
+      <td className="c-no"><Link {...to}>{t.sr}</Link></td>
+      <td className="c-prio"><Priority value={t.priority} /></td>
+      <td className="c-title"><Link {...to} tabIndex={-1}>{t.title}</Link>{(t.highRisk || more) && <small>{t.highRisk && <b>高危操作</b>}{t.highRisk && more && <span className="wide">，</span>}{more}</small>}</td>
+      <td className="c-site">{t.siteName}<small>{[t.rack, t.country].filter(Boolean).join('，')}</small></td>
+    </>);
+}
+
+/** 工单表格，工作台的“全部”和工单列表共用。children 是一组或几组 TicketRows */
+export function TicketTable({ children, status = true, all }: { children: ReactNode; status?: boolean; all?: { rows: any[]; pick: Pick } }) {
+  return (
+    <table className="sheet-table tickets">
+      <thead><tr><TicketHead pick={<th className="c-pick">{all && <PickAll {...all} label="勾选这一页" />}</th>} />{status && <th className="c-status">状态</th>}<th className="c-visit">工程师和上门时间</th><th className="c-tam">TAM</th></tr></thead>
+      {children}
+    </table>
+  );
+}
+
+function PickAll({ rows, pick, label }: { rows: any[]; pick: Pick; label: string }) {
+  const n = rows.filter((t) => pick.has(t.id)).length;
+  return <label className="pick-cell"><input type="checkbox" className="pick" aria-label={label} checked={n > 0 && n === rows.length} ref={(e) => { if (e) e.indeterminate = n > 0 && n < rows.length; }} onChange={(e) => pick.set(rows.map((t) => t.id), e.target.checked)} /></label>;
+}
+
+/** 一组工单。from 是列表的名字，打开工单后可以接着看下一张。title 是这一组的标题 */
+export function TicketRows({ rows, status = true, from = '工单列表', pick, title }: { rows: any[]; status?: boolean; from?: string; pick: Pick; title?: ReactNode }) {
+  const link = useBatchLinks(from, rows.map((t) => t.id));
+  return (
+    <tbody>
+      {title && <tr className="group"><th className="c-pick"><PickAll rows={rows} pick={pick} label={`勾选${from}的工单`} /></th><th colSpan={status ? 9 : 8} scope="rowgroup">{title}</th></tr>}
+      {rows.map((t) => {
+        const open = !t.closedAt && !['closed', 'cancelled'].includes(t.status);
+        return (
+          <tr key={t.id} className={`${slaUrgency(t)} ${pick.has(t.id) ? 'picked' : ''}`}>
+            <td className="c-pick"><label className="pick-cell"><input type="checkbox" className="pick" aria-label={`勾选 ${t.number}`} checked={pick.has(t.id)} onChange={(e) => pick.set([t.id], e.target.checked)} /></label></td>
+            <TicketCells t={t} link={link(t.id)} due={fmt(t.slaDueAt)} left={<Sla state={t.slaState} due={t.slaDueAt} />}
+              more={<>{t.stuck && <b title={t.stuckReason}>{t.stuck === 'stuck' ? '卡单' : '转单'}</b>}<span className="wide">{t.stuck && '，'}{t.projectName}{t.deviceSn && `，${t.deviceSn}`}</span></>} />
+            {status && <td className="c-status"><Status value={t.status} /><small>已 {since(t.statusSince)}</small></td>}
+            <td className="c-visit"><Engineer name={t.engineerName} open={open} /><small className="num">{t.scheduledAt ? `${fmt(t.scheduledAt)}${t.visitSeq > 1 ? `，第 ${t.visitSeq} 次` : ''}` : t.partsWaiting ? `等 ${t.partsWaiting} 项备件` : open ? '未预约' : ''}</small></td>
+            <td className="c-tam">{t.tamName ?? '未指定'}</td>
+          </tr>);
+      })}
+    </tbody>
   );
 }

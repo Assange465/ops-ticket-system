@@ -1,0 +1,139 @@
+/* 紧凑表格风格：顶部菜单、底部状态栏，和 .sheet 里的页面（工作台、工单列表、工单页、我的上门）。
+   做法见 docs/usage-logic.md 的“外观”。窗口里的内容不套 .sheet 的按钮样式，仍用 styles.css 的 */
+
+/* 顶部一行：系统名、菜单、查找、通知、用户名 */
+.topbar { position: relative; z-index: 10; display: flex; align-items: center; gap: 0 12px; height: 48px; padding: 0 16px; background: var(--sunken); border-bottom: 1px solid var(--line); }
+.brand { flex: none; color: var(--ink); text-decoration: none; font-weight: 700; font-size: var(--l); }
+.nav { position: relative; flex: 1 1 0; display: flex; height: 48px; }
+.nav-sizes { position: absolute; visibility: hidden; display: flex; width: max-content; height: 0; overflow: hidden; pointer-events: none; }
+.nav-item, .btn.nav-item, .btn.nav-item:hover:not(:disabled) { display: inline-flex; align-items: center; flex: none; height: 48px; padding: 0 9px; border: 0; border-block: 3px solid transparent; border-radius: 0; background: none; color: var(--ink); text-decoration: none; white-space: nowrap; }
+.nav-item:hover, .btn.nav-item:hover:not(:disabled) { text-decoration: underline; text-underline-offset: 4px; }
+.nav-item.active, .btn.nav-item.active, .btn.nav-item.active:hover:not(:disabled) { font-weight: 700; border-bottom-color: var(--brand); }
+.nav-item:focus-visible, .bar .tabs :focus-visible { outline-offset: -3px; }
+.nav .menu { right: auto; left: 0; max-height: calc(100dvh - 120px); overflow-y: auto; }
+.menu-group { display: grid; } .menu-group + .menu-group { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 4px; } .menu-group > small { padding: 4px 12px 0; } .menu .btn.active { font-weight: 700; }
+.topbar-end { flex: none; display: flex; align-items: center; gap: 4px; } .topbar-end .btn { padding-inline: 8px; } .topbar-end .btn.quiet:hover { background: none; text-decoration: underline; text-underline-offset: 4px; }
+.topbar .find-btn { justify-content: space-between; width: 150px; margin-right: 4px; padding-inline: 10px; background: var(--surface); color: var(--dim); } .find-btn kbd { font: inherit; font-size: var(--s); }
+
+/* 底部状态栏 */
+.statusbar { display: flex; align-items: center; justify-content: space-between; gap: 0 24px; min-height: 30px; padding: 4px 16px; background: var(--sunken); border-top: 1px solid var(--line); font-size: var(--s); color: var(--dim); }
+.statusbar b { color: var(--ink); font-weight: 600; } .statusbar b.late { color: var(--bad); } .statusbar b.soon { color: var(--warn); }
+.status-info, .clocks { display: flex; flex-wrap: wrap; gap: 0 18px; } .clocks { justify-content: flex-end; }
+
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.late { color: var(--bad); font-weight: 600; } .soon { color: var(--warn); font-weight: 600; } .sla { white-space: nowrap; }
+.link, .btn.link { font: inherit; background: none; border: 0; padding: 0; color: var(--brand); text-decoration: none; cursor: pointer; } .link:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+/* 页面铺满，不套卡片 */
+main:has(.sheet) { padding: 0; gap: 0; }
+.sheet { flex: 1 0 auto; display: flex; flex-direction: column; } .sheet > * { flex-shrink: 0; }
+.sheet a { text-decoration: none; } .sheet a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.sheet .tag:not(dialog *) { padding: 0; background: none; color: inherit; font-size: inherit; } .sheet .tag + .tag:not(dialog *) { margin-left: 10px; }
+
+/* 第一行：分类和数量、筛选、建单 */
+.bar { display: flex; align-items: center; gap: 0 20px; min-height: 48px; padding: 0 16px; border-bottom: 1px solid var(--line); }
+.bar .tabs { flex: 0 1 auto; gap: 0; border: 0; margin-left: -9px; } .bar .tabs a, .bar .tabs button { display: inline-flex; align-items: center; gap: 4px; min-height: 47px; padding: 0 9px; border-block: 3px solid transparent; color: var(--ink); white-space: nowrap; }
+.bar .tabs a:hover { text-decoration: none; } .bar .tabs .num { color: var(--dim); font-weight: 400; } .bar .tabs [aria-selected=true], .bar .tabs [aria-current] { font-weight: 700; border-bottom-color: var(--brand); }
+.bar-filters { flex: none; display: flex; align-items: center; gap: 0 14px; } .bar-filters select { width: auto; } .bar > .btn.primary { flex: none; margin-left: auto; }
+.bar-note { padding: 8px 16px; }
+.totals { display: flex; flex-wrap: wrap; gap: 4px 20px; padding: 8px 16px; border-bottom: 1px solid var(--line); } .totals a { color: var(--ink); }
+
+/* 工单列表的筛选 */
+.filter-strip { display: grid; gap: 8px; padding: 8px 16px; border-bottom: 1px solid var(--line); }
+.filter-line { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; } .filter-line > input[type=search] { flex: 1 1 160px; max-width: 340px; }
+.filter-line > .field { display: flex; align-items: center; gap: 6px; } .filter-line > .field > label { font-weight: 400; color: var(--dim); white-space: nowrap; } .filter-line > .field > :is(select, .many-btn) { width: 92px; }
+.filter-line > .row { gap: 4px 14px; } .filter-line > details > summary { color: var(--brand); } .filter-line > details > summary::before { content: none; } .filter-line > details > summary::after { content: " ▾"; } .filter-line > details[open] > summary::after { content: " ▴"; } .filter-line > details[open] { flex-basis: 100%; } .filter-line .many-list { left: auto; right: 0; }
+
+/* 表格：只有横线。文字优先在标点后面换行，不拆开词语。急的行左边有竖条，文字里也写明，不只靠颜色 */
+.sheet-table { table-layout: fixed; line-height: 1.4; }
+.sheet-table th, .sheet-table td { padding: 5px 8px; border: 0; vertical-align: middle; overflow-wrap: anywhere; } .sheet-table tr > :first-child { padding-left: 16px; } .sheet-table tr > :last-child { padding-right: 16px; }
+.sheet-table thead th { z-index: 1; height: 32px; font-weight: 400; background: var(--surface); box-shadow: inset 0 -1px var(--line); }
+.sheet-table tbody tr { height: 48px; } .sheet-table tbody tr.sub { height: 36px; } .sheet-table tbody { border-bottom: 1px solid var(--line); } .tickets tbody tr { border-bottom: 1px solid var(--line); }
+.sheet-table tbody tr:hover { background: none; } .todo-sheet tbody:hover, .tickets tbody tr:not(.group):hover { background: var(--sunken); }
+.sheet-table td > small, .sheet-table .c-step small { display: block; } .sheet-table b { font-weight: 600; } .sheet-table .group small { font-weight: 400; }
+.sheet-table .c-due > small { white-space: nowrap; font-variant-numeric: normal; } .sheet-table :is(.c-title, .c-step, .c-who) { word-break: keep-all; } .sheet-table .c-title a { color: var(--ink); } .sheet-table :is(.c-left, .c-prio) { white-space: nowrap; }
+.todo-sheet tbody.late > tr > :first-child, .tickets tr.late > :first-child { box-shadow: inset 4px 0 var(--bad-bar); } .todo-sheet tbody.soon > tr > :first-child, .tickets tr.soon > :first-child { box-shadow: inset 4px 0 var(--warn-bar); }
+/* 行上的 late、soon 只管竖条，文字的颜色由单元格自己定 */
+.sheet-table :is(tbody, tr):is(.late, .soon), .job-card:is(.late, .soon), .next:is(.late, .soon), .todo-list > li:is(.late, .soon) { color: inherit; font-weight: inherit; }
+.sheet-table .gone, .mark { color: var(--dim); }
+.tickets .group { background: var(--sunken); } .tickets .group th { position: static; height: 34px; background: none; color: var(--ink); font-size: var(--m); font-weight: 400; } .tickets .group > :last-child > * { margin-right: 14px; } .sheet-table tbody tr.group { height: 34px; }
+.tickets .picked { background: var(--sunken); } .pick-cell { display: grid; place-items: center start; } input.pick { width: 16px; height: 16px; margin: 0; cursor: pointer; }
+.c-pick { width: 40px; } .c-due { width: 128px; } .c-left { width: 126px; } .c-no { width: 128px; } .c-prio { width: 54px; } .c-title { width: 15%; } .c-site { width: 126px; } .c-who { width: 72px; } .c-acts { width: 150px; } .c-status { width: 98px; } .c-visit { width: 140px; } .c-tam { width: 82px; } .tickets .c-title { width: auto; }
+/* 宽的窗口：多出来的宽度分给各列，不全堆在一列里 */
+@media (min-width: 1600px) { .c-due, .c-left { width: 140px; } .c-no { width: 160px; } .c-prio { width: 64px; } .c-title { width: 16%; } .c-site { width: 170px; } .c-who { width: 110px; } .c-acts { width: 180px; } .tickets :is(.c-title, .c-site) { width: auto; } .c-status { width: 140px; } .c-visit { width: 190px; } .c-tam { width: 110px; } }
+@media (min-width: 1400px) { .cols.flow { grid-template-columns: minmax(0, 2fr) minmax(340px, 1fr); } }
+.sheet > .pager { padding: 8px 16px; } .sheet > .bulk { margin-top: auto; }
+.todo-fresh { position: sticky; top: 4px; height: 0; z-index: 3; display: grid; justify-items: center; }
+
+/* 操作：蓝色文字，不用实心按钮。窗口里和手机上仍然有边框，好点 */
+.acts { display: flex; flex-wrap: wrap; gap: 0 14px; }
+@media (min-width: 861px) {
+  .sheet .btn:not(.primary, .menu *, dialog *), .sheet :is(.acts, .flow, .manual) .btn.primary:not(dialog *, .next *) { min-height: 28px; padding: 2px 0; border: 0; background: none; color: var(--brand); white-space: nowrap; }
+  .sheet .btn:not(.primary, .menu *, dialog *):hover:not(:disabled), .sheet :is(.acts, .flow, .manual) .btn.primary:not(dialog *, .next *):hover { text-decoration: underline; text-underline-offset: 3px; }
+  .sheet .bulk, .sheet .flow .row, .sheet .next .row, .sheet .manual .row { column-gap: 14px; }
+  .sheet .stack > .btn:not(dialog *) { justify-self: start; }
+  .todo-fresh .btn.plain:not(dialog *) { min-height: 32px; padding: 4px 14px; border: 1px solid var(--line-strong); background: var(--surface); }
+}
+.sheet .btn.danger:not(dialog *, .menu *) { color: var(--ink); border-color: var(--line-strong); }
+
+/* 手工待办。左边两列和上面的表格对齐 */
+.manual > .head { min-height: 40px; padding-block: 4px; border-bottom: 1px solid var(--line); background: var(--sunken); align-items: center; } .manual h2, .flow h2 { font-size: var(--m); }
+.todo-list > li { display: grid; grid-template-columns: 90px 114px minmax(0, 1fr) auto; gap: 0 16px; align-items: center; min-height: 48px; padding: 5px 16px; border-bottom: 1px solid var(--line); } .todo-list > li.late { box-shadow: inset 4px 0 var(--bad-bar); } .todo-list > li.soon { box-shadow: inset 4px 0 var(--warn-bar); }
+.todo-list .due { display: contents; } .todo-list .due > small:only-child { grid-column: 1 / 3; } .todo-list .due > small { order: 1; color: inherit; font-size: var(--m); } .todo-list .due > span { order: 2; } .todo-list .what { order: 3; } .todo-list .acts { order: 4; } .todo-list .note { order: 5; grid-column: 1 / -1; }
+.todo-list .what > b { font-weight: 400; } .todo-list .info { display: flex; flex-wrap: wrap; gap: 0 10px; } .todo-list .info:empty { display: none; } .todo-list .what > .pre { display: block; }
+.ticket-todos .todo-list > li { grid-template-columns: auto minmax(0, 1fr); min-height: 0; padding: 6px 0; } .ticket-todos .todo-list > li:is(.late, .soon) { padding-left: 12px; } .ticket-todos .todo-list > li:last-child { border: 0; } .ticket-todos .todo-list :is(.what, .acts) { order: 0; grid-column: 1 / -1; } .ticket-todos .todo-list .acts { order: 4; } .ticket-todos .menu { left: 0; right: auto; }
+
+/* 工单页 */
+.batch { display: flex; flex-wrap: wrap; gap: 0 14px; align-items: center; min-height: 34px; padding: 2px 16px; background: var(--sunken); border-bottom: 1px solid var(--line); font-size: var(--s); } .batch .grow { flex: 1 1 auto; }
+.ticket-head { display: grid; gap: 6px; padding: 12px 16px; } .ticket-head .head .row { column-gap: 14px; } .facts { display: flex; flex-wrap: wrap; gap: 2px 18px; }
+.steps { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 2px 8px; font-size: var(--s); color: var(--dim); } .steps li:not(:last-child)::after { content: "›"; margin-left: 8px; color: var(--dim); font-weight: 400; } .steps .current { color: var(--ink); font-weight: 700; } .steps .done { color: var(--ink); }
+.ticket .next { padding: 10px 16px; border: solid var(--line); border-width: 1px 0; border-radius: 0; background: var(--sunken); } .next.late { box-shadow: inset 4px 0 var(--bad-bar); } .next.soon { box-shadow: inset 4px 0 var(--warn-bar); } .next .step > div > .pre { font-size: var(--l); }
+.flow { gap: 0; padding: 0 16px; } .flow > .stack { gap: 0; align-self: stretch; align-content: start; }
+.flow .panel { border: 0; border-bottom: 1px solid var(--line); border-radius: 0; padding: 12px 0; } .flow .panel > header { margin-bottom: 6px; } .flow .lines > li { padding: 7px 0; } .flow .panel > .stack { gap: 10px; }
+.flow .visit { gap: 8px; padding: 10px 0; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; } .flow .progress > li { border-bottom-style: solid; }
+.sheet .checks .ok, .sheet .checks .bad { color: inherit; } .sheet .checks .bad { font-weight: 400; }
+@media (min-width: 1001px) { .flow > .stack:first-child { padding-right: 20px; } .flow > .stack + .stack { padding-left: 20px; border-left: 1px solid var(--line); } }
+
+/* 我的上门：每件两三行文字，展开后当前的按钮一直在屏幕下边 */
+.field-page { max-width: 640px; width: 100%; } .day h2 { padding: 5px 16px; background: var(--sunken); border-bottom: 1px solid var(--line); font-size: var(--s); }
+.job-card { scroll-margin-top: 0; padding: 0 16px; border-bottom: 1px solid var(--line); } .job-card.late { box-shadow: inset 4px 0 var(--bad-bar); } .job-card.soon { box-shadow: inset 4px 0 var(--warn-bar); }
+.job { all: unset; box-sizing: border-box; width: 100%; cursor: pointer; display: grid; gap: 2px; padding: 10px 0; } .job:focus-visible { outline: 2px solid var(--brand); outline-offset: -1px; } .job > .row { flex-wrap: nowrap; } .job .sla, .fold { flex: none; } .fold { color: var(--dim); } .next-hint { color: var(--ink); }
+.job-card > .stack { padding-bottom: 12px; } .job-card .lines > li { padding: 7px 0; } .job-card .visit { background: none; } .job-card .panel { padding: 12px 0; border: 0; }
+.job-bar { position: sticky; bottom: 0; z-index: 2; display: grid; gap: 8px; margin: 0 -16px 0 -12px; padding: 10px 16px 12px 12px; background: var(--surface); border-top: 1px solid var(--line-strong); }
+.job-main { display: grid; gap: 8px; } .job-main .btn { width: 100%; min-height: 48px; } .job-bar > .row > .btn, .job-bar > .row > .stack > .btn { flex: 1 1 auto; } .job-bar .pop-host { margin-left: auto; }
+.cols.flow { padding-bottom: 32px; }
+/* 提示放上面，不挡吸在下边的按钮 */
+body:has(.job-bar) .toasts { bottom: auto; top: 108px; }
+
+/* 1000 像素以下放不下所有的列：没有表头，每行变成两三行文字 */
+@media (max-width: 1000px) {
+  .sheet-table, .sheet-table tbody { display: block; } .sheet-table thead { display: none; }
+  .sheet-table tbody tr { position: relative; display: flex; flex-wrap: wrap; gap: 2px 12px; align-items: baseline; height: auto; padding: 10px 16px; } .sheet-table tbody tr.sub { height: auto; padding-top: 0; }
+  .sheet-table tr > td, .sheet-table tr > :first-child, .sheet-table tr > :last-child { display: block; width: auto; padding: 0; } .sheet-table td:empty, .sheet-table .c-blank { display: none; }
+  .sheet-table td > small { display: inline; } .sheet-table td:is(.c-site, .c-title, .c-visit, .c-due) > small { margin-left: 8px; }
+  .todo-sheet tbody:is(.late, .soon) > tr > :first-child, .tickets tr:is(.late, .soon) > :first-child { box-shadow: none; } .todo-sheet tbody.late, .tickets tr.late { box-shadow: inset 4px 0 var(--bad-bar); } .todo-sheet tbody.soon, .tickets tr.soon { box-shadow: inset 4px 0 var(--warn-bar); }
+  .sheet-table .wide { display: none; } .c-left { order: 1; } .c-due { order: 2; color: var(--dim); } .c-prio { order: 3; } .c-no { order: 4; margin-left: auto; } .c-due, .c-no { font-size: var(--s); }
+  .sheet-table tbody tr:not(.group, .sub)::before { content: ""; order: 5; flex-basis: 100%; } .c-title { order: 6; } .c-site { order: 7; color: var(--dim); }
+  .sheet-table tbody tr:not(.group, .sub)::after { content: ""; order: 8; flex-basis: 100%; } .c-step { order: 9; flex: 1 1 0; } .c-who { order: 10; } .sheet-table .c-acts { order: 11; flex: 1 0 100%; }
+  .tickets .c-title { font-weight: 600; } .tickets .c-title > small { font-weight: 400; } .c-status { order: 9; } .c-visit { order: 10; } .c-tam { order: 11; margin-left: auto; } .c-tam::before { content: "TAM "; color: var(--dim); font-size: var(--s); } .sheet-table .c-status > small { margin-left: 6px; }
+  .tickets tbody tr:not(.group) { padding-left: 48px; } .tickets td.c-pick { position: absolute; left: 0; top: 0; } .tickets .pick-cell { width: 48px; height: 44px; place-items: center; }
+  .sheet-table tbody tr.group { align-items: center; height: auto; padding-block: 4px; } .tickets .group th { height: auto; padding: 0; } .tickets .group .pick-cell { width: 32px; height: 32px; margin-left: -8px; }
+}
+@media (max-width: 1000px) { .bar { flex-wrap: wrap; padding-block: 0 4px; } .bar .tabs { flex: 1 0 auto; } }
+
+/* 手机：按钮有边框，至少 44 像素高 */
+@media (max-width: 860px) {
+  .topbar { flex-wrap: wrap; height: auto; padding: 4px 14px 0; } .topbar-end { margin-left: auto; } .topbar .find-btn { width: auto; min-height: 36px; } .find-btn kbd { display: none; } .topbar-end .btn { min-height: 40px; }
+  .nav { order: 3; flex: 1 0 100%; height: 44px; margin-left: -9px; } .nav-item, .btn.nav-item, .btn.nav-item:hover:not(:disabled) { height: 44px; min-height: 0; }
+  .nav .menu { left: auto; right: 0; }
+  .statusbar .clocks { display: none; } .statusbar:has(.status-info:empty) { display: none; }
+  .bar { gap: 4px 12px; padding: 0 14px 8px; } .bar .tabs { flex: 1 0 100%; } .bar .tabs :is(a, button) { flex: none; min-height: 44px; } .bar .tabs.views { flex: 1 1 100%; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; } .bar-filters { flex: 1 1 0; } .bar-filters .check { font-size: var(--s); } .bar-filters .link { min-height: 44px; display: inline-flex; align-items: center; } .bar .btn.primary { padding-inline: 18px; }
+  .bar .tabs button { padding: 0 8px; }
+  .sheet .btn:not(.primary, .menu *, dialog *, .danger), .sheet :is(.acts, .flow, .manual) .btn.primary:not(dialog *, .next *) { background: var(--surface); border-color: var(--line-strong); color: var(--brand); }
+  .acts { gap: 8px; } .sheet-table .c-acts .acts { margin-top: 6px; } .filter-strip { padding: 8px 14px; } .filter-strip summary { min-height: 32px; align-content: center; color: var(--brand); } .field.many { display: grid; }
+  .batch { gap: 6px 8px; padding: 6px 14px; } .batch .btn { font-size: var(--s); padding-inline: 12px; }
+  .todo-list > li { grid-template-columns: auto auto minmax(0, 1fr); gap: 4px 12px; padding: 10px 16px; } .todo-list .due > span { order: 1; } .todo-list .due > small { order: 2; color: var(--dim); font-size: var(--s); } .todo-list .what { order: 0; grid-column: 1 / -1; } .todo-list .acts { grid-column: 1 / -1; } .todo-list .menu { left: 0; right: auto; }
+  .manual > .head { flex-wrap: wrap; } .sheet-table .c-status > small { display: none; }
+  .sheet-table tbody tr { column-gap: 9px; padding-inline: 14px; } .tickets tbody tr:not(.group) { padding-left: 42px; } .tickets .pick-cell { width: 44px; } .sheet-table .c-visit > small { margin-left: 5px; } .sheet-table .num { font-variant-numeric: normal; }
+}
+@media (max-width: 400px) { .topbar { gap: 0 6px; } .bar .tabs button { padding: 0 6px; } }

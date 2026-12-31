@@ -11,7 +11,7 @@ import { useSession } from '../session.tsx';
 import { Missing, pickIds, stepText, usePick, useStep } from '../ticket/field.tsx';
 import { More } from '../ticket/More.tsx';
 import { takeable } from '../ticket/tasks.ts';
-import { Button, Empty, ErrorNote, Loading, Sla } from '../ui.tsx';
+import { Button, Empty, ErrorNote, Loading, Sla, slaUrgency } from '../ui.tsx';
 import { AccessFor } from '../AccessFor.tsx';
 import { VendorAnalysis } from '../VendorAnalysis.tsx';
 import { VisitChecklist } from '../VisitChecklist.tsx';
@@ -41,11 +41,11 @@ export function Field() {
   const groups = groupBy(rows, groupOf);
   const keys = [...groups.keys()].sort((a, b) => (rank(a) < rank(b) ? -1 : 1));
   return (
-    <div className="field-page">
-      <h1>我的上门</h1>
+    <div className="sheet field-page">
+      <h1 className="sr-only">我的上门</h1>
       {s.user.roles.every((r) => r === 'l1') && <ManualTodos />}
       {!rows.length && <Empty>现在没有派给你的上门</Empty>}
-      {keys.map((k) => <section key={k} className="stack tight"><h2>{/^\d/.test(k) ? `${k.slice(5)} ${weekday(k)}` : k}</h2>
+      {keys.map((k) => <section key={k} className="day"><h2>{/^\d/.test(k) ? `${k.slice(5)} ${weekday(k)}` : k}</h2>
         {groups.get(k)!.map((r) => <Card key={r.id} r={r} day={/^\d|今天/.test(k)} open={open === r.id} toggle={() => setOpen(open === r.id ? null : r.id)} />)}</section>)}
     </div>
   );
@@ -55,13 +55,12 @@ function Card({ r, day, open, toggle }: { r: any; day: boolean; open: boolean; t
   const away = siteTime(r.scheduledAt, r.siteTimezone);
   const at = !r.scheduledAt ? '待定' : `${away ? '当地 ' : ''}${day ? fmtClock(r.scheduledAt, r.siteTimezone) : fmt(r.scheduledAt, r.siteTimezone)}`;
   return (
-    <article className="panel job-card">
+    <article className={`job-card ${slaUrgency(r)}`}>
       <button type="button" className="job" aria-expanded={open} onClick={toggle}>
         <span className="row spread"><b>{at} {r.siteName}</b><Sla state={r.slaState} due={r.slaDueAt} /></span>
-        <span>{r.title}</span>
+        <span className="row spread"><span>{r.title}{r.highRisk && <b>，高危操作</b>}{r.seq > 1 && `，第 ${r.seq} 次`}{r.reviewRequired === false && '，免审核'}</span><span className="fold" aria-hidden>{open ? '▴' : '▾'}</span></span>
         {away && <small>系统时间 {dayOf(r.scheduledAt) === dayOf(r.scheduledAt, r.siteTimezone) ? fmtClock(r.scheduledAt) : fmt(r.scheduledAt)}</small>}
-        <span className="row">{!open && <small>{place(r)}</small>}{r.highRisk && <span className="tag bad">高危操作</span>}{r.reviewRequired === false && <span className="tag ok">免审核</span>}{r.seq > 1 && <span className="tag">第 {r.seq} 次</span>}</span>
-        {!open && <span className="next-hint">下一步：{nextOf(r)}</span>}
+        {!open && <small>{place(r) && `${place(r)}。`}<span className="next-hint">{nextOf(r)}</span></small>}
       </button>
       {open && <Job ticketId={r.ticketId} visitId={r.id} />}
     </article>

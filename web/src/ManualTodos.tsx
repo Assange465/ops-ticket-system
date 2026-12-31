@@ -3,7 +3,7 @@ import { Link } from 'react-router';
 import { ApiError, useAction, useApi } from './api.ts';
 import { findTicket } from './findTicket.ts';
 import { Form, useFields } from './form.tsx';
-import { addDays, dayOf, fmt, fromInput, span, today, toInput } from './format.ts';
+import { addDays, fmt, fromInput, span, today, toInput, urgency } from './format.ts';
 import { PersonPicker } from './PersonPicker.tsx';
 import { useSession } from './session.tsx';
 import { More } from './ticket/More.tsx';
@@ -28,12 +28,12 @@ export function ManualTodos({ view = 'open', scope = 'mine' }: { view?: 'open' |
   const rows = all ? data.rows : data.rows.slice(0, SHOW);
   const total = done ? data.total.done : data.total[view];
   return (
-    <section className="stack tight">
-      <div className="head keep todo-head"><h2>{view === 'assigned' ? '交给别人的待办' : '手工待办'} <span className="dim num">{data.total[view]}</span></h2>
+    <section className="manual">
+      <div className="bar-note head keep"><h2>{view === 'assigned' ? '交给别人的待办' : '手工待办'} <span className="dim num">{data.total[view]}</span></h2>
         {view === 'open' && <div className="row"><Check label="看已完成的" checked={done} onChange={(e) => { setDone(e.target.checked); setAll(false); }} /><Button onClick={() => setDialog(<TodoForm canAssign={data.canAssign} onClose={close} />)}>记一件</Button></div>}</div>
-      {rows.length > 0 ? <ul className="todo-list">{rows.map((m) => <Row key={m.id} m={m} canAssign={data.canAssign} open={setDialog} />)}</ul> : <p className="dim">{done ? '最近 30 天没有完成的待办' : '没有要做的'}</p>}
-      {data.rows.length > SHOW && <div><Button kind="quiet" onClick={() => setAll(!all)}>{all ? '收起' : `全部显示，还有 ${data.rows.length - SHOW} 件`}</Button></div>}
-      {all && total > data.rows.length && <p className="dim">还有 {total - data.rows.length} 件没有列出来</p>}
+      {rows.length > 0 ? <ul className="todo-list">{rows.map((m) => <Row key={m.id} m={m} canAssign={data.canAssign} open={setDialog} />)}</ul> : <p className="dim bar-note">{done ? '最近 30 天没有完成的待办' : '没有要做的'}</p>}
+      {data.rows.length > SHOW && <div className="bar-note"><Button kind="quiet" onClick={() => setAll(!all)}>{all ? '收起' : `全部显示，还有 ${data.rows.length - SHOW} 件`}</Button></div>}
+      {all && total > data.rows.length && <p className="dim bar-note">还有 {total - data.rows.length} 件没有列出来</p>}
       {dialog}
     </section>
   );
@@ -59,13 +59,13 @@ function Row({ m, canAssign, open, onTicket }: { m: ManualTodo; canAssign: boole
   const finish = async (done: boolean) => { if (await a.run('POST', `/manual-todos/${m.id}/done`, { done })) toast(done ? '已完成，勾选“看已完成的”可以恢复' : '已恢复'); };
   const others = m.ownerId !== s.user.id;
   return (
-    <li>
-      <div><b>{m.title}</b>
-        <div className="info">{others && <span className="tag info">{m.ownerName}</span>}
+    <li className={m.doneAt ? '' : urgency(m.dueAt)}>
+      <div className="what"><b>{m.title}</b>
+        <div className="info">{others && <small>{m.ownerName}负责</small>}
           {!onTicket && m.ticketId && <small><Link to={`/tickets/${m.ticketId}`}>{m.ticketNumber}</Link> {m.ticketTitle}</small>}
           {m.createdBy !== m.ownerId && <small>{m.createdBy === s.user.id ? '我' : m.createdByName}交办</small>}</div>
         {m.note && <small className="pre">{m.note}</small>}</div>
-      {m.doneAt ? <div className="due"><span className="tag ok">已完成</span><small>{m.doneByName} {fmt(m.doneAt)}</small></div> : <Due at={m.dueAt} />}
+      {m.doneAt ? <div className="due"><span>已完成</span><small>{m.doneByName} {fmt(m.doneAt)}</small></div> : <Due at={m.dueAt} />}
       <div className="acts">
         {m.canFinish && <Button kind={!m.doneAt && !others ? 'primary' : 'plain'} busy={a.busy} onClick={() => void finish(!m.doneAt)}>{m.doneAt ? '恢复' : '完成'}</Button>}
         {m.canEdit && <More>{!m.doneAt && <Button onClick={() => open(<TodoForm old={m} canAssign={canAssign} onClose={close} />)}>修改</Button>}<Button kind="danger" onClick={() => open(<Remove m={m} onClose={close} />)}>删除</Button></More>}
@@ -78,7 +78,7 @@ function Row({ m, canAssign, open, onTicket }: { m: ManualTodo; canAssign: boole
 function Due({ at }: { at: string | null }) {
   if (!at) return <div className="due"><small>没有截止时间</small></div>;
   const left = Date.parse(at) - Date.now();
-  return <div className="due"><span className={`tag ${left < 0 ? 'bad' : dayOf(at) === today() ? 'warn' : ''}`}>{left < 0 ? '过了' : '剩'} {span(left)}</span><small>{fmt(at)}</small></div>;
+  return <div className="due num"><span className={urgency(at)}>{left < 0 ? '过了' : '剩'} {span(left)}</span><small>{fmt(at)}</small></div>;
 }
 
 function Remove({ m, onClose }: { m: ManualTodo; onClose: () => void }) {

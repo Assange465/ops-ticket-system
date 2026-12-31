@@ -11,11 +11,11 @@ export const today = () => dayOf(new Date());
 export const addDays = (day: string, n: number) => new Date(Date.parse(day + 'T00:00:00Z') + n * 86400_000).toISOString().slice(0, 10);
 export const weekday = (day: string) => '周' + '日一二三四五六'[new Date(day + 'T00:00:00Z').getUTCDay()];
 
-/** 12-31 14:05；不是今年时带年份 */
+/** 12-31 14:05。离现在半年以上才带年份，跨年前后的日期不用写成两行 */
 export function fmt(v: string | Date | null | undefined, zone?: string): string {
   if (!v) return '';
   const p = partsOf(new Date(v), zone);
-  const y = p.year === partsOf(new Date(), zone).year ? '' : p.year + '-';
+  const y = Math.abs(new Date(v).getTime() - Date.now()) < 183 * 86400_000 ? '' : p.year + '-';
   return `${y}${p.month}-${p.day} ${p.hour}:${p.minute}`;
 }
 /** 机房当地的时间，例如“当地 12-31 09:00”。和系统时间一样时返回空，不用重复显示。 */
@@ -47,6 +47,13 @@ export function span(ms: number): string {
   const h = Math.floor(m / 60);
   if (h < 48) return m % 60 && h < 10 ? `${h} 小时 ${m % 60} 分` : `${h} 小时`;
   return `${Math.floor(h / 24)} 天`;
+}
+/** 急不急：超时是 late，3 小时内到期是 soon。页面上只有这两种情况用颜色 */
+const SOON = 3 * 3600_000;
+export function urgency(at: string | null | undefined): '' | 'soon' | 'late' {
+  if (!at) return '';
+  const left = Date.parse(at) - Date.now();
+  return left < 0 ? 'late' : left <= SOON ? 'soon' : '';
 }
 export const since = (v: string) => span(Date.now() - Date.parse(v));
 
