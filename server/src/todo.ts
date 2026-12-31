@@ -3,7 +3,7 @@ import { DateTime } from 'luxon';
 import { analysisTodos } from './analysis.ts';
 import { checklistTodos } from './checklists.ts';
 import { config } from './config.ts';
-import { crewSql, engineers, engineersSql, everyone } from './crew.ts';
+import { crewSql, engineers, engineersSql, everyone, went } from './crew.ts';
 import { many, one, pool, type Db, type Row } from './db.ts';
 import { conflict, forbidden } from './errors.ts';
 import { notify } from './notify.ts';
@@ -148,12 +148,12 @@ export function ticketTodos(t: Facts, people: Map<number, Person>, now: Date): T
   }
   for (const x of t.visits) {
     if (x.reviewStatus === 'pending') {
-      const went = engineers(x);
-      const pick = [t.l2Id, x.supportId].find((id) => !went.includes(id) && active(id, 'l2'));
-      add('review', x.id, { role: 'l2', owners: pick ? [pick] : [], except: went.length ? went : undefined, action: 'review', visitId: x.id, since: x.leftAt ?? t.statusSince, text: `${nameOf(x.engineerId)}第 ${x.seq} 次上门等审核` });
+      const onsite = went(x);
+      const pick = [t.l2Id, x.supportId].find((id) => !onsite.includes(id) && active(id, 'l2'));
+      add('review', x.id, { role: 'l2', owners: pick ? [pick] : [], except: onsite.length ? onsite : undefined, action: 'review', visitId: x.id, since: x.leftAt ?? t.statusSince, text: `${nameOf(x.engineerId)}第 ${x.seq} 次上门等审核` });
     } else if (x.reviewStatus === 'returned') {
-      const went = engineers(x).filter((id) => active(id));
-      const who = went.length ? went : active(x.supportId) ? [x.supportId as number] : [];
+      const workers = engineers(x).filter((id) => active(id));
+      const who = workers.length ? workers : active(x.supportId) ? [x.supportId as number] : [];
       add('rework', x.id, { ...(who.length ? { owners: who, role: 'l1' as Role } : tam), visitId: x.id, since: x.reviewedAt ?? t.statusSince, text: `审核退回，需要补充：${short(x.reviewNote)}` });
     }
   }

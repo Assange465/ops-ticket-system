@@ -51,6 +51,8 @@ export async function saveCrew(db: Db, visitId: number, crew: CrewInput[]): Prom
 
 export const names = (crew: CrewMember[], role: CrewRole) => crew.filter((c) => c.role === role).map((c) => c.name).join('、') || null;
 export const engineers = (v: Row): number[] => (v.crew as CrewMember[]).filter((c) => c.role !== 'support').map((c) => c.userId);
+/** 去过现场的人：工程师，以及填了工时的现场支持。他们不能审核这次上门 */
+export const went = (v: Row): number[] => (v.crew as CrewMember[]).filter((c) => c.role !== 'support' || c.minutes !== null).map((c) => c.userId);
 export const everyone = (v: Row): number[] => (v.crew as CrewMember[]).map((c) => c.userId);
 export const minutesBetween = (from: Date, to: Date) => Math.max(0, Math.round((to.getTime() - from.getTime()) / 60_000));
 

@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { useApi } from '../api.ts';
+import { Member } from '../Crew.tsx';
+import { CREW_ROLE, planned, type CrewMember } from '../crewData.ts';
 import { ArriveDialog, PartDialog, TimesDialog } from '../dialogs.tsx';
 import { dayOf, fmt, fmtClock, groupBy, inline, PART, siteTime, weekday } from '../format.ts';
 import { Gallery } from '../Photos.tsx';
+import { useSession } from '../session.tsx';
 import { Missing, pickIds, stepText, usePick, useStep } from '../ticket/field.tsx';
 import { More } from '../ticket/More.tsx';
 import { takeable } from '../ticket/tasks.ts';
@@ -80,6 +83,8 @@ function Steps({ t, v, open, close, refresh }: { t: any; v: any; open: (d: React
   const shown = step.step ? pickIds(t, step.step) : [];
   const can = takeable(t).map((p) => p.id);
   const parts = t.parts.filter((p: any) => p.status !== 'cancelled');
+  const me = useSession().user.id;
+  const mates = (v.crew as CrewMember[]).filter((c) => c.userId !== me);
   const box = useRef<HTMLDivElement>(null);
   // 点的是靠下的一张时往上移，展开后能看到内容。点了“我到了”会换到“正在现场”那一组，也跟着移过去
   useEffect(() => {
@@ -92,7 +97,9 @@ function Steps({ t, v, open, close, refresh }: { t: any; v: any; open: (d: React
       <div ref={box} className="stack">
         <dl><Row k="位置"><b>{place(t) || '未填写'}</b>{t.faultPosition && `，${t.faultPosition}`}</Row><Row k="设备 SN"><Copy v={t.deviceSn} /></Row>
           {t.siteAddress && <Row k="地址"><Copy v={t.siteAddress} words /></Row>}
-          {(t.contact || t.siteContact) && <Row k="联系人"><Contact text={[t.contact, t.siteContact].filter(Boolean).join('；')} /></Row>}</dl>
+          {(t.contact || t.siteContact) && <Row k="联系人"><Contact text={[t.contact, t.siteContact].filter(Boolean).join('；')} /></Row>}
+          {(mates.length > 0 || v.externalPeople) && <Row k="同行的人">{mates.map((c) => <span key={c.userId} className="member"><Member c={{ ...c, minutes: null }} /><small> {CREW_ROLE[c.role]}</small></span>)}{v.externalPeople}</Row>}
+          {v.plannedMinutes && <Row k="预计工时">{planned(v.plannedMinutes)}</Row>}</dl>
         <AccessFor ticketId={t.id} brief />
         <VisitChecklist ticketId={t.id} visitId={v.id} status={v.status} />
         {parts.length > 0 && <ul className="lines">{parts.map((p: any) => (
@@ -104,7 +111,7 @@ function Steps({ t, v, open, close, refresh }: { t: any; v: any; open: (d: React
         {v.status === 'in_progress' && <VendorAnalysis t={t} />}
         <details><summary>{[t.sopUrl && 'SOP', '单号', '负责人', t.description && '故障描述'].filter(Boolean).join('、')}</summary>
           <dl><Row k={t.srLabel}><Copy v={t.sr} /></Row>{t.customerNo && <Row k="客户单号"><Copy v={t.customerNo} /></Row>}
-            <Row k="TAM">{t.tamName ?? '未指定'}</Row>{v.supportName && <Row k="现场支持">{v.supportName}</Row>}{t.l2Name && <Row k="二线">{t.l2Name}</Row>}
+            <Row k="TAM">{t.tamName ?? '未指定'}</Row>{t.l2Name && <Row k="二线">{t.l2Name}</Row>}
             {t.sopUrl && <Row k="SOP"><a href={t.sopUrl} target="_blank" rel="noreferrer noopener">打开操作手册</a></Row>}{t.deviceModel && <Row k="型号">{t.deviceModel}</Row>}
             {extra.map(([k, x]) => <Row key={k} k={labels.get(k) ?? k}>{String(x)}</Row>)}{t.description && <Row k="故障描述">{t.description}</Row>}</dl>
           <TicketContacts ticketId={t.id} /></details>

@@ -113,7 +113,7 @@ test('统计导出的 Excel 和统计页的数字逐项一致，名称不会当�
     assert.deepEqual(await rows('每周'), d.weeks.map((w: any) => [w.start, w.total, w.slaRate]));
     assert.deepEqual(await rows('故障类型'), d.faults.map((x: any) => [x.name, x.n]));
     assert.deepEqual(await rows('厂商'), d.vendors.map((x: any) => [x.name, x.n, x.slaRate]));
-    assert.deepEqual(await rows('工程师'), d.engineers.map((x: any) => [x.name, x.visits, x.revisits]));
+    assert.deepEqual(await rows('工程师'), d.engineers.map((x: any) => [x.name, x.visits, x.revisits, Math.round(x.minutes / 6) / 10]));
     if (extra) assert.equal(d.vendors[0].name, '=1+1');
   }
 });

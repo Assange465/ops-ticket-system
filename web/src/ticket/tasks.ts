@@ -1,4 +1,5 @@
 // 工单页上，现在看的这个人能做什么。谁处理由服务器算（t.next），这里只补上现场的人在这次上门里走到哪一步。
+import { engineersOf, isOn, wentTo } from '../crewData.ts';
 import type { Item } from '../todo/item.ts';
 
 export interface NextItem extends Item { aside: boolean; later: boolean; deadline: string | null; since: string }
@@ -31,9 +32,9 @@ export function stepOf(t: any, v: any): Step | null {
 const URGENT: Step[] = ['finish', 'rework', 'pick', 'arrive'];
 
 /** 要去现场的人：工程师本人，或者一起去的一线。二线多半在远程支持，他们的按钮在那次上门里 */
-const goes = (v: any, me: Me) => v.engineerId === me.id || (v.supportId === me.id && me.roles.every((r) => r === 'l1'));
-/** 不能审核自己的上门，管理员除外 */
-export const canReview = (t: any, v: any, me: Me) => !!t.allowed.review && v?.reviewStatus === 'pending' && (v.engineerId !== me.id || me.roles.includes('admin'));
+const goes = (v: any, me: Me) => engineersOf(v).some((c) => c.userId === me.id) || (isOn(v, me.id) && me.roles.every((r) => r === 'l1'));
+/** 去过现场的人不能审核自己的上门，管理员除外 */
+export const canReview = (t: any, v: any, me: Me) => !!t.allowed.review && v?.reviewStatus === 'pending' && (!wentTo(v, me.id) || me.roles.includes('admin'));
 
 export function planOf(t: any, me: Me): Plan {
   const mine = t.allowed.field ? t.visits.filter((v: any) => goes(v, me)).map((visit: any) => ({ visit, step: stepOf(t, visit) })).filter((x: any) => x.step) : [];

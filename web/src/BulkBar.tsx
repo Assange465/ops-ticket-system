@@ -75,7 +75,7 @@ function VisitsDialog(p: P) {
   const people = usePeople(v.scheduledAt ? v.scheduledAt.slice(0, 10) : undefined);
   const name = people.find((x) => String(x.id) === String(v.engineerId))?.name;
   const planned = p.rows.filter((r) => r.visitStatus === 'planned');
-  const swap = name ? planned.filter((r) => r.engineerName && r.engineerName !== name) : [];
+  const swap = name ? planned.filter((r) => r.engineerId && r.engineerId !== Number(v.engineerId)) : [];
   const move = v.scheduledAt ? planned.filter((r) => r.scheduledAt && r.scheduledAt !== timeOr(v.scheduledAt)) : [];
   const again = p.rows.filter((r) => r.visitStatus === 'finished').length;
   return (
@@ -88,7 +88,7 @@ function VisitsDialog(p: P) {
             <Input label="上门时间" type="datetime-local" {...bind('scheduledAt')} hint={v.scheduledAt ? '所有勾选的工单都约在这个时间' : undefined} />
           </div>
           <Area label={again ? `原因（有 ${again} 张要再次上门，必须写）` : '原因'} required={again > 0} maxLength={500} rows={2} {...bind('reason')} />
-          {swap.length > 0 && <div className="note warn">有 {swap.length} 张已经派给别人，会改派给{name}，两边都会收到通知：{swap.slice(0, 5).map((r) => `${r.number}（${r.engineerName}）`).join('、')}{swap.length > 5 && ' 等'}</div>}
+          {swap.length > 0 && <div className="note warn">有 {swap.length} 张已经派给别人，主负责人会换成{name}，两边都会收到通知：{swap.slice(0, 5).map((r) => `${r.number}（${r.engineerName}）`).join('、')}{swap.length > 5 && ' 等'}</div>}
           {move.length > 0 && <div className="note warn">有 {move.length} 张会改时间，驻场和工人要重新确认：{move.slice(0, 5).map((r) => `${r.number}（原来 ${fmt(r.scheduledAt)}）`).join('、')}{move.length > 5 && ' 等'}</div>}
         </Form>)}
     </Dialog>

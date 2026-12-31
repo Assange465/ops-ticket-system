@@ -1,9 +1,20 @@
 # 模块 K：多名工程师、工时和跨天
 
-- 分支：`agy/visit-crew`，测试库：`ops_test_k`
+- 状态：已合并，由 Claude 编写
 - **前置：模块 E、H、N、P、Q 都已合并。** 少任何一个都不要开始，因为要改 E、N、Q 改过的文件，使用 H 的选人组件，并更新 P 里判断“谁处理”的函数
 - 只改这些文件：`server/migrations/011_visit_crew.sql`（新建）、`server/src/{schemas,actions,tickets,permissions,jobs,seed,todo}.ts`、`server/src/routes/{tickets,stats,roster}.ts`、`server/src/exchange/{import,export}.ts`、`server/test/crew.test.ts`（新建）、`web/src/dialogs.tsx`、`web/src/tickets.tsx`、`web/src/pages/{Ticket,Field,Schedule}.tsx`、`web/src/ticket/`
 - `actions.ts` 里“备件”那一段不要动
+
+- 和下面说明不同或说明里没写的地方：
+  - 名单的 SQL 和检查集中在 `server/src/crew.ts`。`visits` 的两列和 `visit_crew` 由数据库触发器同步，导入、批量派人只写两列也不会漏
+  - 现场支持多半在远程帮忙，所以默认可以审核，也不算进当天单数和统计；**填了工时就是去过现场**，算进统计，也不能审核
+  - 人员只能在到场前改；到场以后只能更正工时。更正工时在结单以后也可以，只有 TAM 和管理员能改
+  - 没填预计工时的上门，检查重叠时按 1 小时算
+  - 更正到场或离场时间时，按时间算出来的工时跟着改，单独填过的不动
+  - 导入时没有账号的名字记为外部人员，并提示。导出时外部人员接在有账号的人后面
+  - 统计导出的“工程师”一页增加“工时（小时）”一列
+  - 筛选“工程师”按这次上门的全部工程师匹配
+  - 因为要按名单判断，另外改了 `corrections`、`checklists`、`analysis`、`messages`、`knowledge`、`access`、`stats-export` 和批量派人窗口
 
 用途：一次上门可以派多个人，记录每个人的工时，跨天的工作在第二天也能看到。
 

@@ -3,7 +3,7 @@ import { insert, many, one, update, type Row } from './db.ts';
 import { badRequest, conflict, forbidden, notFound } from './errors.ts';
 import { freezeChecklist, missingItems } from './checklists.ts';
 import { can, hasRole, isOnVisit, type Action, type User } from './permissions.ts';
-import { checkCrew, engineers, everyone, loadCrew, MAX_ACTUAL, minutesBetween, names, saveCrew, type CrewInput } from './crew.ts';
+import { checkCrew, engineers, everyone, loadCrew, MAX_ACTUAL, minutesBetween, names, saveCrew, went, type CrewInput } from './crew.ts';
 import { notify, roleIds, sendWebhook, ticketLink } from './notify.ts';
 import { splitSns } from './schemas.ts';
 import { canChangeBad, loadVendorConfig, mutate, partRow, requireOpen, validateAndMergeExtra, type Ctx } from './tickets.ts';
@@ -268,7 +268,9 @@ export function finish(user: User, ticketId: number, visitId: number, input: Fin
       reviewStatus: 'pending', reviewNote: null, reviewedBy: null, reviewedAt: null,
     }, visitLabel(v));
     await saveVisitExtra();
-    const reviewers = ctx.ticket.l2Id ? [ctx.ticket.l2Id] : v.supportId ? [v.supportId] : await roleIds(ctx.db, 'l2');
+    // 自己去过现场的不能审核，通知其他二线
+    const others = [ctx.ticket.l2Id, v.supportId].find((id) => id && !went(v).includes(id));
+    const reviewers = others ? [others] : (await roleIds(ctx.db, 'l2')).filter((id) => !went(v).includes(id));
     await notify(ctx.db, reviewers, ticketId, `${ctx.ticket.number} ${visitLabel(v)}等你审核`, user.id);
     if (input.result === 'revisit') await notify(ctx.db, [ctx.ticket.tamId], ticketId, `${ctx.ticket.number} 需要再次上门：${input.nextPlan}`, user.id);
   }, input.note);
@@ -280,7 +282,7 @@ export function review(user: User, ticketId: number, visitId: number, approve: b
     requireOpen(ctx.ticket);
     const v = pick(ctx.visits, visitId, '上门记录');
     if (v.status !== 'finished' || v.reviewStatus !== 'pending') throw conflict('review_state', '这次上门不在待审核状态');
-    if (engineers(v).includes(user.id) && !hasRole(user)) throw forbidden('不能审核自己的上门记录');
+    if (went(v).includes(user.id) && !hasRole(user)) throw forbidden('不能审核自己的上门记录');
     if (!approve && !note?.trim()) throw badRequest('退回需要写明原因');
     if (approve) {
       const project = (await one(ctx.db, 'select vendor from projects where id = $1', [ctx.ticket.projectId]))!;
