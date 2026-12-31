@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useAction } from './api.ts';
-import { fmt } from './format.ts';
+import { byWhom, fmt } from './format.ts';
 import { Phrases } from './Phrases.tsx';
 import { useSession } from './session.tsx';
 import { Button, ErrorNote } from './ui.tsx';
@@ -25,7 +25,7 @@ export function Comment({ ticketId, c }: { ticketId: number; c: any }) {
   const url = `/tickets/${ticketId}/comments/${c.id}`;
   const start = (m: 'edit' | 'withdraw') => { a.reset(); setText(c.body); setMode(m); };
   return (
-    <li><div><small>{c.userName ?? '系统'} {fmt(c.createdAt)}{c.editedAt && !c.withdrawnAt && `，${fmt(c.editedAt)} 改过`}</small>
+    <li><div><small>{byWhom(c)} {fmt(c.createdAt)}{c.editedAt && !c.withdrawnAt && `，${fmt(c.editedAt)} 改过`}</small>
       {c.withdrawnAt ? <p className="dim">这条记录已撤回，原文在修改记录里。</p> : mode === 'edit' ? (
         <form className="stack tight" onSubmit={async (e) => { e.preventDefault(); if (text.trim() && (await a.run('PATCH', url, { body: text }))) setMode(null); }}>
           <textarea name="edit" aria-label="修改处理记录" rows={3} maxLength={5000} autoFocus value={text} onChange={(e) => setText(e.target.value)} />

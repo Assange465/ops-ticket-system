@@ -10,6 +10,7 @@ import { AppError } from './errors.ts';
 export const EVENTS = {
   login: '登录', login_failed: '密码不对', login_blocked: '输错太多次，暂停登录', logout: '退出', password: '修改自己的密码',
   user_created: '新建账号', user_changed: '修改账号', password_reset: '重置密码', personal_export: '导出证件和电话', demo_disabled: '停用演示账号',
+  key_created: '新建接口密钥', key_revoked: '吊销接口密钥', key_failed: '接口密钥用不了',
 } as const;
 export type Event = keyof typeof EVENTS;
 /** 记录保留多少天 */
@@ -82,6 +83,7 @@ export async function secureStart(): Promise<void> {
     const ids = demo.map((u) => u.id);
     await db.query('update users set active = false where id = any($1)', [ids]);
     await db.query('delete from sessions where user_id = any($1)', [ids]);
+    await db.query('update api_keys set revoked_at = now() where user_id = any($1) and revoked_at is null', [ids]);
     for (const u of demo) await record(db, null, 'demo_disabled', { targetId: u.id, detail: '密码是公开的' });
   });
   console.warn(`已停用 ${demo.length} 个演示账号（${demo.map((u) => u.username).join('、')}），它们的密码是公开的`);

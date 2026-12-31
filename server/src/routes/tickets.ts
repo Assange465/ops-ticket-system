@@ -3,13 +3,13 @@ import { z } from 'zod';
 import * as act from '../actions.ts';
 import { me, need } from '../auth.ts';
 import { config } from '../config.ts';
-import { insert, many, one, pool } from '../db.ts';
+import { many, one, pool } from '../db.ts';
 import { forbidden } from '../errors.ts';
 import { can, ROLES, visibleSql, type User } from '../permissions.ts';
 import { clashes, crewSql, endSql, engineersSql, onDaySql, onVisitSql, startSql, supportersSql, visitCountsSql } from '../crew.ts';
 import * as s from '../schemas.ts';
 import { slaStateSql } from '../sla.ts';
-import { createTicket, editTicket, findBySr, getTicket, mutate } from '../tickets.ts';
+import { addComment, createTicket, editTicket, findBySr, getTicket, mutate } from '../tickets.ts';
 import { ticketNext } from '../todo.ts';
 import { defaultVendorConfig, reviewChecks, WAITING_ON, type RequiredPhotoKind, type VendorConfig } from '../workflow.ts';
 
@@ -104,14 +104,30 @@ export const TICKET_COLUMNS = `t.id, t.number, t.sr, t.customer_no, t.title, t.p
   p.name project_name, p.vendor, s.name site_name, s.country, tam.name tam_name, cv.seq visit_seq, cv.status visit_status, cv.scheduled_at, cv.engineer_id, cv.engineer_name,
   (select count(*)::int from parts x where x.ticket_id = t.id and x.status in ('requested','shortage','in_transit')) parts_waiting`;
 
+export async function listTickets(user: User, f: z.output<typeof listQuery>) {
+  const { where, args } = ticketFilter(user, f);
+  const total = (await one(pool, `select count(*)::int n ${TICKET_FROM} where ${where}`, args))!.n;
+  const order = orderBy(f, args);
+  const rows = await many(pool, `select ${TICKET_COLUMNS} ${TICKET_FROM} where ${where} order by ${order} limit ${f.size} offset ${(f.page - 1) * f.size}`, args);
+  return { total, page: f.page, size: f.size, rows };
+}
+
+/** 某一天的上门，按预约时间，不按报修时间。跨天的在第二天也算 */
+export async function dayVisits(user: User, date: string) {
+  return many(pool, `
+    select v.id, v.ticket_id, v.seq, v.scheduled_at, v.status, v.engineer_id, v.arrived_at, v.left_at, v.worker_count, v.worker_confirmed, v.onsite_confirmed,
+      t.number, t.sr, t.title, t.status ticket_status, t.priority, t.sla_due_at, ${slaStateSql} sla_state, s.name site_name, s.country, s.timezone site_timezone, ${engineersSql('v')} engineer_name, ${supportersSql('v')} support_name,
+      ${crewSql('v')} crew, v.planned_minutes, ${startSql('v')} starts_at, ${endSql('v')} ends_at, ${startSql('v')} < $2::date::timestamp at time zone $3 carried,
+      (select count(*)::int from parts x where x.ticket_id = t.id and x.status in ('requested','shortage','in_transit')) parts_waiting
+    from visits v join tickets t on t.id = v.ticket_id join sites s on s.id = t.site_id
+    where v.status <> 'cancelled' and ${onDaySql('v', '$2', '$3')}
+      and $1::int is not null and ${visibleSql(user, '$1')}
+    order by engineer_name nulls first, starts_at`, [user.id, date, config.timezone]);
+}
+
 export default async function tickets(app: FastifyInstance) {
   app.get('/tickets', async (req) => {
-    const f = s.parse(listQuery, req.query);
-    const { where, args } = ticketFilter(me(req), f);
-    const total = (await one(pool, `select count(*)::int n ${TICKET_FROM} where ${where}`, args))!.n;
-    const order = orderBy(f, args);
-    const rows = await many(pool, `select ${TICKET_COLUMNS} ${TICKET_FROM} where ${where} order by ${order} limit ${f.size} offset ${(f.page - 1) * f.size}`, args);
-    return { total, page: f.page, size: f.size, rows };
+    return listTickets(me(req), s.parse(listQuery, req.query));
   });
 
   // 工作台：按“在等什么”分组，每组最多列 50 张，数量是完整的
@@ -156,14 +172,8 @@ export default async function tickets(app: FastifyInstance) {
   app.post('/tickets/:id/comments', async (req, reply) => {
     const user = me(req);
     const { body } = s.parse(z.strictObject({ body: s.text(5000) }), req.body);
-    // 处理记录只追加，不会互相覆盖，也不影响工单版本号
-    const id = tid(req);
-    const ok = await one(pool, `select 1 from tickets t where t.id = $1 and $2::int is not null and ${visibleSql(user, '$2')}`, [id, user.id]);
-    if (!ok) throw forbidden('没有权限查看这张工单');
-    const c = await insert(pool, 'comments', { ticketId: id, userId: user.id, body });
-    await pool.query(`select pg_notify('ops', $1)`, [JSON.stringify({ type: 'ticket', id })]);
     reply.code(201);
-    return { id: c.id };
+    return addComment(user, tid(req), body);
   });
 
   // 这些人在这段时间里还有没有别的上门。只提醒，不拦
@@ -243,17 +253,8 @@ export default async function tickets(app: FastifyInstance) {
 
   // ---------- 日程：按预约上门时间，不按报修时间 ----------
   app.get('/schedule', async (req) => {
-    const user = me(req);
     const { date } = s.parse(z.object({ date: s.day }), req.query);
-    return { rows: await many(pool, `
-      select v.id, v.ticket_id, v.seq, v.scheduled_at, v.status, v.engineer_id, v.arrived_at, v.left_at, v.worker_count, v.worker_confirmed, v.onsite_confirmed,
-        t.number, t.sr, t.title, t.status ticket_status, t.priority, t.sla_due_at, ${slaStateSql} sla_state, s.name site_name, s.country, s.timezone site_timezone, ${engineersSql('v')} engineer_name, ${supportersSql('v')} support_name,
-        ${crewSql('v')} crew, v.planned_minutes, ${startSql('v')} starts_at, ${endSql('v')} ends_at, ${startSql('v')} < $2::date::timestamp at time zone $3 carried,
-        (select count(*)::int from parts x where x.ticket_id = t.id and x.status in ('requested','shortage','in_transit')) parts_waiting
-      from visits v join tickets t on t.id = v.ticket_id join sites s on s.id = t.site_id
-      where v.status <> 'cancelled' and ${onDaySql('v', '$2', '$3')}
-        and $1::int is not null and ${visibleSql(user, '$1')}
-      order by engineer_name nulls first, starts_at`, [user.id, date, config.timezone]) };
+    return { rows: await dayVisits(me(req), date) };
   });
 
   // 派人时显示每个人当天和手上还有几张单

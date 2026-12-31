@@ -5,7 +5,7 @@ import { HoursDialog, Member } from '../Crew.tsx';
 import { crewNames, engineersOf, isOn, planned, type CrewMember } from '../crewData.ts';
 import { ArriveDialog, BadToDialog, CopyButton, EditDialog, FIELD, FinishDialog, HandleDialog, PartDialog, pickupText, ReturnDialog, SlaDialog, StuckDialog, TimesDialog, VisitDialog } from '../dialogs.tsx';
 import { DEFAULT_VENDOR_CONFIG, Form, ReasonDialog, timeOr, useFields, type ExtraFieldDef, type VendorConfig } from '../form.tsx';
-import { BAD, fmt, goodState, inline, PART, siteTime, STATUS } from '../format.ts';
+import { BAD, byWhom, fmt, goodState, inline, PART, siteTime, STATUS } from '../format.ts';
 import { LeaveGuard } from '../LeaveGuard.tsx';
 import { Gallery, Upload } from '../Photos.tsx';
 import { useSession } from '../session.tsx';
@@ -272,7 +272,7 @@ function History({ t }: { t: any }) {
   const hide = ['reviewedAt', 'reviewedBy', 'slaAlerted', 'pickedBy', 'closedBy', 'updatedBy', 'pickedByExternal', 'pickRecordedBy', 'submittedBy', 'submitRemindedAt', 'closeRemindedAt'];
   return (
     <details className="panel o10"><summary><b>修改记录</b>（{t.history.length}）</summary>
-      <ul className="lines">{t.history.map((h: any) => <li key={h.id}><div><small>{h.userName ?? '系统'} {fmt(h.createdAt)}</small><p><b>{h.action}</b>{h.note && `：${h.note}`}</p>
+      <ul className="lines">{t.history.map((h: any) => <li key={h.id}><div><small>{byWhom(h)} {fmt(h.createdAt)}</small><p><b>{h.action}</b>{h.note && `：${h.note}`}</p>
         <ul className="dim">{h.changes.map((c: any, i: number) => {
           const visitExtraIdx = c.field.indexOf('.extra.');
           if (c.field.startsWith('extra.') || visitExtraIdx > 0) {

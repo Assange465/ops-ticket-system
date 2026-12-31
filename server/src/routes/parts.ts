@@ -20,6 +20,15 @@ const page = { q: z.string().trim().max(100).default(''), page: z.coerce.number(
 const SIZE = 50;
 const like = (q: string) => '%' + q.replace(/[\\%_]/g, '\\$&') + '%';
 
+export const STOCK_STATUS = ['in_stock', 'reserved', 'out', 'unavailable'] as const;
+export async function listStock(f: { q: string; page: number; status?: (typeof STOCK_STATUS)[number] }) {
+  const where = `($1 = '%%' or name ilike $1 or pn ilike $1 or sn ilike $1 or category ilike $1 or warehouse ilike $1) and ($2::text is null or status = $2)`;
+  const args = [like(f.q), f.status ?? null];
+  const total = (await one(pool, `select count(*)::int n from stock_items where ${where}`, args))!.n;
+  const rows = await many(pool, `select * from stock_items where ${where} order by name, pn, id limit ${SIZE} offset ${(f.page - 1) * SIZE}`, args);
+  return { total, rows, page: f.page, size: SIZE };
+}
+
 export default async function parts(app: FastifyInstance) {
   app.get('/parts', async (req) => {
     need(req, 'handlePart');
@@ -47,12 +56,7 @@ export default async function parts(app: FastifyInstance) {
 
   app.get('/stock', async (req) => {
     need(req, 'handlePart');
-    const f = s.parse(z.object({ ...page, status: z.enum(['in_stock', 'reserved', 'out', 'unavailable']).optional() }), req.query);
-    const where = `($1 = '%%' or name ilike $1 or pn ilike $1 or sn ilike $1 or category ilike $1 or warehouse ilike $1) and ($2::text is null or status = $2)`;
-    const args = [like(f.q), f.status ?? null];
-    const total = (await one(pool, `select count(*)::int n from stock_items where ${where}`, args))!.n;
-    const rows = await many(pool, `select * from stock_items where ${where} order by name, pn, id limit ${SIZE} offset ${(f.page - 1) * SIZE}`, args);
-    return { total, rows, page: f.page, size: SIZE };
+    return listStock(s.parse(z.object({ ...page, status: z.enum(STOCK_STATUS).optional() }), req.query));
   });
   const dup = (err: any) => { if (err.code === '23505') throw conflict('duplicate_sn', '这个 SN 已经在库存里'); throw err; };
   app.post('/stock', async (req, reply) => {

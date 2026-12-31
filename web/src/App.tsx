@@ -11,6 +11,7 @@ import { SessionContext, useLiveUpdates, useSession, type Session } from './sess
 import { Button, Loading, Toasts } from './ui.tsx';
 import { Access } from './pages/Access.tsx';
 import { Admin } from './pages/Admin.tsx';
+import { ApiAccess } from './pages/ApiAccess.tsx';
 import { Checklists } from './pages/Checklists.tsx';
 import { Contacts } from './pages/Contacts.tsx';
 import { Field } from './pages/Field.tsx';
@@ -95,7 +96,7 @@ function Shell() {
       <a className="skip" href="#main">跳到正文</a>
       <aside>
         <Link to="/" className="brand"><img src="/icon.svg" alt="" width="28" height="28" />运维工单</Link>
-        <QuickFind pages={[...nav.filter((n) => n[2]).map(([to, label]) => ({ to, label })), ...(s.can.create ? [{ to: '/tickets/new', label: '建单' }] : [])]} />
+        <QuickFind pages={[...nav.filter((n) => n[2]).map(([to, label]) => ({ to, label })), ...(s.can.create ? [{ to: '/tickets/new', label: '建单' }] : []), { to: '/api-access', label: 'API 和 AI 接入' }]} />
         <Menu items={nav.filter((n) => n[2]).map(([to, label]) => ({ to, label }))} />
         <div className="aside-foot"><Notices /><Account /></div>
       </aside>
@@ -122,6 +123,7 @@ function Shell() {
           <Route path="/contacts" element={<Contacts />} />
           <Route path="/messages" element={<Messages />} />
           <Route path="/admin/*" element={<Admin />} />
+          <Route path="/api-access" element={<ApiAccess />} />
           <Route path="/password" element={<ChangePassword onDone={() => history.back()} />} />
           <Route path="*" element={<div className="empty"><p>没有这个页面</p><Link to="/">回到首页</Link></div>} />
         </Routes>
@@ -165,6 +167,7 @@ function Account() {
         <div className="pop">
           <p className="dim">{s.user.roles.map((r) => ROLE[r]).join('、')}</p>
           <Link to="/password" onClick={() => setOpen(false)}>修改密码</Link>
+          {(s.settings.apiAccess !== 'off' || s.can.manage) && <Link to="/api-access" onClick={() => setOpen(false)}>API 和 AI 接入</Link>}
           <a href={s.settings.sourceUrl} target="_blank" rel="noreferrer noopener">源代码（AGPL-3.0）</a>
           <Button onClick={async () => { await api('POST', '/logout').catch(() => {}); clearRecent(); qc.clear(); location.assign('/'); }}>退出登录</Button>
         </div>

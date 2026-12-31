@@ -173,7 +173,7 @@ test('把网址编码后再请求，登录、来源和初始密码的检查一�
 });
 
 /** 所有接口都走一遍，以后加的接口忘了检查登录时，这里会失败 */
-test('除登录、退出和健康检查外，每个接口不登录都是 401', async () => {
+test('除登录、退出、健康检查和接口文档外，每个接口不登录都是 401', async () => {
   // 打印出来的是一棵树，把每一层拼起来就是完整的网址
   const stack: string[] = [];
   const all = app.printRoutes({ commonPrefix: false }).split('\n').flatMap((line) => {
@@ -190,7 +190,7 @@ test('除登录、退出和健康检查外，每个接口不登录都是 401', a
     const r = await app.inject({ method: method as 'GET', url: url.replace(/:\w+/g, '1'), headers: { 'x-requested-with': 'ops' }, remoteAddress: '203.0.113.200' });
     if (r.statusCode !== 401) open.push(`${method} ${url}`);
   }
-  assert.deepEqual(open.sort(), ['GET /api/health', 'POST /api/login', 'POST /api/logout']);
+  assert.deepEqual(open.sort(), ['GET /api/health', 'GET /api/v1/openapi.json', 'POST /api/login', 'POST /api/logout']);
 });
 
 test('响应头：不收录、不缓存、不能嵌进别的网页，退出时清缓存', async () => {

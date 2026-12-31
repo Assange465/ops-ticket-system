@@ -8,6 +8,8 @@ const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 declare module 'fastify' {
   interface FastifyRequest { requestKey: string | null; requestSaved: boolean }
+  /** once：返回的内容只能给一次，不能存下来重发，例如新建的密钥 */
+  interface FastifyContextConfig { once?: boolean }
 }
 
 export function idempotency(app: FastifyInstance) {
@@ -16,7 +18,7 @@ export function idempotency(app: FastifyInstance) {
 
   app.addHook('preHandler', async (req, reply) => {
     const key = req.headers[HEADER];
-    if (!req.user || key === undefined || ['GET', 'HEAD'].includes(req.method)) return;
+    if (!req.user || key === undefined || req.routeOptions.config.once || ['GET', 'HEAD'].includes(req.method)) return;
     if (typeof key !== 'string' || !UUID.test(key)) throw badRequest('提交编号格式不对');
     const request = `${req.method} ${req.url}`;
     const fresh = await one(pool, 'insert into request_keys (user_id, key, request) values ($1, $2, $3) on conflict do nothing returning key', [req.user.id, key, request]);

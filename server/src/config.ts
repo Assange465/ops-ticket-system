@@ -38,6 +38,8 @@ export const config = {
   personalKey: env.PERSONAL_DATA_KEY ?? '',
   /** 计划离开多少天以后清除证件、签证和电话。0 表示一直保留 */
   personalDays: /^\d{1,5}$/.test(env.PERSONAL_DATA_DAYS ?? '') ? Number(env.PERSONAL_DATA_DAYS) : 90,
+  /** 接口密钥能做什么：write 可读可改，read 只读，off 关闭 /api/v1 和 /mcp */
+  apiAccess: (['off', 'read'].includes(env.API_ACCESS ?? '') ? env.API_ACCESS : 'write') as 'off' | 'read' | 'write',
   maxUploadBytes: 20 * 1024 * 1024,
   /** 登录多少天后必须重新登录，以及多少天没有使用就退出 */
   sessionDays: days(env.SESSION_DAYS, 14),
