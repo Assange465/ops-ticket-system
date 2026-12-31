@@ -34,7 +34,8 @@ export function ticketFilter(user: User, f: z.output<typeof listQuery>): { where
     w.push(`(t.number ilike ${like} or t.sr ilike ${like} or t.customer_no ilike ${like} or t.title ilike ${like} or t.device_sn ilike ${like} or t.rack ilike ${like}
       or s.name ilike ${like} or p.name ilike ${like}
       or exists (select 1 from parts x where x.ticket_id = t.id and (x.pn ilike ${like} or x.sn ilike ${like} or x.bad_sn ilike ${like} or x.name ilike ${like}))
-      or exists (select 1 from visits x join users xu on xu.id = x.engineer_id where x.ticket_id = t.id and xu.name ilike ${like}))`);
+      or exists (select 1 from visits x join users xu on xu.id = x.engineer_id where x.ticket_id = t.id and xu.name ilike ${like})
+      or exists (select 1 from comments x where x.ticket_id = t.id and x.withdrawn_at is null and x.body ilike ${like}))`);
   }
   if (f.status.length) w.push(`t.status = any(${p(f.status)})`);
   if (f.sla.length) w.push(`${slaStateSql} = any(${p(f.sla)})`);

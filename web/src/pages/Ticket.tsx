@@ -1,7 +1,8 @@
 import { useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router';
 import { useAction, useApi } from '../api.ts';
-import { ArriveDialog, CloseDialog, EditDialog, FIELD, FinishDialog, HandleDialog, PartDialog, ReturnDialog, ReviewDialog, SlaDialog, StuckDialog, VisitDialog } from '../dialogs.tsx';
+import { Comments } from '../Comments.tsx';
+import { ArriveDialog, CloseDialog, EditDialog, FIELD, FinishDialog, HandleDialog, PartDialog, ReturnDialog, ReviewDialog, SlaDialog, StuckDialog, TimesDialog, VisitDialog } from '../dialogs.tsx';
 import {
   computeVisitMissing, DEFAULT_VENDOR_CONFIG, PHOTO_KIND_LABEL, ReasonDialog, type ExtraFieldDef, type RequiredPhotoKind, type VendorConfig,
 } from '../form.tsx';
@@ -161,6 +162,7 @@ export function Visit({ t, v, open, close }: P & { v: any }) {
             <Upload key={k} ticketId={t.id} visitId={v.id} kind={k} label={vendor.requiredPhotos.length > 0 ? `上传${PHOTO_KIND_LABEL[k]}` : '上传照片'} />
           ))
         )}
+        {v.arrivedAt && !t.closedAt && !t.cancelledAt && ((mine && v.reviewStatus !== 'approved') || s.user.roles.some((r) => ['admin', 'tam', 'l2'].includes(r))) && <Button kind="quiet" onClick={() => open(<TimesDialog t={t} visit={v} onClose={close} />)}>更正时间</Button>}
         {canReview && <><Button kind="primary" onClick={() => open(<ReviewDialog t={t} visit={v} approve onClose={close} />)}>通过</Button><Button kind="danger" onClick={() => open(<ReviewDialog t={t} visit={v} approve={false} onClose={close} />)}>退回补充</Button></>}
         {t.allowed.schedule && v.status === 'planned' && <><Button onClick={() => open(<VisitDialog t={t} visit={v} onClose={close} />)}>改约或改派</Button>
           <Button kind="danger" onClick={() => open(<ReasonDialog title={`取消第 ${v.seq} 次上门`} submit="取消这次上门" danger url={`/tickets/${t.id}/visits/${v.id}/cancel`} done="已取消，工程师会收到通知" onClose={close} />)}>取消上门</Button></>}
@@ -196,18 +198,6 @@ function Closures({ t }: { t: any }) {
       <ErrorNote error={a.error} />
       <ul className="lines">{t.closures.map((c: any) => <li key={c.id}><div><b>{c.platform}</b> <span className={`tag ${c.status === 'closed' ? 'ok' : 'warn'}`}>{c.status === 'closed' ? '已关单' : '等客户关单'}</span>{c.closedAt && <div><small>{fmt(c.closedAt)}，{c.updatedByName}登记</small></div>}</div>
         {t.allowed.customerClose && <Button busy={a.busy} onClick={() => a.run('POST', `/tickets/${t.id}/closures/${c.id}`, { closed: c.status !== 'closed' })}>{c.status === 'closed' ? '撤销' : '客户已关单'}</Button>}</li>)}</ul></section>
-  );
-}
-
-function Comments({ t }: { t: any }) {
-  const a = useAction();
-  const [body, setBody] = useState('');
-  return (
-    <section className="panel"><header><h2>处理记录</h2></header>
-      <ul className="lines">{t.comments.map((c: any) => <li key={c.id}><div><small>{c.userName ?? '系统'} {fmt(c.createdAt)}</small><p className="pre">{c.body}</p></div></li>)}</ul>
-      <form className="stack tight" onSubmit={async (e) => { e.preventDefault(); if (body.trim() && (await a.run('POST', `/tickets/${t.id}/comments`, { body }))) setBody(''); }}>
-        <textarea aria-label="处理记录" rows={2} maxLength={5000} placeholder="写下进展，其他人马上能看到" value={body} onChange={(e) => setBody(e.target.value)} />
-        <ErrorNote error={a.error} /><div className="row"><Button type="submit" busy={a.busy} disabled={!body.trim()}>添加记录</Button></div></form></section>
   );
 }
 

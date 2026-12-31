@@ -9,9 +9,9 @@
 | C 粘贴邮件建单 | 已合并 | agy | [C-email-intake.md](C-email-intake.md) |
 | 库存对接开源库管系统（迁移 002） | 已合并 | Claude | [inventory.md](../inventory.md) |
 | D 自定义 SLA（迁移 003） | 已合并 | agy | [D-custom-sla.md](D-custom-sla.md) |
-| E 按厂商配置流程（迁移 004） | `agy/vendor-profiles` | agy | [E-vendor-profiles.md](E-vendor-profiles.md) |
+| E 按厂商配置流程（迁移 004） | 已合并 | agy | [E-vendor-profiles.md](E-vendor-profiles.md) |
 | F 旧系统数据迁移（迁移 005） | 已合并 | agy | [F-migration.md](F-migration.md) |
-| 小问题修复（迁移 006、007） | `fix/small-issues`、`fix/after-vendor` | Claude | 007 在模块 E 之后合并 |
+| 小问题修复（迁移 006、007） | 已合并 | Claude | 见 CHANGELOG |
 | G SOP 库和故障库（迁移 008） | `agy/knowledge` | agy | [G-knowledge.md](G-knowledge.md) |
 | H 排班（迁移 009） | `agy/roster` | agy | [H-roster.md](H-roster.md) |
 | I 入室登记（迁移 010） | `agy/site-access` | agy | [I-site-access.md](I-site-access.md) |
@@ -22,7 +22,7 @@
 | N 备件领用、坏件去向和按月返还（迁移 014） | `agy/part-returns` | agy | [N-part-returns.md](N-part-returns.md) |
 | O 厂商远程分析和客户平台提交跟踪（迁移 015） | `agy/vendor-analysis` | agy | [O-vendor-analysis.md](O-vendor-analysis.md) |
 
-先后：E、G、H、I、J、L、M、O 互不影响，可以同时做。N 要等 E 合并。K 最后做，要等 E、H、N 都合并。迁移编号已经分好，不要改用别的编号，编号大的先合并也没有关系。
+先后：E、G、H、I、J、L、M、O 互不影响，可以同时做。N 的前置（E 和迁移 007）已合并，也可以开始。K 最后做，要等 H 和 N 都合并。迁移编号已经分好，不要改用别的编号，编号大的先合并也没有关系。
 
 这些模块都会在 `app.ts`、`App.tsx`、`permissions.ts`、`jobs.ts` 里加几行。只加自己的，不要调整别人的顺序和格式，合并时的冲突由 Claude 处理。
 
@@ -40,4 +40,7 @@
 - **只测了新建，没测重复。** 已取消的工单每导入一次就多一张。会重复执行的操作，要把同一份数据再做一遍，确认没有变化。
 - **自动重算冲掉了已有的值。** 改优先级会清空导入工单的合同截止时间。自动计算前先看现有的值是谁填的。
 - **改了公共的文字对照表。** 给一个字段加说明，却让修改记录里的“已结单”显示成了别的意思。
-- **只在本机提交，没有推送。** 每一批都是这样。推送后要确认远程分支真的有这次提交。
+- **为了不改清单外的文件，把整段代码复制了一份。** 两个窗口各有两份，以后只会改到其中一份。应该停下来说明，不要复制。
+- **窗口打开后数据不更新。** 在窗口里上传了照片，仍提示缺照片。窗口里会变的数据要重新读取。
+- **后端放行，页面却拦住了。** 新增必填字段后，旧工单连标题都改不了，因为输入框带着 `required`。要在页面上实际操作一遍。
+- **只在本机提交，没有推送。** 前两批都是这样。推送后要确认远程分支真的有这次提交。
