@@ -17,7 +17,7 @@
 | I 入室登记（迁移 010） | `agy/site-access` | agy | [I-site-access.md](I-site-access.md) |
 | J 批量处理、统计导出、工人预约单 | `agy/bulk-export` | agy | [J-bulk-export.md](J-bulk-export.md) |
 | K 多名工程师、工时和跨天（迁移 011） | `agy/visit-crew` | agy | [K-visit-crew.md](K-visit-crew.md) |
-| L 作业检查清单（迁移 012） | `agy/checklists` | agy | [L-checklists.md](L-checklists.md) |
+| L 作业检查清单（迁移 012） | 已合并 | agy，Claude 完成 | [L-checklists.md](L-checklists.md) |
 | M 负责人表和对外消息模板（迁移 013） | `agy/contacts-messages` | agy | [M-contacts-messages.md](M-contacts-messages.md) |
 | N 备件领用、坏件去向和按月返还（迁移 014） | 已合并 | Claude | [N-part-returns.md](N-part-returns.md) |
 | O 厂商远程分析和客户平台提交跟踪（迁移 015） | `agy/vendor-analysis` | agy | [O-vendor-analysis.md](O-vendor-analysis.md) |
@@ -26,7 +26,7 @@
 | R 保存视图、更多筛选和快速查找（迁移 017） | `agy/views` | agy | [R-views-search.md](R-views-search.md) |
 | S 建单模板和常用语（迁移 018） | `agy/templates` | agy | [S-templates.md](S-templates.md) |
 
-先后：G、H、I、J、L、M、O、Q、S 都可以开始，互不影响，可以同时做。R 要等 J 合并，K 最后做，要等 H、Q 都合并。迁移编号已经分好，不要改用别的编号，编号大的先合并也没有关系。
+先后：G、H、I、J、M、O、Q、S 都可以开始，互不影响，可以同时做。R 要等 J 合并，K 最后做，要等 H、Q 都合并。迁移编号已经分好，不要改用别的编号，编号大的先合并也没有关系。
 
 这些模块都会在 `app.ts`、`App.tsx`、`permissions.ts`、`jobs.ts` 里加几行。只加自己的，不要调整别人的顺序和格式，合并时的冲突由 Claude 处理。
 

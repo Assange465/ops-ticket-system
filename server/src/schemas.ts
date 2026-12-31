@@ -116,7 +116,7 @@ export const arrive = z.strictObject({ at: time.optional(), note: z.string().tri
 const leftFields = { reason: optText(500), handoverTo: optText(100), handoverAt: orNull(time), handoverNote: optText(500) };
 export const finish = z.strictObject({
   result: z.enum(['fixed', 'revisit']), findings: text(5000), actionTaken: z.string().trim().max(5000).optional(), nextPlan: z.string().trim().max(2000).optional(),
-  at: time.optional(), note: z.string().trim().max(500).optional(),
+  at: time.optional(), note: z.string().trim().max(500).optional(), checklistNote: optText(500),
   extra: extraMap.optional(),
   parts: z.array(z.strictObject({
     id, used: z.boolean(), sn: snList.optional(), badSn: snList.optional(),

@@ -1,5 +1,6 @@
 // 待办：每个人现在要做的事。不存数据库，每次从工单、上门、备件的现状算出来，所以不会和工单对不上。
 import { DateTime } from 'luxon';
+import { checklistTodos } from './checklists.ts';
 import { config } from './config.ts';
 import { many, one, pool, type Db, type Row } from './db.ts';
 import { conflict, forbidden } from './errors.ts';
@@ -171,7 +172,7 @@ const partReturns: TodoSource = {
     }));
   },
 };
-const sources: TodoSource[] = [partReturns];
+const sources: TodoSource[] = [partReturns, checklistTodos];
 
 async function loadBoard(db: Db, user: User, ticketId?: number): Promise<Board> {
   const now = new Date();

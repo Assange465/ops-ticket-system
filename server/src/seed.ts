@@ -8,6 +8,7 @@ import { config } from './config.ts';
 import { insert, migrate, one, pool } from './db.ts';
 import { createBatch, returnDayPatch, shipBatch } from './part-returns.ts';
 import type { User } from './permissions.ts';
+import { createTemplate } from './checklists.ts';
 import { createTicket, getTicket } from './tickets.ts';
 import { checkSla } from './jobs.ts';
 
@@ -202,6 +203,13 @@ for (let i = 0; i < 7; i++) {
 }
 const batch = await createBatch(keeper, { vendor: '示例厂商甲', partIds: inBatch });
 await shipBatch(batch.id, { trackingNo: 'EXP-DEMO-0001' });
+// 检查清单：以后的上门都会用到，已经到场的不受影响
+const step = (title: string, stage: 'before' | 'onsite' | 'leave', o = {}) => ({ title, note: null, stage, actor: 'field' as const, required: true, needPhoto: false, needResult: false, blocking: false, ...o });
+await createTemplate(tam, { name: '更换硬件', vendor: '示例厂商甲', siteIds: [], active: true, items: [
+  step('把进场授权发给机房', 'before', { actor: 'office' }), step('带上防静电手环和螺丝刀', 'before'),
+  step('和驻场核对设备 SN', 'onsite', { needResult: true, blocking: true, note: '核对机柜、U 位和 SN，填写谁确认的' }), step('更换前拍照', 'onsite', { needPhoto: true }), step('确认业务已经停止', 'onsite'),
+  step('清点工具，锁好机柜', 'leave'), step('打扫现场', 'leave', { required: false }),
+] });
 await checkSla();
 console.log(`演示数据已写入。账号：${Object.keys(users).join('、')}，密码都是 ${PASSWORD}`);
 await pool.end();

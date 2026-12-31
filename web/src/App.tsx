@@ -9,6 +9,7 @@ import { useScrollMemory } from './scroll.ts';
 import { SessionContext, useLiveUpdates, useSession, type Session } from './session.tsx';
 import { Button, Loading, Toasts } from './ui.tsx';
 import { Admin } from './pages/Admin.tsx';
+import { Checklists } from './pages/Checklists.tsx';
 import { Field } from './pages/Field.tsx';
 import { ImportPage } from './pages/Import.tsx';
 import { Login, ChangePassword } from './pages/Login.tsx';
@@ -73,6 +74,7 @@ function Shell() {
     ['/reviews', '审核日报', s.can.review],
     ['/reports', '统计', office],
     ['/import', '导入', s.can.import],
+    ['/checklists', '检查清单', s.can.manage],
     ['/admin', '设置', s.can.manage],
   ];
   return (
@@ -98,6 +100,7 @@ function Shell() {
           <Route path="/reviews" element={<Reviews />} />
           <Route path="/reports" element={<Reports />} />
           <Route path="/import" element={<ImportPage />} />
+          <Route path="/checklists" element={<Checklists />} />
           <Route path="/admin/*" element={<Admin />} />
           <Route path="/password" element={<ChangePassword onDone={() => history.back()} />} />
           <Route path="*" element={<div className="empty"><p>没有这个页面</p><Link to="/">回到首页</Link></div>} />
