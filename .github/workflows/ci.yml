@@ -49,9 +49,11 @@ jobs:
       - uses: actions/checkout@v7
       - name: 按上线步骤启动
         run: |
-          sudo ss -tlnp '( sport = :80 or sport = :443 )'
           echo '127.0.0.1 ops.test' | sudo tee -a /etc/hosts
           sh scripts/setup.sh ops.test internal
+          # GitHub 的机器自己占着 127.0.0.2:443，所以这里只监听 127.0.0.1
+          printf 'services:\n  https:\n    ports: !override ["127.0.0.1:80:80", "127.0.0.1:443:443"]\n' > docker-compose.ci.yml
+          sed -i 's/^COMPOSE_FILE=.*/&:docker-compose.ci.yml/' .env
           docker compose up -d --build --wait --wait-timeout 180
       - name: 加密备份，密码不对时不动数据，恢复后一致
         run: |
@@ -83,6 +85,7 @@ jobs:
       - name: 换成公司给的证书也能打开
         run: |
           sh scripts/setup.sh ops.test files
+          sed -i 's/^COMPOSE_FILE=.*/&:docker-compose.ci.yml/' .env
           openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 2 -subj /CN=ops.test -addext subjectAltName=DNS:ops.test -keyout certs/privkey.pem -out certs/fullchain.pem
           docker compose up -d --wait
           curl -fsS --cacert certs/fullchain.pem https://ops.test/api/health
