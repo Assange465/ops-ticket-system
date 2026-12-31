@@ -21,9 +21,9 @@ export async function checkSla(): Promise<number> {
       update tickets t set sla_alerted = hit.state from hit where t.id = hit.id
       returning t.id, t.number, t.sr, t.title, t.tam_id, t.l2_id, hit.state, t.sla_due_at`);
     for (const t of due) {
-      const people = await many<{ e: number; s: number }>(db, `select engineer_id e, support_id s from visits where ticket_id = $1 and status in ('planned','in_progress')`, [t.id]);
+      const people = await many<{ id: number }>(db, `select distinct c.user_id id from visits v join visit_crew c on c.visit_id = v.id where v.ticket_id = $1 and v.status in ('planned','in_progress')`, [t.id]);
       const text = t.state === 'overdue' ? `${t.number} 已超过 SLA 截止时间：${t.title}` : `${t.number} 快到 SLA 截止时间：${t.title}`;
-      await notify(db, [t.tamId, t.l2Id, ...people.flatMap((p) => [p.e, p.s])], t.id, text);
+      await notify(db, [t.tamId, t.l2Id, ...people.map((p) => p.id)], t.id, text);
       hooks.push(`【${t.state === 'overdue' ? 'SLA 超时' : 'SLA 快超时'}】${t.number}：${t.title}${ticketLink(t.id)}`);
     }
     const follow = await many(db, `

@@ -5,6 +5,7 @@ import { config } from '../config.ts';
 import { insert, many, one, pool, tx, update } from '../db.ts';
 import { badRequest, conflict, forbidden, notFound } from '../errors.ts';
 import { can, ROLES, seesAllTickets } from '../permissions.ts';
+import { visitCountsSql } from '../crew.ts';
 import {
   addIsoDays,
   applyRosterPlan,
@@ -486,7 +487,7 @@ export default async function roster(app: FastifyInstance) {
       where.push(`(u.name ilike ${like} or u.username ilike ${like})`);
     }
 
-    // 上门数算法与 routes/tickets.ts 的 /people 完全一致
+    // 上门数和 /people 用同一段 SQL
     const users = await many<{
       id: number;
       name: string;
@@ -497,9 +498,7 @@ export default async function roster(app: FastifyInstance) {
     }>(
       pool,
       `select u.id, u.name, u.roles, u.region,
-         (select count(*)::int from visits v where v.engineer_id = u.id and v.status in ('planned','in_progress')) open_visits,
-         (select count(*)::int from visits v where $1::date is not null and v.engineer_id = u.id and v.status <> 'cancelled'
-           and v.scheduled_at >= $1::date::timestamp at time zone $2 and v.scheduled_at < ($1::date + 1)::timestamp at time zone $2) day_visits
+         ${visitCountsSql('$1', '$2')}
        from users u
        where ${where.join(' and ')}
        order by u.name`,

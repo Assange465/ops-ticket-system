@@ -1,6 +1,7 @@
 // 工单上的各种操作窗口。工单详情、我的上门、备件页共用。t 是 GET /tickets/:id 返回的工单。
 import { useEffect, useState } from 'react';
 import { useAction, useApi } from './api.ts';
+import { Clashes, crewBody, CrewFields, draftOf, HoursFields, hoursBody, PlanFields, planMinutes, planOf } from './Crew.tsx';
 import {
   computeVisitMissing, DEFAULT_VENDOR_CONFIG, ExtraFieldsInputs, findVendorConfig, Form, idOrNull, LegacyExtraRows, PersonSelect, PHOTO_KIND_LABEL,
   splitTags, timeOr, useFields, usePeople, type RequiredPhotoKind, type Values, type VendorConfig,
@@ -19,7 +20,7 @@ export const FIELD: Record<string, string> = {
   sr: 'SR', customerNo: '客户工单号', projectId: '项目', siteId: '机房', title: '标题', description: '故障描述', faultTypes: '故障类型', priority: '优先级', highRisk: '高危操作',
   deviceSn: '设备 SN', deviceModel: '设备型号', room: '包间', rack: '机柜', uPosition: 'U 位', faultPosition: '故障部件位置', contact: '联系人', sopUrl: 'SOP 链接',
   reportedAt: '报修时间', slaPolicyId: 'SLA 规则', slaDueAt: 'SLA 截止', slaExempt: '超时豁免', exemptReason: '豁免原因', overtimeCategory: '超时原因', overtimeReason: '超时说明',
-  tamId: 'TAM', l2Id: '二线支持', resolution: '解决方案', status: '状态', scheduledAt: '预约时间', engineerId: '工程师', supportId: '现场支持', externalPeople: '外部人员',
+  tamId: 'TAM', l2Id: '二线支持', resolution: '解决方案', status: '状态', scheduledAt: '预约时间', plannedMinutes: '预计工时（分钟）', engineerId: '工程师', supportId: '现场支持', externalPeople: '外部人员',
   onsiteConfirmed: '驻场确认', workerCount: '工人数', workerConfirmed: '工人确认', workerNote: '工人备注', arrivedAt: '到场', leftAt: '离场', result: '结果', findings: '故障情况',
   actionTaken: '处理过程', nextPlan: '下步计划', checklistNote: '清单没做完的原因', reviewStatus: '审核', reviewNote: '审核意见', reviewedBy: '审核人', reviewedAt: '审核时间', cancelReason: '取消原因',
   eta: '预计到货', deliverTo: '送到', note: '备注', sn: '新件 SN', pn: 'PN', badSn: '坏件 SN', badPn: '坏件 PN', badStatus: '坏件', rmaNo: 'RMA', isDisk: '是硬盘', badToReason: '去向说明', handoverTo: '交给', handoverAt: '交接时间', handoverNote: '签收说明', returnTo: '退回到', vendorReturnedAt: '还给厂商的时间', stockItemId: '库存', pickedAt: '取件时间', pickedBy: '取件人',
@@ -167,21 +168,22 @@ export function VisitDialog({ t, visit, onClose }: Props & { visit?: any }) {
   const a = useAction(visit ? '预约已更新，相关人员会收到通知' : '已派单，工程师会收到通知');
   const again = !visit && t.visits.some((v: any) => v.status === 'finished');
   const last = t.visits.filter((v: any) => v.status === 'finished').at(-1);
-  const { v, bind, check } = useFields({
-    scheduledAt: toInput(visit?.scheduledAt), engineerId: visit?.engineerId ?? '', supportId: visit?.supportId ?? t.l2Id ?? '', externalPeople: visit?.externalPeople ?? '',
+  const { v, set, bind, check } = useFields({
+    scheduledAt: toInput(visit?.scheduledAt), crew: draftOf(visit, t.l2Id), plan: planOf(visit?.plannedMinutes), externalPeople: visit?.externalPeople ?? '',
     onsiteConfirmed: visit?.onsiteConfirmed ?? false, workerCount: visit?.workerCount ?? 0, workerConfirmed: visit?.workerConfirmed ?? false, workerNote: visit?.workerNote ?? '', reason: again ? last?.nextPlan ?? '' : '', changeNote: '',
   });
-  const people = usePeople(v.scheduledAt ? v.scheduledAt.slice(0, 10) : undefined);
+  const at = timeOr(v.scheduledAt);
+  const crew = crewBody(v.crew);
   const moved = visit && v.scheduledAt !== toInput(visit.scheduledAt);
   // 填的是系统时间，机房在别的时区时把当地时间一起写出来，免得约错
-  const local = v.scheduledAt && siteTime(timeOr(v.scheduledAt), t.siteTimezone);
+  const local = v.scheduledAt && siteTime(at, t.siteTimezone);
   const hint = [local && `机房${local}`, t.slaDueAt && `SLA 截止 ${fmt(t.slaDueAt)}${siteTime(t.slaDueAt, t.siteTimezone) && `（${siteTime(t.slaDueAt, t.siteTimezone)}）`}`].filter(Boolean).join('；') || undefined;
   const save = async () => {
     const body: Values = {
-      engineerId: idOrNull(v.engineerId), supportId: idOrNull(v.supportId), externalPeople: v.externalPeople, onsiteConfirmed: v.onsiteConfirmed,
+      crew, plannedMinutes: planMinutes(v.plan), externalPeople: v.externalPeople, onsiteConfirmed: v.onsiteConfirmed,
       workerCount: Number(v.workerCount) || 0, workerConfirmed: v.workerConfirmed, workerNote: v.workerNote,
     };
-    if (!visit || moved) body.scheduledAt = timeOr(v.scheduledAt) ?? null;
+    if (!visit || moved) body.scheduledAt = at ?? null;
     const ok = visit ? await a.run('PATCH', `/tickets/${t.id}/visits/${visit.id}`, { ...body, changeNote: v.changeNote })
       : await a.run('POST', `/tickets/${t.id}/visits`, { ...body, reason: v.reason });
     if (ok) onClose();
@@ -193,8 +195,11 @@ export function VisitDialog({ t, visit, onClose }: Props & { visit?: any }) {
         {waiting.length > 0 && <div className="note warn">备件还没到：{waiting.map((p: any) => `${p.name}（${PART[p.status]}${p.eta ? `，预计 ${fmt(p.eta)}` : ''}）`).join('、')}</div>}
         <div className="grid">
           <Input label="上门时间" type="datetime-local" {...bind('scheduledAt')} hint={hint} />
-          <PersonSelect label="一线工程师" role="l1" people={people} load={!!v.scheduledAt} {...bind('engineerId')} />
-          <PersonSelect label="现场支持" people={people} {...bind('supportId')} />
+          <PlanFields value={v.plan} onChange={(plan) => set({ plan })} at={at} />
+        </div>
+        <CrewFields value={v.crew} onChange={(x) => set({ crew: x })} at={at} />
+        <Clashes userIds={crew.filter((c) => c.role !== 'support').map((c) => c.userId)} at={at} minutes={planMinutes(v.plan)} visitId={visit?.id} />
+        <div className="grid">
           <Input label="外部人员" maxLength={200} placeholder="没有账号的同行人员" {...bind('externalPeople')} />
           <Input label="需要工人" type="number" min={0} max={99} {...bind('workerCount')} hint={t.workerContact ? `${t.workerChannel ?? '联系'}：${t.workerContact}` : undefined} />
           {Number(v.workerCount) > 0 && <Input label="工人备注" maxLength={500} {...bind('workerNote')} />}
@@ -352,7 +357,7 @@ export function FinishDialog({ t: opened, visit, onClose }: Props & { visit: any
       for (const [k, val] of Object.entries(visit.extra)) baseExtra[k] = val === null || val === undefined ? '' : String(val);
     }
     const fresh = {
-      result: visit.result ?? '', findings: visit.findings ?? '', actionTaken: visit.actionTaken ?? '', nextPlan: visit.nextPlan ?? '', checklistNote: visit.checklistNote ?? '', at: '', note: '',
+      result: visit.result ?? '', findings: visit.findings ?? '', actionTaken: visit.actionTaken ?? '', nextPlan: visit.nextPlan ?? '', checklistNote: visit.checklistNote ?? '', at: '', note: '', hours: {},
       extra: baseExtra,
       parts: Object.fromEntries(usable.map((p: any) => [p.id, { used: p.status === 'used' ? 'yes' : p.status === 'unused' ? 'no' : '', sn: p.sn ?? '', badSn: p.badSn ?? '', badPn: p.badPn ?? '',
         badTo: p.badStatus ?? defaultBadTo(t, p), reason: p.badToReason ?? '', handoverTo: p.handoverTo ?? '', handoverAt: toInput(p.handoverAt) || toInput(new Date()), handoverNote: p.handoverNote ?? '' }])),
@@ -377,7 +382,7 @@ export function FinishDialog({ t: opened, visit, onClose }: Props & { visit: any
     // 清空的也要提交，否则补充时删不掉以前填的内容
     const extra = Object.fromEntries(finishDefs.map((f) => [f.key, (v.extra?.[f.key] ?? '').trim()]));
     const ok = await a.run('POST', `/tickets/${t.id}/visits/${visit.id}/finish`, {
-      result: v.result, findings: v.findings, actionTaken: v.actionTaken, nextPlan: v.nextPlan, parts, ...(undone.length ? { checklistNote: v.checklistNote } : {}),
+      result: v.result, findings: v.findings, actionTaken: v.actionTaken, nextPlan: v.nextPlan, parts, crew: hoursBody(v.hours), ...(undone.length ? { checklistNote: v.checklistNote } : {}),
       ...(finishDefs.length > 0 ? { extra } : {}),
       ...(redo ? {} : { at: timeOr(v.at), note: v.note }),
     });
@@ -424,6 +429,7 @@ export function FinishDialog({ t: opened, visit, onClose }: Props & { visit: any
               <Input label="坏件 PN" maxLength={100} value={x.badPn ?? ''} onChange={(e) => setPart(p.id, { badPn: e.target.value })} /></div>
               <BadToFields t={t} part={p} visitId={visit.id} x={x} set={(patch) => setPart(p.id, patch)} /></>}
           </fieldset>); })}
+        {visit.crew.length > 0 && <details open={visit.crew.filter((c: any) => c.role !== 'support').length > 1 || undefined}><summary>每个人的工时</summary><HoursFields visit={visit} value={v.hours} onChange={(hours) => set({ hours })} leftAt={timeOr(v.at)} /></details>}
         {!redo && <details><summary>离场时间不是现在</summary><div className="grid"><Input label="实际离场时间" type="datetime-local" max={soon()} {...bind('at')} /><Input label="补登原因" required={!!v.at} maxLength={500} {...bind('note')} /></div></details>}
       </Form>
     </Dialog>

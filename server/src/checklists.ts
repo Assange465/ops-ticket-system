@@ -1,6 +1,7 @@
 import { insert, many, one, pool, tx, update, type Db, type Row } from './db.ts';
 import { badRequest, conflict, forbidden, notFound } from './errors.ts';
 import { can, isOnVisit, visibleSql, type User } from './permissions.ts';
+import { crewSql } from './crew.ts';
 import { mutate, requireOpen, type Ctx } from './tickets.ts';
 import type { TodoItem, TodoSource } from './todo.ts';
 
@@ -622,7 +623,7 @@ export async function getVisitChecklist(
     [ticketId, user.id],
   );
   if (!ticket) throw notFound();
-  const visit = await one(pool, 'select * from visits where id = $1 and ticket_id = $2', [visitId, ticketId]);
+  const visit = await one(pool, `select v.*, ${crewSql('v')} crew from visits v where v.id = $1 and v.ticket_id = $2`, [visitId, ticketId]);
   if (!visit) throw notFound('上门记录不存在');
   return buildChecklistView(pool, user, ticketId, visit, stage, !ticket.closedAt && !ticket.cancelledAt && visit.status !== 'cancelled');
 }

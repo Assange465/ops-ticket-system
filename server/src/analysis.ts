@@ -4,6 +4,7 @@ import { insert, many, one, pool, tx, update, type Row } from './db.ts';
 import { badRequest, conflict, forbidden, notFound } from './errors.ts';
 import { notify } from './notify.ts';
 import { can, hasRole, isOnVisit, visibleSql, type User } from './permissions.ts';
+import { crewSql } from './crew.ts';
 import { mutate, requireOpen } from './tickets.ts';
 import type { TodoSource } from './todo.ts';
 
@@ -234,7 +235,7 @@ export async function listTicketAnalyses(user: User, ticketId: number, now = new
        order by f.id asc`,
       [ticketId],
     ),
-    many(pool, 'select id, engineer_id, support_id, status from visits where ticket_id = $1 order by seq', [ticketId]),
+    many(pool, `select v.id, v.status, ${crewSql('v')} crew from visits v where v.ticket_id = $1 order by v.seq`, [ticketId]),
   ]);
 
   const filesByAnalysis = new Map<number, Row[]>();

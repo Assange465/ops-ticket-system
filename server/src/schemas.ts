@@ -109,14 +109,20 @@ export const ticketEdit = z.strictObject({
 const visitFields = {
   scheduledAt: orNull(time), engineerId: orNull(id), supportId: orNull(id), externalPeople: optText(200),
   onsiteConfirmed: z.boolean(), workerCount: z.number().int().min(0).max(99), workerConfirmed: z.boolean(), workerNote: optText(500),
+  plannedMinutes: orNull(z.number().int().min(1, '预计工时要大于 0').max(43200, '预计工时最多 30 天')),
+  /** 派多个人时用。写了就代替 engineerId 和 supportId */
+  crew: z.array(z.strictObject({ userId: id, role: z.enum(['lead', 'engineer', 'support']) })).max(30, '一次上门最多 30 人'),
 };
+const crewMinutes = z.array(z.strictObject({ userId: id, minutes: z.number().int().min(0).max(4320, '一个人最多 72 小时') })).max(30);
+export const visitHours = z.strictObject({ crew: crewMinutes.min(1), reason: text(500) });
+export const clashQuery = z.strictObject({ userIds: z.array(id).max(30), at: time, minutes: orNull(z.number().int().min(1).max(43200)), visitId: orNull(id) }).partial({ minutes: true, visitId: true });
 export const visitCreate = z.strictObject({ ...visitFields, reason: optText(500) }).partial();
 export const visitEdit = z.strictObject({ ...visitFields, changeNote: optText(500) }).partial();
 export const arrive = z.strictObject({ at: time.optional(), note: z.string().trim().max(500).optional() });
 const leftFields = { reason: optText(500), handoverTo: optText(100), handoverAt: orNull(time), handoverNote: optText(500) };
 export const finish = z.strictObject({
   result: z.enum(['fixed', 'revisit']), findings: text(5000), actionTaken: z.string().trim().max(5000).optional(), nextPlan: z.string().trim().max(2000).optional(),
-  at: time.optional(), note: z.string().trim().max(500).optional(), checklistNote: optText(500),
+  at: time.optional(), note: z.string().trim().max(500).optional(), checklistNote: optText(500), crew: crewMinutes.optional(),
   extra: extraMap.optional(),
   parts: z.array(z.strictObject({
     id, used: z.boolean(), sn: snList.optional(), badSn: snList.optional(),

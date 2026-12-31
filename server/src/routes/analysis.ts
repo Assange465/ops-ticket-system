@@ -19,6 +19,7 @@ import { config } from '../config.ts';
 import { insert, many, one, pool } from '../db.ts';
 import { AppError, badRequest, conflict, forbidden, notFound } from '../errors.ts';
 import { visibleSql } from '../permissions.ts';
+import { crewSql } from '../crew.ts';
 import * as s from '../schemas.ts';
 import { mutate, requireOpen } from '../tickets.ts';
 
@@ -152,7 +153,7 @@ export default async function analysisRoutes(app: FastifyInstance) {
     if (!analysis) throw notFound('分析记录不存在');
     if (analysis.status === 'cancelled') throw conflict('analysis_cancelled', '已取消的分析不能上传日志');
 
-    const visits = await many(pool, 'select id, engineer_id, support_id, status from visits where ticket_id = $1', [id]);
+    const visits = await many(pool, `select v.id, v.status, ${crewSql('v')} crew from visits v where v.ticket_id = $1`, [id]);
     if (!canUploadForAnalysis(user, analysis, visits)) {
       throw forbidden('你没有权限上传这次分析的日志');
     }

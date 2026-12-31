@@ -3,6 +3,7 @@ import { DateTime } from 'luxon';
 import { config } from '../config.ts';
 import { pool } from '../db.ts';
 import type { User } from '../permissions.ts';
+import { engineersSql } from '../crew.ts';
 import { slaStateSql } from '../sla.ts';
 import { STATUS_LABEL } from '../workflow.ts';
 import { SORT, ticketFilter, type listQuery } from '../routes/tickets.ts';
@@ -67,7 +68,7 @@ export function createExportStream(user: User, filter: z.output<typeof listQuery
       t.device_sn,
       t.rack,
       v.scheduled_at,
-      coalesce(eng.name, v.external_people) as engineer_name,
+      nullif(concat_ws('；', ${engineersSql('v', '；')}, v.external_people), '') as engineer_name,
       v.arrived_at,
       v.left_at,
       v.findings,
@@ -90,7 +91,6 @@ export function createExportStream(user: User, filter: z.output<typeof listQuery
     join sites s on s.id = t.site_id
     left join users tam on tam.id = t.tam_id
     left join visits v on v.ticket_id = t.id and v.status <> 'cancelled'
-    left join users eng on eng.id = v.engineer_id
     left join lateral (
       select array_agg(coalesce(x.sn, '') order by x.id) part_sn, array_agg(coalesce(x.pn, '') order by x.id) part_pn,
         array_agg(coalesce(x.bad_sn, '') order by x.id) bad_sn, array_agg(coalesce(x.bad_pn, '') order by x.id) bad_pn,

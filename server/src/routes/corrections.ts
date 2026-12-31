@@ -4,7 +4,8 @@ import { z } from 'zod';
 import { me } from '../auth.ts';
 import { insert, one, tx, update } from '../db.ts';
 import { badRequest, conflict, forbidden, notFound } from '../errors.ts';
-import { can, visibleSql, type User } from '../permissions.ts';
+import { can, isOnVisit, visibleSql, type User } from '../permissions.ts';
+import { everyone, MAX_ACTUAL, minutesBetween } from '../crew.ts';
 import * as s from '../schemas.ts';
 import { mutate, requireOpen } from '../tickets.ts';
 
@@ -31,7 +32,7 @@ function correctTimes(user: User, ticketId: number, visitId: number, input: { ar
     requireOpen(ctx.ticket);
     const v = ctx.visits.find((x) => x.id === visitId);
     if (!v) throw notFound('上门记录不存在');
-    const mine = [v.engineerId, v.supportId].includes(user.id) && v.reviewStatus !== 'approved';
+    const mine = isOnVisit(user, v) && v.reviewStatus !== 'approved';
     if (!mine && !can(user, 'field')) throw forbidden('审核通过后，只有 TAM 或二线能更正时间');
     if (input.arrivedAt && !v.arrivedAt) throw conflict('not_arrived', '还没有登记到场');
     if (input.leftAt && !v.leftAt) throw conflict('not_left', '还没有登记离场');
@@ -39,9 +40,30 @@ function correctTimes(user: User, ticketId: number, visitId: number, input: { ar
     if ([arrivedAt, leftAt].some((d) => d && d.getTime() > Date.now() + 5 * 60_000)) throw badRequest('时间不能晚于现在');
     if (leftAt && leftAt < arrivedAt) throw badRequest('离场时间不能早于到场时间');
     const wasDone = ctx.ticket.completedAt && v.leftAt && ctx.ticket.completedAt.getTime() === v.leftAt.getTime();
+    // 工时原来就是离场减到场的，跟着时间改；单独填过的不动
+    if (v.leftAt) await ctx.db.query('update visit_crew set actual_minutes = $3 where visit_id = $1 and actual_minutes = $2',
+      [v.id, Math.min(minutesBetween(v.arrivedAt, v.leftAt), MAX_ACTUAL), Math.min(minutesBetween(arrivedAt, leftAt), MAX_ACTUAL)]);
     await ctx.setChild('visits', v, { arrivedAt, leftAt }, `第 ${v.seq} 次上门`);
     // 修好时间取自这次离场时跟着改，SLA 才算得准
     if (wasDone) ctx.set({ completedAt: leftAt });
+  }, input.reason);
+}
+
+/** 事后更正每个人的工时。结单以后也能改，不影响工单状态 */
+function correctHours(user: User, ticketId: number, visitId: number, input: { crew: { userId: number; minutes: number }[]; reason: string }) {
+  if (!can(user, 'schedule')) throw forbidden('只有 TAM 能更正工时');
+  return mutate(user, ticketId, '更正工时', async (ctx) => {
+    if (ctx.ticket.cancelledAt) throw conflict('cancelled', '工单已经取消');
+    const v = ctx.visits.find((x) => x.id === visitId);
+    if (!v) throw notFound('上门记录不存在');
+    if (v.status !== 'finished') throw conflict('not_left', '离场以后才能更正工时');
+    if (input.crew.some((x) => !everyone(v).includes(x.userId))) throw badRequest('填了工时的人不在这次上门里');
+    for (const x of input.crew) {
+      const c = v.crew.find((y: { userId: number }) => y.userId === x.userId);
+      if (c.minutes === x.minutes) continue;
+      await ctx.db.query('update visit_crew set actual_minutes = $3 where visit_id = $1 and user_id = $2', [v.id, x.userId, x.minutes]);
+      ctx.add({ field: `第 ${v.seq} 次上门.${c.name}的工时（分钟）`, from: c.minutes, to: x.minutes });
+    }
   }, input.reason);
 }
 
@@ -60,6 +82,11 @@ export default async function corrections(app: FastifyInstance) {
     const { id, sub } = s.parse(params, req.params);
     const b = s.parse(z.strictObject({ arrivedAt: s.time.optional(), leftAt: s.time.optional(), reason: s.text(500) }), req.body);
     await correctTimes(me(req), id, sub, b);
+    return { ok: true };
+  });
+  app.post('/tickets/:id/visits/:sub/hours', async (req) => {
+    const { id, sub } = s.parse(params, req.params);
+    await correctHours(me(req), id, sub, s.parse(s.visitHours, req.body));
     return { ok: true };
   });
 }

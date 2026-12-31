@@ -1,12 +1,12 @@
 // 从修改记录里挑出关键动作，写成一句话。完整内容在“修改记录”里。
+import { crewNames } from '../crewData.ts';
 import { fmt } from '../format.ts';
 
 export interface Event { id: number; at: string; who: string; text: string }
 interface Change { field: string; from: any; to: any }
 
 export function eventsOf(t: any): Event[] {
-  const names = new Map<number, string>();
-  for (const v of t.visits) { if (v.engineerId) names.set(v.engineerId, v.engineerName); if (v.supportId) names.set(v.supportId, v.supportName); }
+  const names = crewNames(t.visits);
   for (const k of ['tam', 'l2', 'followUp']) if (t[`${k}Id`]) names.set(t[`${k}Id`], t[`${k}Name`]);
   const many = t.visits.filter((v: any) => v.status !== 'cancelled').length > 1;
   const out: Event[] = [];
@@ -23,16 +23,17 @@ export function eventsOf(t: any): Event[] {
     const text = ((): string => {
       switch (h.action) {
         case '建单': return '建单';
-        case '预约上门': return `派${get('engineerId') ? who(get('engineerId')!.to) : '单，还没选工程师'}${at ? `，${fmt(at)} 上门` : '，没有定时间'}${nth}`;
+        case '预约上门': return `派${get('engineerId') ? who(get('engineerId')!.to) + (get('同行工程师') ? `、${get('同行工程师')!.to}` : '') : '单，还没选工程师'}${at ? `，${fmt(at)} 上门` : '，没有定时间'}${nth}`;
         case '修改预约': return [
-          get('engineerId') && (get('engineerId')!.to ? `改派给${who(get('engineerId')!.to)}` : '取消了工程师'), get('scheduledAt') && (at ? `改约到 ${fmt(at)}` : '取消了上门时间'),
+          get('engineerId') && (get('engineerId')!.to ? `改派给${who(get('engineerId')!.to)}` : '取消了工程师'), get('同行工程师') && (get('同行工程师')!.to ? `同行的工程师改为${get('同行工程师')!.to}` : '不再有同行的工程师'), get('scheduledAt') && (at ? `改约到 ${fmt(at)}` : '取消了上门时间'),
           get('onsiteConfirmed') && (get('onsiteConfirmed')!.to ? '登记驻场已确认' : '驻场需要重新确认'), get('workerConfirmed') && (get('workerConfirmed')!.to ? '登记工人已确认' : '工人需要重新确认'),
-        ].filter(Boolean).join('，') + (get('scheduledAt') || get('engineerId') ? note : '');
+        ].filter(Boolean).join('，') + (get('scheduledAt') || get('engineerId') || get('同行工程师') ? note : '');
         case '取消上门': return `取消上门${nth}${note}`;
         case '到场': return h.note ? `补登到场，${fmt(get('arrivedAt')?.to)} 到的${note}` : `到场${nth}`;
         case '提交现场结果': return get('leftAt') ? `离场，${get('result')?.to === 'fixed' ? '已修好' : `需要再次上门${get('nextPlan') ? `：${get('nextPlan')!.to}` : ''}`}${nth}` : `补充后重新提交${nth}`;
         case '审核通过': return `审核通过${nth}${note}`;
         case '审核退回': return `审核退回${nth}${note}`;
+        case '更正工时': return `更正工时${nth}${note}`;
         case '远程解决': return '登记远程解决';
         case '客户已关单': return `登记${on('status')}已关单`;
         case '撤销客户关单': return `撤销${on('status')}的关单`;

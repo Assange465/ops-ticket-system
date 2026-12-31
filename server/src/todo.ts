@@ -3,6 +3,7 @@ import { DateTime } from 'luxon';
 import { analysisTodos } from './analysis.ts';
 import { checklistTodos } from './checklists.ts';
 import { config } from './config.ts';
+import { crewSql, engineers, engineersSql, everyone, went } from './crew.ts';
 import { many, one, pool, type Db, type Row } from './db.ts';
 import { conflict, forbidden } from './errors.ts';
 import { notify } from './notify.ts';
@@ -25,7 +26,7 @@ export interface TodoItem {
   owners: number[];
   role: Role;
   /** owners 为空时，这个人除外 */
-  except?: number;
+  except?: number[];
   text: string;
   ownDeadline: Date | null;
   /** 从什么时候开始等的，没有截止时间时按它排序 */
@@ -78,7 +79,7 @@ async function loadFacts(db: Db, user: User, ticketId?: number): Promise<Map<num
   const put = (key: 'visits' | 'parts' | 'closures', rows: Row[]) => { for (const r of rows) map.get(r.ticketId)?.[key].push(r); };
   put('visits', await many(db, `
     select v.id, v.ticket_id, v.seq, v.status, v.scheduled_at, v.engineer_id, v.support_id, v.onsite_confirmed, v.worker_count, v.worker_confirmed,
-      v.arrived_at, v.left_at, v.next_plan, v.review_status, v.review_note, v.reviewed_at
+      v.arrived_at, v.left_at, v.next_plan, v.review_status, v.review_note, v.reviewed_at, ${crewSql('v')} crew
     from visits v join tickets t on t.id = v.ticket_id where ${where} and v.status <> 'cancelled' order by v.seq`, args));
   put('parts', await many(db, `
     select x.id, x.ticket_id, x.name, x.qty, x.status, x.deliver_to, x.eta, x.requested_at
@@ -147,11 +148,13 @@ export function ticketTodos(t: Facts, people: Map<number, Person>, now: Date): T
   }
   for (const x of t.visits) {
     if (x.reviewStatus === 'pending') {
-      const pick = [t.l2Id, x.supportId].find((id) => id !== x.engineerId && active(id, 'l2'));
-      add('review', x.id, { role: 'l2', owners: pick ? [pick] : [], except: x.engineerId ?? undefined, action: 'review', visitId: x.id, since: x.leftAt ?? t.statusSince, text: `${nameOf(x.engineerId)}第 ${x.seq} 次上门等审核` });
+      const onsite = went(x);
+      const pick = [t.l2Id, x.supportId].find((id) => !onsite.includes(id) && active(id, 'l2'));
+      add('review', x.id, { role: 'l2', owners: pick ? [pick] : [], except: onsite.length ? onsite : undefined, action: 'review', visitId: x.id, since: x.leftAt ?? t.statusSince, text: `${nameOf(x.engineerId)}第 ${x.seq} 次上门等审核` });
     } else if (x.reviewStatus === 'returned') {
-      const who = [x.engineerId, x.supportId].find((id) => active(id));
-      add('rework', x.id, { ...(who ? { owners: [who], role: 'l1' as Role } : tam), visitId: x.id, since: x.reviewedAt ?? t.statusSince, text: `审核退回，需要补充：${short(x.reviewNote)}` });
+      const workers = engineers(x).filter((id) => active(id));
+      const who = workers.length ? workers : active(x.supportId) ? [x.supportId as number] : [];
+      add('rework', x.id, { ...(who.length ? { owners: who, role: 'l1' as Role } : tam), visitId: x.id, since: x.reviewedAt ?? t.statusSince, text: `审核退回，需要补充：${short(x.reviewNote)}` });
     }
   }
   for (const p of t.parts) {
@@ -189,12 +192,12 @@ async function loadBoard(db: Db, user: User, ticketId?: number, all = false): Pr
 }
 
 const isMine = (i: TodoItem, user: User) =>
-  i.owners.length ? i.owners.includes(user.id) : user.roles.includes(i.role) && i.except !== user.id;
-const inRole = (i: TodoItem, user: User) => isMine(i, user) || (hasRole(user, i.role) && i.except !== user.id);
+  i.owners.length ? i.owners.includes(user.id) : user.roles.includes(i.role) && !i.except?.includes(user.id);
+const inRole = (i: TodoItem, user: User) => isMine(i, user) || (hasRole(user, i.role) && !i.except?.includes(user.id));
 
 /** 一件事实际由哪些人处理 */
 const holders = (i: TodoItem, people: Map<number, Person>) =>
-  i.owners.length ? i.owners : [...people.values()].filter((p) => p.roles.includes(i.role) && p.id !== i.except).map((p) => p.id);
+  i.owners.length ? i.owners : [...people.values()].filter((p) => p.roles.includes(i.role) && !i.except?.includes(p.id)).map((p) => p.id);
 const ROLE_NAME: Record<Role, string> = { admin: '管理员', tam: 'TAM', keeper: '库管', l2: '二线支持', l1: '一线工程师' };
 const holderName = (i: TodoItem, people: Map<number, Person>) =>
   i.owners.length ? i.owners.map((id) => people.get(id)?.name ?? '').join('、') : ROLE_NAME[i.role];
@@ -210,7 +213,8 @@ function deadlineOf(i: TodoItem, t: Facts | undefined): Date | null {
 function quietReason(t: Facts, people: Map<number, Person>, now: Date): string {
   if (paused(t, now)) return `${t.stuck === 'stuck' ? '已卡单' : '已转单'}，${when(t.nextFollowUpAt, now)} 再跟进`;
   const v = t.cur;
-  const who = (v?.engineerId && people.get(v.engineerId)?.name) || '工程师';
+  const n = v ? engineers(v).length : 0;
+  const who = ((v?.engineerId && people.get(v.engineerId)?.name) || '工程师') + (n > 1 ? `等 ${n} 人` : '');
   if (t.status === 'in_progress') return `${who}在现场，${when(v!.arrivedAt, now)} 到的`;
   if (t.status === 'waiting_parts') {
     const eta = t.parts.map((p) => p.eta as Date | null).filter((d) => !!d).sort((a, b) => b!.getTime() - a!.getTime())[0];
@@ -279,11 +283,11 @@ export async function getTodo(user: User, q: { scope?: Scope; tab: Tab; country?
     select t.id, t.number, t.sr, t.title, t.priority, t.high_risk, t.status, t.version, t.stuck, t.stuck_reason, t.follow_up_id, t.next_follow_up_at, fu.name follow_up_name, t.sla_due_at, ${slaStateSql} sla_state,
       t.rack, s.name site_name, s.country, s.timezone site_timezone, tam.name tam_name, cv.scheduled_at, cv.engineer_name, cv.engineer_phone
     from tickets t join sites s on s.id = t.site_id left join users tam on tam.id = t.tam_id left join users fu on fu.id = t.follow_up_id
-      left join lateral (select v.scheduled_at, e.name engineer_name, e.phone engineer_phone from visits v left join users e on e.id = v.engineer_id
+      left join lateral (select v.scheduled_at, ${engineersSql('v')} engineer_name, e.phone engineer_phone from visits v left join users e on e.id = v.engineer_id
         where v.ticket_id = t.id and v.status <> 'cancelled' order by v.seq desc limit 1) cv on true
     where t.id = any($1::int[])`, [page.map((x) => x.ticketId)])).map((t) => [t.id as number, t]));
   const today = local(now).startOf('day').toJSDate();
-  const visits = [...tickets.values()].filter((t) => t.cur && ['planned', 'in_progress'].includes(t.cur.status) && [t.cur.engineerId, t.cur.supportId].includes(user.id)
+  const visits = [...tickets.values()].filter((t) => t.cur && ['planned', 'in_progress'].includes(t.cur.status) && everyone(t.cur).includes(user.id)
     && t.cur.scheduledAt >= today && t.cur.scheduledAt <= endOfDay).length;
 
   return {

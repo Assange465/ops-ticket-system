@@ -11,7 +11,7 @@ export const seesAllTickets = (u: User) => hasRole(u, 'tam', 'keeper', 'l2');
 export const visibleSql = (u: User, param: string) =>
   seesAllTickets(u)
     ? 'true'
-    : `exists (select 1 from visits av where av.ticket_id = t.id and av.status <> 'cancelled' and ${param}::int in (av.engineer_id, av.support_id))`;
+    : `exists (select 1 from visits av join visit_crew ac on ac.visit_id = av.id where av.ticket_id = t.id and av.status <> 'cancelled' and ac.user_id = ${param}::int)`;
 
 const RULES = {
   create: ['tam', 'l2'],
@@ -38,6 +38,7 @@ const RULES = {
   manage: [],                  // 仅管理员
 } satisfies Record<string, Role[]>;
 export type Action = keyof typeof RULES;
-/** 是不是这次上门的人。判断只写在这里 */
-export const isOnVisit = (u: User, visit: { engineerId?: number | null; supportId?: number | null }) => visit.engineerId === u.id || visit.supportId === u.id;
+/** 是不是这次上门的人。判断只写在这里。查上门记录时要用 crewSql 带上 crew，不带就只认主负责人和第一位现场支持 */
+export const isOnVisit = (u: User, visit: { crew?: { userId: number }[]; engineerId?: number | null; supportId?: number | null }) =>
+  visit.crew ? visit.crew.some((c) => c.userId === u.id) : visit.engineerId === u.id || visit.supportId === u.id;
 export const can = (u: User, action: Action) => hasRole(u, ...(RULES[action] as Role[]));

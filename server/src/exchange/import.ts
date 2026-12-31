@@ -59,6 +59,9 @@ interface ExistingVisit {
   actionTaken: string | null;
   nextPlan: string | null;
   reviewStatus: 'pending' | 'approved' | 'returned' | null;
+  /** 主负责人以外的工程师 */
+  otherIds: number[];
+  otherNames: string | null;
 }
 
 interface ExistingPart {
@@ -92,6 +95,7 @@ interface PlannedVisit {
   actionTaken: string | null;
   nextPlan: string | null;
   reviewStatus: 'approved' | null;
+  others: { id: number; name: string }[];
 }
 
 interface PlannedPart {
@@ -256,6 +260,7 @@ interface UpdatePlan {
   ticketPatch: Row;
   visitUpdates: { existing: ExistingVisit; patch: Row }[];
   visitInserts: PlannedVisit[];
+  crewUpdates: { ticketId: number; seq: number; ids: number[] }[];
   partUpdates: { existing: ExistingPart; patch: Row }[];
   partInserts: PlannedPart[];
   changes: ChangeItem[];
@@ -347,6 +352,7 @@ function computeUpdatePlan(
 
   const visitUpdates: { existing: ExistingVisit; patch: Row }[] = [];
   const visitInserts: PlannedVisit[] = [];
+  const crewUpdates: { ticketId: number; seq: number; ids: number[] }[] = [];
   const mergedVisitFacts: VisitFacts[] = [];
 
   for (let i = 0; i < item.visits.length; i++) {
@@ -376,7 +382,7 @@ function computeUpdatePlan(
     vSet('scheduledAt', pv.scheduledAt);
     if (pv.engineerId !== null) {
       vPatch.engineerId = pv.engineerId;
-      vPatch.externalPeople = null;
+      vPatch.externalPeople = pv.externalPeople;
     } else if (pv.externalPeople) {
       vPatch.externalPeople = pv.externalPeople;
       vPatch.engineerId = null;
@@ -397,6 +403,11 @@ function computeUpdatePlan(
     if (vChanges.length) {
       visitUpdates.push({ existing: ev, patch: vPatch });
       for (const c of vChanges) changes.push({ ...c, field: `第 ${ev.seq} 次上门.${c.field}` });
+    }
+    const otherIds = pv.others.map((x) => x.id);
+    if ((pv.engineerId !== null || pv.externalPeople) && otherIds.join() !== ev.otherIds.join()) {
+      crewUpdates.push({ ticketId: ev.ticketId, seq: ev.seq, ids: otherIds });
+      changes.push({ field: `第 ${ev.seq} 次上门.同行工程师`, from: ev.otherNames, to: pv.others.map((x) => x.name).join('、') || null });
     }
     const mv = { ...ev, ...vPatch };
     mergedVisitFacts.push({
@@ -461,7 +472,7 @@ function computeUpdatePlan(
   if (!changes.length) return { kind: 'unchanged' };
   return {
     kind: 'update',
-    plan: { ticketPatch, visitUpdates, visitInserts, partUpdates, partInserts, changes, nextStatus },
+    plan: { ticketPatch, visitUpdates, visitInserts, crewUpdates, partUpdates, partInserts, changes, nextStatus },
   };
 }
 
@@ -617,7 +628,7 @@ export async function runImport(
   const partsByTicket = new Map<number, ExistingPart[]>();
   if (candidateUpdateIds.length) {
     const [allVisits, allParts] = await Promise.all([
-      many<ExistingVisit>(pool, 'select * from visits where ticket_id = any($1::int[]) order by ticket_id, seq', [candidateUpdateIds]),
+      many<ExistingVisit>(pool, VISITS, [candidateUpdateIds]),
       many<ExistingPart>(pool, 'select * from parts where ticket_id = any($1::int[]) order by ticket_id, id', [candidateUpdateIds]),
     ]);
     for (const v of allVisits) {
@@ -752,12 +763,18 @@ export async function runImport(
           vStatus = went ? 'finished' : 'cancelled';
           if (went) warnings.push({ row: r.row, column: '离场时间', message: '工单已结束但没有离场时间，这次上门按已完成记录' });
         }
-        const matchedUid = r.engineer ? matchUserId(r.engineer) : null;
+        // 几个人用全角分号分开，第一位是主负责人。空格是姓名的一部分，不拆
+        const cell = [...new Set((r.engineer ?? '').split('；').map((x) => x.trim()).filter(Boolean))];
+        const known = [...new Map(cell.flatMap((name) => { const id = matchUserId(name); return id ? [[id, { id, name }] as const] : []; })).values()];
+        const strangers = cell.filter((name) => !matchUserId(name));
+        const matchedUid = known[0]?.id ?? null;
+        if (matchedUid && strangers.length) warnings.push({ row: r.row, column: '响应工程师', message: `${strangers.join('、')}没有账号，记为外部人员${strangers[0] === cell[0] ? `，主负责人是${known[0].name}` : ''}` });
         visits.push({
           seq: i + 1,
           scheduledAt: r.scheduledAt,
           engineerId: matchedUid,
-          externalPeople: r.engineer && !matchedUid ? r.engineer : null,
+          externalPeople: r.engineer && !matchedUid ? r.engineer : strangers.join('；') || null,
+          others: known.slice(1),
           status: vStatus,
           arrivedAt: r.arrivedAt,
           leftAt: r.leftAt,
@@ -940,7 +957,7 @@ export async function runImport(
         );
         const lockedMap = new Map(lockedTickets.map((t) => [t.id, t]));
         const [lockedVisits, lockedParts] = await Promise.all([
-          many<ExistingVisit>(db, 'select * from visits where ticket_id = any($1::int[]) order by ticket_id, seq', [updateIds]),
+          many<ExistingVisit>(db, VISITS, [updateIds]),
           many<ExistingPart>(db, 'select * from parts where ticket_id = any($1::int[]) order by ticket_id, id', [updateIds]),
         ]);
         const lvMap = new Map<number, ExistingVisit[]>();
@@ -960,6 +977,7 @@ export async function runImport(
         const usedSiteCodes = new Set(ctx.existingSites.map((s) => s.code.toLowerCase()));
 
         const [visitPatches, visitRows, partPatches, partRows, ticketPatches, audits]: Row[][] = [[], [], [], [], [], []];
+        const crewRows: { ticketId: number; seq: number; ids: number[] }[] = [];
         for (const entry of plannedUpdates) {
           const fresh = lockedMap.get(entry.existing.id);
           if (!fresh || (fresh.cancelledAt && !entry.existing.cancelledAt)) {
@@ -1001,6 +1019,7 @@ export async function runImport(
           for (const vi of plan.visitInserts) {
             visitRows.push({ ticketId: fresh.id, ...vi });
           }
+          crewRows.push(...plan.crewUpdates);
           for (const pu of plan.partUpdates) {
             partPatches.push({ id: pu.existing.id, ...pu.patch });
           }
@@ -1033,7 +1052,8 @@ export async function runImport(
           finalUpdated.push({ sr: entry.item.sr, number: fresh.number, id: fresh.id, changes: readable(plan.changes, { projectId: entry.item.projectName, siteId: entry.item.siteName }) });
         }
         await updateMany(db, 'visits', visitPatches);
-        await insertMany(db, 'visits', visitRows);
+        await insertVisits(db, visitRows);
+        await writeOthers(db, crewRows);
         await updateMany(db, 'parts', partPatches);
         await insertMany(db, 'parts', partRows);
         await updateMany(db, 'tickets', ticketPatches);
@@ -1102,6 +1122,26 @@ async function ensureSite(db: Db, item: PlannedTicket, ctx: WriteContext, usedCo
 }
 
 /** 整批写入，一行一条语句会让两万行导入耗时近一分钟。列名只来自代码里的常量。 */
+const VISITS = `select v.*, coalesce((select array_agg(c.user_id order by c.position, c.user_id) from visit_crew c where c.visit_id = v.id and c.role = 'engineer'), '{}') other_ids,
+  (select string_agg(u.name, '、' order by c.position, c.user_id) from visit_crew c join users u on u.id = c.user_id where c.visit_id = v.id and c.role = 'engineer') other_names
+  from visits v where v.ticket_id = any($1::int[]) order by v.ticket_id, v.seq`;
+
+/** 主负责人由数据库写进名单，其他工程师在这里补 */
+async function insertVisits(db: Db, rows: Row[]): Promise<void> {
+  await insertMany(db, 'visits', rows.map(({ others: _, ...v }) => v));
+  await writeOthers(db, rows.filter((v) => v.others.length).map((v) => ({ ticketId: v.ticketId, seq: v.seq, ids: v.others.map((x: { id: number }) => x.id) })));
+}
+/** 换掉主负责人以外的工程师。现场支持不动，表格里没有这一列 */
+async function writeOthers(db: Db, rows: { ticketId: number; seq: number; ids: number[] }[]): Promise<void> {
+  if (!rows.length) return;
+  const visits = JSON.stringify(rows.map((r) => ({ ticket_id: r.ticketId, seq: r.seq })));
+  await db.query(`delete from visit_crew c using visits v, jsonb_to_recordset($1) as x(ticket_id int, seq int) where v.ticket_id = x.ticket_id and v.seq = x.seq and c.visit_id = v.id and c.role = 'engineer'`, [visits]);
+  await db.query(`insert into visit_crew (visit_id, user_id, role, position) select v.id, x.user_id, 'engineer', x.position
+    from jsonb_to_recordset($1) as x(ticket_id int, seq int, user_id int, position int) join visits v on v.ticket_id = x.ticket_id and v.seq = x.seq
+    on conflict (visit_id, user_id) do update set role = 'engineer', position = excluded.position where visit_crew.role = 'support'`,
+  [JSON.stringify(rows.flatMap((r) => r.ids.map((id, i) => ({ ticket_id: r.ticketId, seq: r.seq, user_id: id, position: i + 1 }))))]);
+}
+
 async function insertMany(db: Db, table: 'tickets' | 'visits' | 'parts' | 'audit_log', rows: Row[]): Promise<Row[]> {
   const out: Row[] = [];
   for (let i = 0; i < rows.length; i += 1000) {
@@ -1193,7 +1233,7 @@ async function writeTickets(db: Db, user: User, planned: PlannedTicket[], ctx: W
   rows.forEach((r, i) => { r.number = numbers[i]; });
   const idByNumber = new Map((await insertMany(db, 'tickets', rows)).map((t) => [t.number as string, t.id as number]));
   const idOf = (i: number) => idByNumber.get(numbers[i])!;
-  await insertMany(db, 'visits', planned.flatMap((item, i) => item.visits.map((v) => ({ ticketId: idOf(i), ...v }))));
+  await insertVisits(db, planned.flatMap((item, i) => item.visits.map((v) => ({ ticketId: idOf(i), ...v }))));
   await insertMany(db, 'parts', planned.flatMap((item, i) => item.parts.map(({ statusExplicit: _, ...p }) => ({ ticketId: idOf(i), ...p, requestedBy: user.id }))));
   await insertMany(db, 'audit_log', planned.map((_, i) => ({ ticketId: idOf(i), ticketVersion: 1, userId: user.id, action: '导入' })));
 }

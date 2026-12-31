@@ -1,6 +1,7 @@
 import { insert, many, one, pool, tx, update, type Db, type Row } from '../db.ts';
 import { badRequest, conflict, forbidden, notFound } from '../errors.ts';
 import { can, seesAllTickets, visibleSql, type User } from '../permissions.ts';
+import { crewSql, type CrewMember } from '../crew.ts';
 import { checkPlan, move, splitNames, STATUS, type PersonInput, type Status } from './rules.ts';
 
 const PAGE = 20;
@@ -180,12 +181,12 @@ export async function forTicket(user: User, ticketId: number) {
   if (!t) throw notFound();
   const rows = await many(pool, `select ${columns(user, 'true')} from ${FROM} where r.ticket_id = $2 and ${mine(user, '$1')} order by r.planned_in desc, r.id desc limit 20`, [user.id, ticketId]);
   const v = await one(pool, `
-    select v.scheduled_at, v.external_people, e.id e_id, e.name e_name, s.id s_id, s.name s_name from visits v left join users e on e.id = v.engineer_id left join users s on s.id = v.support_id
+    select v.scheduled_at, v.planned_minutes, v.external_people, ${crewSql('v')} crew from visits v
     where v.ticket_id = $1 and v.status in ('planned', 'in_progress') order by v.seq desc limit 1`, [ticketId]);
   const people: PersonInput[] = !v ? [] : [
-    ...[[v.eId, v.eName], [v.sId, v.sName]].filter(([id], i, a) => id && a.findIndex((x) => x[0] === id) === i).map(([userId, name]) => ({ userId, name, company: null })),
+    ...v.crew.map((c: CrewMember) => ({ userId: c.userId, name: c.name, company: null })),
     ...splitNames(v.externalPeople).map((name) => ({ userId: null, name, company: null })),
   ];
   const at: Date | null = v?.scheduledAt ?? null;
-  return { canEdit: can(user, 'access'), rows, prefill: { siteId: t.siteId, projectId: t.projectId, ticketId: t.id, ticketNumber: t.number, plannedIn: at, plannedOut: at && new Date(+at + 4 * 3600_000), reason: '设备维修', people } };
+  return { canEdit: can(user, 'access'), rows, prefill: { siteId: t.siteId, projectId: t.projectId, ticketId: t.id, ticketNumber: t.number, plannedIn: at, plannedOut: at && new Date(+at + (v!.plannedMinutes ?? 240) * 60_000), reason: '设备维修', people } };
 }

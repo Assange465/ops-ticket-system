@@ -25,6 +25,6 @@ export function statsWorkbook(d: Stats): Promise<Buffer> {
     sheet('超时原因', [24, 10], [head('原因', '工单数'), ...d.overtime.map((x) => [text(x.name), num(x.n)])]),
     sheet('故障类型', [24, 10], [head('故障类型', '工单数'), ...d.faults.map((x) => [text(x.name), num(x.n)])]),
     sheet('厂商', [24, 10, 12], [head('厂商', '工单数', 'SLA 达成率'), ...d.vendors.map((x) => [text(x.name), num(x.n), rate(x.slaRate)])]),
-    sheet('工程师', [16, 12, 14], [head('工程师', '上门次数', '二次上门次数'), ...d.engineers.map((x) => [text(x.name), num(x.visits), num(x.revisits)])]),
+    sheet('工程师', [16, 12, 14, 14], [head('工程师', '上门次数', '二次上门次数', '工时（小时）'), ...d.engineers.map((x) => [text(x.name), num(x.visits), num(x.revisits), num(Math.round(x.minutes / 6) / 10)])]),
   ]).toBuffer();
 }

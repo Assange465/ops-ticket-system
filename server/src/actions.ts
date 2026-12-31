@@ -3,6 +3,7 @@ import { insert, many, one, update, type Row } from './db.ts';
 import { badRequest, conflict, forbidden, notFound } from './errors.ts';
 import { freezeChecklist, missingItems } from './checklists.ts';
 import { can, hasRole, isOnVisit, type Action, type User } from './permissions.ts';
+import { checkCrew, engineers, everyone, loadCrew, MAX_ACTUAL, minutesBetween, names, saveCrew, went, type CrewInput } from './crew.ts';
 import { notify, roleIds, sendWebhook, ticketLink } from './notify.ts';
 import { splitSns } from './schemas.ts';
 import { canChangeBad, loadVendorConfig, mutate, partRow, requireOpen, validateAndMergeExtra, type Ctx } from './tickets.ts';
@@ -27,16 +28,35 @@ function actualTime(at: Date | undefined, note: string | undefined): Date {
   return at;
 }
 
-async function checkPeople(ctx: Ctx, input: Row) {
-  for (const id of [input.engineerId, input.supportId]) {
-    if (id && !(await one(ctx.db, 'select 1 from users where id = $1 and active', [id]))) throw badRequest('选择的人员不存在或已停用');
+async function checkPeople(ctx: Ctx, input: Row, crew?: CrewInput[]) {
+  const ids = [...new Set([input.engineerId, input.supportId, ...(crew ?? []).map((c) => c.userId)].filter(Boolean))];
+  const found = await many(ctx.db, 'select id from users where id = any($1::int[]) and active', [ids]);
+  if (found.length !== ids.length) throw badRequest('选择的人员不存在或已停用');
+}
+
+/** 名单换算成 visits 的两列。只选了一位工程师和一位支持时，和直接写这两列一样 */
+function splitCrew({ crew, ...input }: Row): { crew?: CrewInput[]; input: Row } {
+  if (!crew) return { input };
+  if (input.engineerId !== undefined || input.supportId !== undefined) throw badRequest('名单和单个工程师不能一起填');
+  return { crew, input: { ...input, ...checkCrew(crew) } };
+}
+
+/** 写入其他同行的人，并记下变化。主负责人和第一位现场支持已经由那两列记过 */
+async function applyCrew(ctx: Ctx, v: Row, before: Row['crew'], crew?: CrewInput[]) {
+  if (crew) { await saveCrew(ctx.db, v.id, crew); v.crew = await loadCrew(ctx.db, v.id); }
+  if (!v.engineerId && engineers(v).length) throw badRequest('还有其他工程师，要选一位主负责人');
+  for (const [role, field] of [['engineer', '同行工程师'], ['support', '全部现场支持']] as const) {
+    const [from, to] = [names(before, role), names(v.crew, role)];
+    // 只有一位现场支持时，上面已经记过
+    if (from !== to && (role === 'engineer' || `${from}${to}`.includes('、'))) ctx.add({ field: `${visitLabel(v)}.${field}`, from, to });
   }
 }
 
 // ---------- 上门 ----------
 
-export function addVisit(user: User, ticketId: number, input: Row) {
+export function addVisit(user: User, ticketId: number, raw: Row) {
   need(user, 'schedule');
+  const { crew, input } = splitCrew(raw);
   return mutate(user, ticketId, '预约上门', async (ctx) => {
     requireOpen(ctx.ticket);
     if (ctx.ticket.closeRequestedAt) throw conflict('close_requested', '工单已申请结单，需要先重新打开');
@@ -45,30 +65,34 @@ export function addVisit(user: User, ticketId: number, input: Row) {
     }
     const past = ctx.visits.filter((v) => v.status === 'finished');
     if (past.length && !input.reason?.trim()) throw badRequest('再次上门需要写明原因');
-    await checkPeople(ctx, input);
+    await checkPeople(ctx, input, crew);
     const v = await insert(ctx.db, 'visits', { ...input, ticketId, seq: (ctx.visits.at(-1)?.seq ?? 0) + 1 });
+    v.crew = await loadCrew(ctx.db, v.id);
     ctx.add({ field: '上门', from: null, to: visitLabel(v) });
-    for (const key of ['scheduledAt', 'engineerId', 'supportId'] as const) if (v[key]) ctx.add({ field: `${visitLabel(v)}.${key}`, from: null, to: v[key] });
-    await notify(ctx.db, [v.engineerId, v.supportId], ticketId, `${ctx.ticket.number} 已派给你：${ctx.ticket.title}`, user.id);
+    for (const key of ['scheduledAt', 'plannedMinutes', 'engineerId', 'supportId'] as const) if (v[key]) ctx.add({ field: `${visitLabel(v)}.${key}`, from: null, to: v[key] });
+    await applyCrew(ctx, v, [], crew);
+    await notify(ctx.db, everyone(v), ticketId, `${ctx.ticket.number} 已派给你：${ctx.ticket.title}`, user.id);
     return { id: v.id as number };
   }, input.reason);
 }
 
-export function changeVisit(user: User, ticketId: number, visitId: number, input: Row, note?: string) {
+export function changeVisit(user: User, ticketId: number, visitId: number, raw: Row, note?: string) {
   need(user, 'schedule');
+  const { crew, ...rest } = splitCrew(raw);
+  let input = rest.input;
   return mutate(user, ticketId, '修改预约', async (ctx) => {
     requireOpen(ctx.ticket);
     const v = pick(ctx.visits, visitId, '上门记录');
     if (v.status !== 'planned') throw conflict('visit_started', '已经到场或结束，不能再改预约');
-    await checkPeople(ctx, input);
+    await checkPeople(ctx, input, crew);
     const before = { ...v };
     // 改了时间后，原来的驻场确认和工人确认不再有效
     const moved = input.scheduledAt !== undefined && input.scheduledAt?.getTime() !== v.scheduledAt?.getTime();
     if (moved) input = { onsiteConfirmed: false, workerConfirmed: false, ...input };
     await ctx.setChild('visits', v, input, visitLabel(v));
+    await applyCrew(ctx, v, before.crew, crew);
     const { number, title } = ctx.ticket;
-    const now = [v.engineerId, v.supportId];
-    const old = [before.engineerId, before.supportId];
+    const [now, old] = [everyone(v), everyone(before)];
     await notify(ctx.db, now.filter((id) => !old.includes(id)), ticketId, `${number} 已派给你：${title}`, user.id);
     await notify(ctx.db, old.filter((id) => !now.includes(id)), ticketId, `${number} 已改派给别人`, user.id);
     if (moved) await notify(ctx.db, now.filter((id) => old.includes(id)), ticketId, `${number} 的上门时间改了`, user.id);
@@ -82,7 +106,7 @@ export function cancelVisit(user: User, ticketId: number, visitId: number, reaso
     const v = pick(ctx.visits, visitId, '上门记录');
     if (v.status !== 'planned') throw conflict('visit_started', '已经到场或结束，不能取消');
     await ctx.setChild('visits', v, { status: 'cancelled', cancelReason: reason }, visitLabel(v));
-    await notify(ctx.db, [v.engineerId, v.supportId], ticketId, `${ctx.ticket.number} 的上门已取消：${reason}`, user.id);
+    await notify(ctx.db, everyone(v), ticketId, `${ctx.ticket.number} 的上门已取消：${reason}`, user.id);
   }, reason);
 }
 
@@ -104,6 +128,8 @@ export function arrive(user: User, ticketId: number, visitId: number, at?: Date,
 export interface FinishInput {
   result: 'fixed' | 'revisit'; findings: string; actionTaken?: string; nextPlan?: string; at?: Date; note?: string; checklistNote?: string | null;
   extra?: Record<string, unknown>;
+  /** 每个人的实际工时（分钟）。不填时工程师按离场减到场算 */
+  crew?: { userId: number; minutes: number }[];
   parts?: ({ id: number; used: boolean; sn?: string | null; badSn?: string | null; badPn?: string; badReturn?: boolean; badTo?: BadTo } & LeftInput)[];
 }
 interface LeftInput { reason?: string | null; handoverTo?: string | null; handoverAt?: Date | null; handoverNote?: string | null }
@@ -146,6 +172,21 @@ async function applyUsage(ctx: Ctx, input: FinishInput, project: Row, leftAt: Da
   }
 }
 
+/** 记下每个人的实际工时。现场支持不一定到场，没填就不算 */
+async function applyHours(ctx: Ctx, v: Row, given: { userId: number; minutes: number }[], leftAt: Date) {
+  const by = new Map(given.map((x) => [x.userId, x.minutes]));
+  if (given.some((x) => !everyone(v).includes(x.userId))) throw badRequest('填了工时的人不在这次上门里');
+  const all = Math.min(minutesBetween(v.arrivedAt, leftAt), MAX_ACTUAL);
+  for (const c of v.crew) {
+    const minutes = by.get(c.userId) ?? c.minutes ?? (c.role === 'support' ? null : all);
+    if (minutes === c.minutes) continue;
+    await ctx.db.query('update visit_crew set actual_minutes = $3 where visit_id = $1 and user_id = $2', [v.id, c.userId, minutes]);
+    // 按到场和离场时间算出来的不用记，时间本身已经记了
+    if (by.has(c.userId) && minutes !== all) ctx.add({ field: `${visitLabel(v)}.${c.name}的工时（分钟）`, from: c.minutes, to: minutes });
+  }
+  v.crew = await loadCrew(ctx.db, v.id);
+}
+
 /** 离场并提交结果。退回后重新提交也走这里，原来的到场、离场时间不变。 */
 export function finish(user: User, ticketId: number, visitId: number, input: FinishInput) {
   return mutate(user, ticketId, '提交现场结果', async (ctx) => {
@@ -176,6 +217,7 @@ export function finish(user: User, ticketId: number, visitId: number, input: Fin
     const undone = [...await missingItems(ctx.db, v.id, 'onsite', 'field'), ...await missingItems(ctx.db, v.id, 'leave', 'field')];
     if (undone.length && input.result === 'fixed') throw badRequest(`检查清单还没做完：${undone.join('、')}`, { undone });
     if (undone.length && !input.checklistNote) throw badRequest(`检查清单还没做完：${undone.join('、')}。请写明原因`, { undone });
+    await applyHours(ctx, v, input.crew ?? [], leftAt);
     await applyUsage(ctx, input, project, leftAt);
     const open = ctx.parts.filter((p) => p.status === 'picked');
     if (input.result === 'fixed' && open.length) throw badRequest(`请登记备件是否使用：${open.map((p) => p.name).join('、')}`);
@@ -226,7 +268,9 @@ export function finish(user: User, ticketId: number, visitId: number, input: Fin
       reviewStatus: 'pending', reviewNote: null, reviewedBy: null, reviewedAt: null,
     }, visitLabel(v));
     await saveVisitExtra();
-    const reviewers = ctx.ticket.l2Id ? [ctx.ticket.l2Id] : v.supportId ? [v.supportId] : await roleIds(ctx.db, 'l2');
+    // 自己去过现场的不能审核，通知其他二线
+    const others = [ctx.ticket.l2Id, v.supportId].find((id) => id && !went(v).includes(id));
+    const reviewers = others ? [others] : (await roleIds(ctx.db, 'l2')).filter((id) => !went(v).includes(id));
     await notify(ctx.db, reviewers, ticketId, `${ctx.ticket.number} ${visitLabel(v)}等你审核`, user.id);
     if (input.result === 'revisit') await notify(ctx.db, [ctx.ticket.tamId], ticketId, `${ctx.ticket.number} 需要再次上门：${input.nextPlan}`, user.id);
   }, input.note);
@@ -238,7 +282,7 @@ export function review(user: User, ticketId: number, visitId: number, approve: b
     requireOpen(ctx.ticket);
     const v = pick(ctx.visits, visitId, '上门记录');
     if (v.status !== 'finished' || v.reviewStatus !== 'pending') throw conflict('review_state', '这次上门不在待审核状态');
-    if (isOnVisit(user, v) && v.engineerId === user.id && !hasRole(user)) throw forbidden('不能审核自己的上门记录');
+    if (went(v).includes(user.id) && !hasRole(user)) throw forbidden('不能审核自己的上门记录');
     if (!approve && !note?.trim()) throw badRequest('退回需要写明原因');
     if (approve) {
       const project = (await one(ctx.db, 'select vendor from projects where id = $1', [ctx.ticket.projectId]))!;
@@ -251,7 +295,7 @@ export function review(user: User, ticketId: number, visitId: number, approve: b
     await ctx.setChild('visits', v, { reviewStatus: approve ? 'approved' : 'returned', reviewNote: note || null, reviewedBy: user.id, reviewedAt: new Date() }, visitLabel(v));
     const { number, tamId } = ctx.ticket;
     if (!approve) {
-      await notify(ctx.db, [v.engineerId], ticketId, `${number} 被退回，请补充：${note}`, user.id);
+      await notify(ctx.db, engineers(v), ticketId, `${number} 被退回，请补充：${note}`, user.id);
       return;
     }
     const isLast = !ctx.visits.some((x) => x.seq > v.seq && x.status !== 'cancelled');
@@ -282,7 +326,7 @@ export function resolveRemote(user: User, ticketId: number, resolution: string) 
     if (ctx.visits.some((v) => v.status === 'in_progress')) throw conflict('visit_open', '还有人在现场，请先登记离场');
     for (const v of ctx.visits.filter((x) => x.status === 'planned')) {
       await ctx.setChild('visits', v, { status: 'cancelled', cancelReason: '已远程解决' }, visitLabel(v));
-      await notify(ctx.db, [v.engineerId, v.supportId], ticketId, `${ctx.ticket.number} 已远程解决，不用上门`, user.id);
+      await notify(ctx.db, everyone(v), ticketId, `${ctx.ticket.number} 已远程解决，不用上门`, user.id);
     }
     ctx.set({ remoteResolved: true });
     await requestClose(ctx, new Date(), resolution);
@@ -338,7 +382,7 @@ export function cancelTicket(user: User, ticketId: number, reason: string) {
     const people: number[] = [];
     for (const v of ctx.visits.filter((x) => x.status === 'planned')) {
       await ctx.setChild('visits', v, { status: 'cancelled', cancelReason: reason }, visitLabel(v));
-      people.push(v.engineerId, v.supportId);
+      people.push(...everyone(v));
     }
     for (const p of ctx.parts.filter((x) => partBlocks(x as any))) await releasePart(ctx, p);
     ctx.set({ cancelledAt: new Date(), cancelReason: reason });
@@ -421,10 +465,10 @@ export async function handlePart(user: User, ticketId: number, partId: number, i
     }
     await ctx.setChild('parts', p, patch, partLabel(p));
     if (status === 'arrived') {
-      await notify(ctx.db, [tamId, p.requestedBy, visit?.engineerId], ticketId, `${number} 的备件「${p.name}」到货了`, user.id);
+      await notify(ctx.db, [tamId, p.requestedBy, ...(visit ? engineers(visit) : [])], ticketId, `${number} 的备件「${p.name}」到货了`, user.id);
       hook = `【备件到货】${number}：${p.name}`;
     } else if (status === 'shortage') {
-      await notify(ctx.db, [tamId, visit?.engineerId], ticketId, `${number} 缺备件「${p.name}」`, user.id);
+      await notify(ctx.db, [tamId, ...(visit ? engineers(visit) : [])], ticketId, `${number} 缺备件「${p.name}」`, user.id);
     }
     if (p.deliverTo === 'site' && p.status === 'in_transit' && (status || input.deliverTo)) hook = `【送到机房】${number}：${p.name} 会直接送到 ${ctx.site.name}`;
   }, input.note);

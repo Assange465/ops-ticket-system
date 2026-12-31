@@ -5,6 +5,7 @@ import path from 'node:path';
 import { create as createAccess, setStatus } from './access/store.ts';
 import * as act from './actions.ts';
 import { hashPassword } from './auth.ts';
+import { DateTime } from 'luxon';
 import { config } from './config.ts';
 import { insert, migrate, one, pool } from './db.ts';
 import { createBatch, returnDayPatch, shipBatch } from './part-returns.ts';
@@ -196,6 +197,10 @@ await plan(today1, l1, ahead(1));
 await plan(await make({ title: '风扇异响检查', faultTypes: ['风扇故障'], siteId: free }), l1, ahead(3));
 await plan(await make({ title: '网卡更换', faultTypes: ['网卡故障'] }), l1, ahead(26), { onsiteConfirmed: false });
 await plan(await make({ title: '整机更换，需要搬运工人', faultTypes: ['整机更换'], siteId: my, projectId: pb }), l1b, ahead(24), { workerCount: 3 });
+// 今晚 22:00 开始、两个人一起去，明天的日程里也有
+const tonight = DateTime.now().setZone(config.timezone).set({ hour: 22, minute: 0, second: 0, millisecond: 0 }).toJSDate();
+await act.addVisit(tam, await make({ title: '整柜服务器搬迁', faultTypes: ['整机更换'], siteId: free }), { scheduledAt: tonight, plannedMinutes: 480, onsiteConfirmed: true,
+  crew: [{ userId: l1.id, role: 'lead' }, { userId: l1b.id, role: 'engineer' }, { userId: l2.id, role: 'support' }] });
 const onsite = await make({ title: '主板故障更换', faultTypes: ['主板故障'], priority: 'P2', projectId: pc, reportedAt: ago(2) });
 await plan(onsite, l1, ago(0.5));
 await act.arrive(l1, onsite, await lastVisit(onsite));

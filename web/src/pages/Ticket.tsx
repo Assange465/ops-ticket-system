@@ -1,6 +1,8 @@
 import { useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router';
 import { useAction, useApi } from '../api.ts';
+import { HoursDialog, Member } from '../Crew.tsx';
+import { crewNames, engineersOf, isOn, planned, type CrewMember } from '../crewData.ts';
 import { ArriveDialog, BadToDialog, CopyButton, EditDialog, FIELD, FinishDialog, HandleDialog, PartDialog, pickupText, ReturnDialog, SlaDialog, StuckDialog, TimesDialog, VisitDialog } from '../dialogs.tsx';
 import { DEFAULT_VENDOR_CONFIG, Form, ReasonDialog, timeOr, useFields, type ExtraFieldDef, type VendorConfig } from '../form.tsx';
 import { BAD, fmt, goodState, inline, PART, siteTime, STATUS } from '../format.ts';
@@ -117,7 +119,10 @@ function Visit({ t, v, plan, open, close }: Q & { v: any }) {
   const vendor: VendorConfig = t.vendorConfig ?? DEFAULT_VENDOR_CONFIG;
   const finishDefs: ExtraFieldDef[] = vendor.extraFields.filter((f) => f.stage === 'finish' && f.active !== false);
   const finishLabelMap = new Map(vendor.extraFields.map((f) => [f.key, f.label]));
-  const mine = v.engineerId === s.user.id || v.supportId === s.user.id;
+  const mine = isOn(v, s.user.id);
+  const crew = v.crew as CrewMember[];
+  const went = engineersOf(v);
+  const support = crew.filter((c) => c.role === 'support');
   const field = t.allowed.field && (mine || s.user.roles.some((r) => ['admin', 'tam', 'l2'].includes(r)));
   const reviewing = shownItems(plan).some((i) => i.kind === 'review' && i.visitId === v.id); // 处理过程、照片和检查项都在“下一步”里
   const above = plan.field?.visit.id === v.id;
@@ -133,9 +138,9 @@ function Visit({ t, v, plan, open, close }: Q & { v: any }) {
     <article className={`visit ${v.status}`}>
       <div className="row spread"><h3>第 {v.seq} 次上门</h3><span className="row"><span className="tag">{VISIT[v.status]}</span>{!vendor.reviewRequired && v.reviewStatus === 'approved' && v.reviewNote === '按厂商设置免审核' && <span className="tag ok">免审核通过</span>}{v.reviewStatus && !( !vendor.reviewRequired && v.reviewStatus === 'approved' && v.reviewNote === '按厂商设置免审核' ) && <span className={`tag ${REVIEW[v.reviewStatus]![1]}`}>{REVIEW[v.reviewStatus]![0]}</span>}</span></div>
       <dl>
-        <Row k="预约">{v.scheduledAt ? fmt(v.scheduledAt) : '未定时间'}{siteTime(v.scheduledAt, t.siteTimezone) && `，${siteTime(v.scheduledAt, t.siteTimezone)}`}</Row>
-        <Row k="工程师">{v.engineerName ?? '未派人'}{v.engineerPhone && <a href={`tel:${v.engineerPhone}`}>{v.engineerPhone}</a>}</Row>
-        {v.supportName && <Row k="现场支持">{v.supportName}</Row>}{v.externalPeople && <Row k="外部人员">{v.externalPeople}</Row>}
+        <Row k="预约">{v.scheduledAt ? fmt(v.scheduledAt) : '未定时间'}{siteTime(v.scheduledAt, t.siteTimezone) && `，${siteTime(v.scheduledAt, t.siteTimezone)}`}{v.plannedMinutes && `，预计 ${planned(v.plannedMinutes)}`}</Row>
+        <Row k="工程师">{went.length ? went.map((c) => <Member key={c.userId} c={c} role={went.length > 1} />) : '未派人'}</Row>
+        {support.length > 0 && <Row k="现场支持">{support.map((c) => <Member key={c.userId} c={{ ...c, phone: null }} />)}</Row>}{v.externalPeople && <Row k="外部人员">{v.externalPeople}</Row>}
         {t.onsiteConfirmRequired && v.status === 'planned' && <Row k="驻场">{v.onsiteConfirmed ? '已确认' : '未确认'}</Row>}
         {v.workerCount > 0 && <Row k="工人">{v.workerCount} 人，{v.workerConfirmed ? '已确认' : '未确认'}{v.workerNote && `，${v.workerNote}`}</Row>}
         {v.reason && <Row k="上门原因">{v.reason}</Row>}{v.cancelReason && <Row k="取消原因">{v.cancelReason}</Row>}
@@ -159,6 +164,7 @@ function Visit({ t, v, plan, open, close }: Q & { v: any }) {
         {field && !above && redo && <Button onClick={finish}>{mine ? '补充后重新提交' : '代为补充'}</Button>}
         {field && !above && (v.status === 'in_progress' || redo || v.reviewStatus === 'pending') && <Uploads t={t} v={v} />}
         {v.arrivedAt && !t.closedAt && !t.cancelledAt && ((mine && v.reviewStatus !== 'approved') || s.user.roles.some((r) => ['admin', 'tam', 'l2'].includes(r))) && <Button kind="quiet" onClick={() => open(<TimesDialog t={t} visit={v} onClose={close} />)}>更正时间</Button>}
+        {v.status === 'finished' && crew.length > 0 && !t.cancelledAt && s.user.roles.some((r) => ['admin', 'tam'].includes(r)) && <Button kind="quiet" onClick={() => open(<HoursDialog t={t} visit={v} onClose={close} />)}>更正工时</Button>}
         {t.allowed.schedule && v.status === 'planned' && <>{!moving && <Button onClick={() => open(<VisitDialog t={t} visit={v} onClose={close} />)}>改约或改派</Button>}
           {v.workerCount > 0 && <Button onClick={() => open(<WorkerOrderDialog t={t} visit={v} onClose={close} />)}>工人预约单</Button>}
           <Button kind="danger" onClick={() => open(<ReasonDialog title={`取消第 ${v.seq} 次上门`} submit="取消这次上门" danger url={`/tickets/${t.id}/visits/${v.id}/cancel`} done="已取消，工程师会收到通知" onClose={close} />)}>取消上门</Button></>}
@@ -237,8 +243,7 @@ function Files({ t }: { t: any }) {
 }
 
 function History({ t }: { t: any }) {
-  const names = new Map<number, string>();
-  for (const v of t.visits) { if (v.engineerId) names.set(v.engineerId, v.engineerName); if (v.supportId) names.set(v.supportId, v.supportName); }
+  const names = crewNames(t.visits);
   for (const k of ['tam', 'l2', 'followUp']) if (t[`${k}Id`]) names.set(t[`${k}Id`], t[`${k}Name`]);
   const WORD: Record<string, string> = { ...STATUS, ...PART, ...RESULT, pending: '待审核', approved: '通过', returned: '已退回', pending_return: '待归还', not_required: '不用归还', warehouse: '备件仓', site: '机房', planned: '已安排', finished: '已离场', stuck: '卡单', transferred: '转单', at_risk: '快超时', overdue: '已超时', manual: '手工指定', project: '项目规则', customer: '客户规则', none: '无', waiting: '等厂商回复', answered: '厂商已回复', recovered: '已恢复', retry: '按意见重新处理', need_part: '需要补备件', more_logs: '还要更多日志' };
   const vendor: VendorConfig = t.vendorConfig ?? DEFAULT_VENDOR_CONFIG;

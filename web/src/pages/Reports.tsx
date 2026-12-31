@@ -1,13 +1,14 @@
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
 import { useApi } from '../api.ts';
+import { hours } from '../crewData.ts';
 import { addDays, today } from '../format.ts';
 import { Button, ErrorNote, Input, Loading, Select, toast } from '../ui.tsx';
 import './reports.css';
 
 interface NameCount { name: string; n: number }
 interface VendorStat { name: string; n: number; slaRate: number | null }
-interface EngineerStat { name: string; visits: number; revisits: number }
+interface EngineerStat { name: string; visits: number; revisits: number; minutes: number }
 interface WeekStat { start: string; total: number; slaRate: number | null }
 interface StatsData {
   total: number;
@@ -640,15 +641,16 @@ export function Reports() {
                 key: e.name,
                 name: e.name,
                 value: e.visits,
-                valueText: <>{e.visits} 次 <span className="dim">（二次 {e.revisits}）</span></>,
-                detail: <><strong>{e.name}</strong>：已完成上门 {e.visits} 次，其中二次及以上上门 {e.revisits} 次</>,
+                valueText: <>{e.visits} 次 <span className="dim">（二次 {e.revisits}，{hours(e.minutes)}）</span></>,
+                detail: <><strong>{e.name}</strong>：已完成上门 {e.visits} 次，其中二次及以上上门 {e.revisits} 次，工时 {hours(e.minutes)}</>,
               }))}
-              tableHead={<tr><th>工程师</th><th>上门次数</th><th>二次上门次数</th></tr>}
+              tableHead={<tr><th>工程师</th><th>上门次数</th><th>二次上门次数</th><th>工时（小时）</th></tr>}
               renderRow={(_key, i) => (
                 <tr key={data.engineers[i].name}>
                   <td>{data.engineers[i].name}</td>
                   <td className="num">{data.engineers[i].visits}</td>
                   <td className="num">{data.engineers[i].revisits}</td>
+                  <td className="num">{Math.round(data.engineers[i].minutes / 6) / 10}</td>
                 </tr>
               )}
             />

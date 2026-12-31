@@ -2,7 +2,8 @@ import { DateTime } from 'luxon';
 import { config } from './config.ts';
 import { insert, many, one, pool, tx, update, type Db, type Row } from './db.ts';
 import { badRequest, conflict, forbidden, notFound } from './errors.ts';
-import { can, visibleSql, type User } from './permissions.ts';
+import { can, isOnVisit, visibleSql, type User } from './permissions.ts';
+import { crewSql, loadCrew } from './crew.ts';
 import { notify, roleIds } from './notify.ts';
 import { computeDue, slaState, slaStopTime, type SlaPolicy, type SlaSource, type SlaStopAt } from './sla.ts';
 import {
@@ -174,7 +175,7 @@ export interface Ctx {
 
 async function loadChildren(db: Db, ticketId: number) {
   return {
-    visits: await many(db, 'select * from visits where ticket_id = $1 order by seq', [ticketId]),
+    visits: await many(db, `select v.*, ${crewSql('v')} crew from visits v where v.ticket_id = $1 order by v.seq`, [ticketId]),
     parts: await many(db, 'select * from parts where ticket_id = $1 order by id', [ticketId]),
     closures: await many(db, 'select * from closures where ticket_id = $1 order by id', [ticketId]),
   };
@@ -209,6 +210,8 @@ export async function mutate<T>(user: User, ticketId: number, action: string, fn
       async setChild(table, row, p, label) {
         for (const c of diff(row, p)) changes.push({ ...c, field: `${label}.${c.field}` });
         Object.assign(row, await update(db, table, row.id, p));
+        // 改了主负责人或现场支持，数据库会同步名单
+        if (table === 'visits' && ('engineerId' in p || 'supportId' in p)) row.crew = await loadCrew(db, row.id);
       },
       add: (c) => { changes.push(c); },
     };
@@ -495,7 +498,7 @@ export async function editTicket(user: User, id: number, version: number, patch:
 
 /** 离场后改坏件去向：库管、TAM、二线，以及去过现场的工程师 */
 export const canChangeBad = (user: User, visits: Row[]) =>
-  can(user, 'handlePart') || can(user, 'edit') || visits.some((v) => v.status !== 'cancelled' && [v.engineerId, v.supportId].includes(user.id));
+  can(user, 'handlePart') || can(user, 'edit') || visits.some((v) => v.status !== 'cancelled' && isOnVisit(user, v));
 
 // ---------- 详情 ----------
 
@@ -513,7 +516,7 @@ export async function getTicket(user: User, id: number): Promise<Row> {
     where t.id = $1 and ${visibleSql(user, '$2')} and $2::int is not null`, [id, user.id]);
   if (!t) throw notFound();
   const [visits, parts, closures, attachments, comments, history, related, vendorConfig] = await Promise.all([
-    many(pool, `select v.*, e.name engineer_name, e.phone engineer_phone, su.name support_name, r.name reviewed_by_name
+    many(pool, `select v.*, ${crewSql('v')} crew, e.name engineer_name, e.phone engineer_phone, su.name support_name, r.name reviewed_by_name
       from visits v left join users e on e.id = v.engineer_id left join users su on su.id = v.support_id left join users r on r.id = v.reviewed_by
       where v.ticket_id = $1 order by v.seq`, [id]),
     many(pool, `select p.*, r.name requested_by_name, coalesce(k.name, p.picked_by_external) picked_by_name, si.warehouse, b.number batch_number, b.status batch_status from parts p
@@ -561,7 +564,7 @@ export async function getTicket(user: User, id: number): Promise<Row> {
     }
   }
   const open = !t.closedAt && !t.cancelledAt;
-  const own = !!cur && (cur.engineerId === user.id || cur.supportId === user.id);
+  const own = !!cur && isOnVisit(user, cur);
   return {
     ...t, slaSourceLabel, slaState: state, slaStopAt: slaStopTime(t as any), waitingOn: WAITING_ON[status],
     vendorConfig, srLabel: vendorConfig.srLabel,
