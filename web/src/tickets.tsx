@@ -5,6 +5,9 @@ import { Sla, Status } from './ui.tsx';
 
 export interface Pick { has: (id: number) => boolean; set: (ids: number[], on: boolean) => void }
 
+/** 放不下时只在日期和时间中间换行 */
+const When = ({ at }: { at: string }) => <>{fmt(at).split(' ').map((x, i) => <span key={i}>{i > 0 && ' '}<span className="date">{x}</span></span>)}</>;
+
 /** 工单表格，工作台和列表共用。手机上每行变成一张卡片。from 是列表的名字，打开工单后可以接着看下一张 */
 export function TicketTable({ rows, status = true, from = '工单列表', pick }: { rows: any[]; status?: boolean; from?: string; pick?: Pick }) {
   const link = useBatchLinks(from, rows.map((t) => t.id));
@@ -22,8 +25,8 @@ export function TicketTable({ rows, status = true, from = '工单列表', pick }
             </td>
             <td>{t.siteName}{t.rack && ` ${t.rack}`}<div><small>{t.projectName}{t.deviceSn && <> <span className="mono">{t.deviceSn}</span></>}</small></div></td>
             {status && <td><Status value={t.status} /><div><small>{since(t.statusSince)}</small></div></td>}
-            <td><Sla state={t.slaState} due={t.slaDueAt} />{t.slaDueAt && <div><small>截止 {fmt(t.slaDueAt)}</small></div>}</td>
-            <td data-l="上门">{t.scheduledAt ? <>{fmt(t.scheduledAt)}<div><small>{t.engineerName ?? '未派人'}{t.visitSeq > 1 && `，第 ${t.visitSeq} 次`}</small></div></> : <small>{t.partsWaiting ? `等 ${t.partsWaiting} 项备件` : '未预约'}</small>}</td>
+            <td><Sla state={t.slaState} due={t.slaDueAt} />{t.slaDueAt && <div><small>截止 <When at={t.slaDueAt} /></small></div>}</td>
+            <td data-l="上门">{t.scheduledAt ? <><When at={t.scheduledAt} /><div><small>{t.engineerName ?? '未派人'}{t.visitSeq > 1 && `，第 ${t.visitSeq} 次`}</small></div></> : <small>{t.partsWaiting ? `等 ${t.partsWaiting} 项备件` : '未预约'}</small>}</td>
             <td data-l="TAM">{t.tamName ?? <small>未指定</small>}</td>
           </tr>))}</tbody>
       </table>
