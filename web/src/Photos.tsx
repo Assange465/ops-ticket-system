@@ -6,22 +6,23 @@ import { Button, ErrorNote, toast } from './ui.tsx';
 
 export const KIND: Record<string, string> = { fault: '故障现场', pickup: '取件', onsite: '维修过程', part: '备件标签', closure: '关单凭证', handover: '坏件签收', other: '其他' };
 
-export function Upload({ ticketId, visitId, kind, label = '上传照片' }: { ticketId: number; visitId?: number; kind: string; label?: string }) {
+export function Upload({ ticketId, visitId, kind, label = '上传照片', onDone }: { ticketId: number; visitId?: number; kind: string; label?: string; onDone?: (ids: number[]) => void }) {
   const qc = useQueryClient();
   const ref = useRef<HTMLInputElement>(null);
   const [left, setLeft] = useState(0);
   const [failed, setFailed] = useState<{ files: File[]; error: ApiError } | null>(null);
   const send = async (files: File[]) => {
     setFailed(null);
-    const bad: File[] = []; let error: any;
+    const bad: File[] = []; const ids: number[] = []; let error: any;
     // 逐张上传：信号不好时，已经传完的不用重来
     for (let i = 0; i < files.length; i++) {
       setLeft(files.length - i);
       const f = new FormData();
       f.append('file', files[i]!);
-      try { await api('POST', `/tickets/${ticketId}/attachments?kind=${kind}${visitId ? `&visitId=${visitId}` : ''}`, f); } catch (e) { bad.push(files[i]!); error = e; }
+      try { ids.push((await api('POST', `/tickets/${ticketId}/attachments?kind=${kind}${visitId ? `&visitId=${visitId}` : ''}`, f)).id); } catch (e) { bad.push(files[i]!); error = e; }
     }
     setLeft(0);
+    if (ids.length) onDone?.(ids);
     void qc.invalidateQueries();
     if (bad.length) setFailed({ files: bad, error }); else toast('已上传');
   };

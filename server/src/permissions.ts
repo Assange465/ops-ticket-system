@@ -33,4 +33,6 @@ const RULES = {
   manage: [],                  // 仅管理员
 } satisfies Record<string, Role[]>;
 export type Action = keyof typeof RULES;
+/** 是不是这次上门的人。判断只写在这里 */
+export const isOnVisit = (u: User, visit: { engineerId?: number | null; supportId?: number | null }) => visit.engineerId === u.id || visit.supportId === u.id;
 export const can = (u: User, action: Action) => hasRole(u, ...(RULES[action] as Role[]));

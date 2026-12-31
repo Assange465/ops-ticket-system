@@ -9,6 +9,7 @@ import {
 import { BAD, fmt, goodState, inline, PART, ROLE, since, STATUS } from '../format.ts';
 import { Gallery, Upload } from '../Photos.tsx';
 import { useSession } from '../session.tsx';
+import { VisitChecklist } from '../VisitChecklist.tsx';
 import { Button, ErrorNote, Loading, Sla, Status } from '../ui.tsx';
 
 type Open = (d: ReactNode) => void;
@@ -139,13 +140,14 @@ export function Visit({ t, v, open, close }: P & { v: any }) {
         {v.reason && <Row k="上门原因">{v.reason}</Row>}{v.cancelReason && <Row k="取消原因">{v.cancelReason}</Row>}
         {v.arrivedAt && <Row k="到场">{fmt(v.arrivedAt)}</Row>}{v.leftAt && <Row k="离场">{fmt(v.leftAt)}</Row>}
         {v.result && <Row k="结果">{RESULT[v.result]}</Row>}
-        {v.findings && <Row k="故障情况">{v.findings}</Row>}{v.actionTaken && <Row k="处理过程">{v.actionTaken}</Row>}{v.nextPlan && <Row k="下步计划">{v.nextPlan}</Row>}
+        {v.findings && <Row k="故障情况">{v.findings}</Row>}{v.actionTaken && <Row k="处理过程">{v.actionTaken}</Row>}{v.nextPlan && <Row k="下步计划">{v.nextPlan}</Row>}{v.checklistNote && <Row k="清单没做完">{v.checklistNote}</Row>}
         {finishEntries.map(([k, val]) => {
           const isLegacy = !finishDefs.some((f) => f.key === k);
           return <Row key={k} k={finishLabelMap.get(k) ?? k}>{String(val)}{isLegacy && <small className="dim">（已停用字段）</small>}</Row>;
         })}
         {v.reviewNote && <Row k="审核意见">{v.reviewNote}{v.reviewedByName && `（${v.reviewedByName}）`}</Row>}
       </dl>
+      {v.status !== 'cancelled' && (v.engineerId || v.arrivedAt) && <VisitChecklist ticketId={t.id} visitId={v.id} status={v.status} />}
       {photos.length > 0 && <Gallery items={photos} />}
       {showDraftChecks && missing.length > 0 && (
         <div className="note warn stack tight" role="status">
