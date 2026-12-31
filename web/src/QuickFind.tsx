@@ -10,7 +10,7 @@ type Page = { to: string; label: string };
 const KEY = 'ops-recent';
 const SHOW = 8;
 
-/** 最近打开的工单。只在这台设备上记编号，标题每次重新读取；换了人就不算 */
+/** 最近打开的工单。只在这台设备上记编号，内容每次重新读取；换了人就不算 */
 function recent(user: number): number[] {
   try {
     const x = JSON.parse(localStorage.getItem(KEY) ?? 'null');
@@ -96,20 +96,20 @@ function Finder({ pages, skip, onClose }: { pages: Page[]; skip: number; onClose
     if (e.key === 'Enter') { e.preventDefault(); if (!typed || ready || at > 0 || items[0]?.page) choose(active); else { setTerm(typed); setEnter(true); } }
   };
   const total = ready ? found.data.total : 0;
-  const says = !typed ? (rows.length ? '最近打开的' : '输入 SR、工单号、SN、标题或机房，也可以输入页面的名称')
+  const says = !typed ? (rows.length ? '最近打开的' : '输入 SR、工单号、SN、故障或机房，也可以输入页面的名称')
     : !ready ? (found.error ? '' : '正在查找…') : !total ? `没有找到工单${items.length ? '，有这些页面' : ''}` : total > rows.length ? `共 ${total} 张，先列出 ${rows.length} 张` : `找到 ${total} 张`;
   return (
     <dialog ref={box} className="finder" aria-label="查找" onCancel={(e) => { e.preventDefault(); onClose(); }} onClick={(e) => { if (e.target === box.current) onClose(); }}>
       <div className="finder-top">
         <input type="search" role="combobox" aria-label="查找工单或页面" aria-expanded={items.length > 0} aria-controls={id} aria-autocomplete="list" aria-activedescendant={items.length ? `${id}-${active}` : undefined}
-          autoFocus autoComplete="off" spellCheck={false} placeholder="SR、工单号、SN、标题、机房" value={text} onChange={(e) => { setText(e.target.value); setEnter(false); }} onKeyDown={keys} />
+          autoFocus autoComplete="off" spellCheck={false} placeholder="SR、工单号、SN、故障、机房" value={text} onChange={(e) => { setText(e.target.value); setEnter(false); }} onKeyDown={keys} />
         <Button kind="quiet" onClick={onClose}>关闭</Button>
       </div>
       <small role="status">{says}</small>
       <ErrorNote error={typed ? found.error : seen.error} />
       <ul ref={list} id={id} role="listbox" aria-label="结果" className={typed && !ready ? 'old' : ''}>{items.map((x, i) => (
         <li key={x.key} id={`${id}-${i}`} role="option" aria-selected={i === active} onMouseMove={() => { if (i !== active) setAt(i); }} onClick={() => choose(i)}>
-          {x.row ? <><b>{x.row.title}</b><span className="row tight"><Status value={x.row.status} /><small className="mono">{x.row.sr}</small><small>{x.row.siteName}</small></span></>
+          {x.row ? <><b>{x.row.summary}</b><span className="row tight"><Status value={x.row.status} /><small className="mono">{x.row.sr}</small><small>{x.row.siteName}</small></span></>
             : <span>{x.key === 'all' ? x.page : <><small>页面</small> {x.page}</>}</span>}
         </li>))}</ul>
     </dialog>

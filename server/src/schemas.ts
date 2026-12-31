@@ -48,10 +48,10 @@ const partBase = {
 export const partRequest = z.strictObject(partBase);
 
 const ticketFields = {
-  sr: text(80), customerNo: optText(80), projectId: id, siteId: id, title: text(200),
-  description: z.string().max(10000), faultTypes: tags, priority: z.enum(['P1', 'P2', 'P3', 'P4']), highRisk: z.boolean(),
+  sr: text(80), customerNo: optText(80), projectId: id, siteId: id,
+  description: z.string().max(10000), faultTypes: tags, highRisk: z.boolean(),
   deviceSn: optText(100), deviceModel: optText(100), room: optText(50), rack: optText(50), uPosition: optText(50), faultPosition: optText(100),
-  contact: optText(200), sopUrl: httpUrl, reportedAt: time, slaPolicyId: orNull(id), tamId: orNull(id), l2Id: orNull(id),
+  contact: optText(200), reportedAt: time, slaPolicyId: orNull(id), tamId: orNull(id), l2Id: orNull(id),
 };
 export const EXTRA_MAX_BYTES = 16_384;
 export const extraMap = z.record(z.string().max(80), z.unknown()).refine(
@@ -100,9 +100,11 @@ export const vendorPatch = z.strictObject({
 
 export const ticketCreate = z.strictObject({
   ...ticketFields,
-  description: ticketFields.description.default(''), faultTypes: tags.default([]), priority: ticketFields.priority.default('P3'),
+  description: ticketFields.description.default(''), faultTypes: tags.default([]),
   highRisk: z.boolean().default(false), parts: z.array(partRequest).max(20).default([]),
   extra: extraMap.optional(),
+  /** 不填就按项目和客户的规则算。填了就用填的，以后也不重算 */
+  slaDueAt: orNull(time),
 });
 export const ticketEdit = z.strictObject({
   version: id, reason: optText(500),
@@ -115,7 +117,7 @@ export const ticketEdit = z.strictObject({
 
 const visitFields = {
   scheduledAt: orNull(time), engineerId: orNull(id), supportId: orNull(id), externalPeople: optText(200),
-  onsiteConfirmed: z.boolean(), workerCount: z.number().int().min(0).max(99), workerConfirmed: z.boolean(), workerNote: optText(500),
+  onsiteConfirmed: z.boolean(), workerCount: z.number().int().min(0).max(99), workerNote: optText(500),
   plannedMinutes: orNull(z.number().int().min(1, '要大于 0').max(43200, '最多 30 天')),
   /** 派多个人时用。写了就代替 engineerId 和 supportId */
   crew: z.array(z.strictObject({ userId: id, role: z.enum(['lead', 'engineer', 'support']) })).max(30, '一次最多 30 人'),
@@ -142,7 +144,7 @@ export const review = z.strictObject({ approve: z.boolean(), note: z.string().tr
 export const reason = z.strictObject({ reason: text(500) });
 export const closure = z.strictObject({ closed: z.boolean(), at: time.optional(), note: z.string().trim().max(500).optional() });
 export const close = z.strictObject({
-  at: time.optional(), overrideReason: z.string().trim().max(500).optional(),
+  at: time.optional(), note: z.string().trim().max(500).optional(),
   overtimeCategory: overtimeCategory.optional(), overtimeReason: z.string().trim().max(1000).optional(),
 });
 export const stuck = z.strictObject({ stuck: z.enum(['stuck', 'transferred']).nullable(), reason: z.string().trim().max(500).optional(), followUpId: orNull(id), nextFollowUpAt: orNull(time) });
@@ -178,18 +180,13 @@ const country = text(50);
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d(:\d\d)?$/, '格式应为 18:00');
 const slaKind = z.enum(['none', 'hours', 'calendar_days', 'business_days', 'business_hours']);
 const slaStopAt = z.enum(['closed', 'resolved']);
-const priorityEnum = z.enum(['P1', 'P2', 'P3', 'P4']);
 const workdaysSchema = z.array(z.number().int().min(1).max(7)).min(1, '至少选一天').transform((a) => [...new Set(a)].sort());
 
-export const customerSlaRule = z.strictObject({
-  priority: priorityEnum.nullable(),
-  slaPolicyId: id,
-});
 export const endCustomer = z.strictObject({
   name: text(100),
   note: optText(500),
   active: z.boolean(),
-  slaRules: z.array(customerSlaRule).max(5).optional(),
+  slaPolicyId: orNull(id),
 });
 export const project = z.strictObject({
   code: text(50), name: text(100), vendor: text(50), endCustomerId: orNull(id), country, slaPolicyId: orNull(id), tamId: orNull(id),

@@ -35,7 +35,6 @@ const RULES = {
   import: ['tam'],
   contacts: ['tam'],           // 负责人表和对外消息模板
   roster: ['tam'],             // 改排班
-  templates: ['tam', 'l2'],    // 建单模板和所有人用的常用语
   shareViews: ['tam'],         // 把工单列表的视图共享给所有人
   knowledge: ['tam', 'l2'],    // SOP 库和故障库
   access: ['tam', 'l2'],       // 入室登记。一线本人可以登记自己的入室和离开

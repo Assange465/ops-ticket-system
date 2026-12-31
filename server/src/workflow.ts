@@ -4,14 +4,13 @@
 import type { Role } from './permissions.ts';
 
 export type TicketStatus =
-  | 'new' | 'waiting_parts' | 'waiting_onsite' | 'waiting_worker' | 'scheduled' | 'in_progress'
+  | 'new' | 'waiting_parts' | 'waiting_onsite' | 'scheduled' | 'in_progress'
   | 'waiting_revisit' | 'pending_review' | 'rework' | 'waiting_customer' | 'closed' | 'cancelled';
 
 export const STATUS_LABEL: Record<TicketStatus, string> = {
   new: '待派单',
   waiting_parts: '待备件',
   waiting_onsite: '待驻场确认',
-  waiting_worker: '待工人',
   scheduled: '已预约',
   in_progress: '维修中',
   waiting_revisit: '待二次上门',
@@ -34,8 +33,6 @@ export interface VisitFacts {
   scheduledAt: Date | null;
   engineerId: number | null;
   onsiteConfirmed: boolean;
-  workerCount: number;
-  workerConfirmed: boolean;
   result: 'fixed' | 'revisit' | null;
   reviewStatus: 'pending' | 'approved' | 'returned' | null;
 }
@@ -74,7 +71,6 @@ export function deriveStatus(t: TicketFacts, visits: VisitFacts[], parts: PartFa
     if (blocked) return 'waiting_parts';
     if (!v.scheduledAt || !v.engineerId) return 'new';
     if (siteNeedsConfirm && !v.onsiteConfirmed) return 'waiting_onsite';
-    if (v.workerCount > 0 && !v.workerConfirmed) return 'waiting_worker';
     return 'scheduled';
   }
   if (v.result === 'fixed' && v.reviewStatus === 'pending') return 'pending_review';
@@ -83,7 +79,7 @@ export function deriveStatus(t: TicketFacts, visits: VisitFacts[], parts: PartFa
 }
 
 export const WAITING_ON: Record<TicketStatus, Role | null> = {
-  new: 'tam', waiting_parts: 'keeper', waiting_onsite: 'tam', waiting_worker: 'tam', scheduled: 'l1',
+  new: 'tam', waiting_parts: 'keeper', waiting_onsite: 'tam', scheduled: 'l1',
   in_progress: 'l1', waiting_revisit: 'tam', pending_review: 'l2', rework: 'l1', waiting_customer: 'tam',
   closed: null, cancelled: null,
 };
@@ -151,7 +147,6 @@ export function steps(t: TicketFacts, status: TicketStatus, visits: VisitFacts[]
     make('create', '建单', true),
     make('parts', '备件', live.length > 0 && !live.some(partBlocks), live.length === 0),
     make('schedule', '预约派单', !!active?.scheduledAt && !!active.engineerId, remote),
-    make('worker', '工人', !!active?.workerConfirmed, remote || !active || active.workerCount === 0),
     make('onsite', '到场维修', finished, remote),
     make('review', '二线审核', finished && active?.reviewStatus === 'approved', skipReview),
     { key: 'customer', label: '客户关单', state: t.closedAt ? 'done' : 'todo' },
@@ -159,30 +154,30 @@ export function steps(t: TicketFacts, status: TicketStatus, visits: VisitFacts[]
   ];
   if (status === 'cancelled') return list.map((s) => (s.state === 'todo' ? { ...s, state: 'skipped' } : s));
   const at: Partial<Record<TicketStatus, string>> = {
-    new: 'schedule', waiting_parts: 'parts', waiting_onsite: 'schedule', waiting_worker: 'worker', scheduled: 'onsite',
+    new: 'schedule', waiting_parts: 'parts', waiting_onsite: 'schedule', scheduled: 'onsite',
     in_progress: 'onsite', waiting_revisit: 'schedule', pending_review: 'review', rework: 'onsite', waiting_customer: 'customer',
   };
   for (const s of list) if (s.key === at[status]) s.state = 'current';
   return list;
 }
 
-export interface Blocker { code: string; message: string; overridable: boolean }
+export interface Blocker { code: string; message: string }
 
-/** 结单前的检查。overridable 的项目可以写明原因后跳过，其余必须先处理。 */
+/** 结单前的检查。每一项都要先处理好才能结单，没有例外 */
 export function closeBlockers(
   t: TicketFacts & { overtimeCategory: string | null },
   visits: VisitFacts[], parts: PartFacts[], closures: ClosureFacts[], overdue: boolean,
 ): Blocker[] {
   const out: Blocker[] = [];
   const live = visits.filter((v) => v.status !== 'cancelled');
-  if (!t.closeRequestedAt) out.push({ code: 'not_requested', message: '还没有申请结单：需要现场修复并通过审核，或登记远程解决', overridable: false });
-  if (live.some((v) => v.status === 'in_progress')) out.push({ code: 'visit_open', message: '还有人在现场，没有离场', overridable: false });
-  if (overdue && !t.overtimeCategory) out.push({ code: 'overtime_reason', message: '工单已超时，需要先填写超时原因', overridable: false });
-  if (live.some((v) => v.status === 'finished' && v.reviewStatus !== 'approved')) out.push({ code: 'review', message: '有上门记录还没有通过审核', overridable: true });
+  if (!t.closeRequestedAt) out.push({ code: 'not_requested', message: '还没有申请结单：需要现场修复并通过审核，或登记远程解决' });
+  if (live.some((v) => v.status === 'in_progress')) out.push({ code: 'visit_open', message: '还有人在现场，没有离场' });
+  if (overdue && !t.overtimeCategory) out.push({ code: 'overtime_reason', message: '工单已超时，需要先填写超时原因' });
+  if (live.some((v) => v.status === 'finished' && v.reviewStatus !== 'approved')) out.push({ code: 'review', message: '有上门记录还没有通过审核' });
   const waiting = closures.filter((c) => c.status === 'pending').map((c) => c.platform);
-  if (waiting.length) out.push({ code: 'customer', message: `客户还没有关单：${waiting.join('、')}`, overridable: true });
+  if (waiting.length) out.push({ code: 'customer', message: `客户还没有关单：${waiting.join('、')}。请先在工单页登记客户关单` });
   if (parts.some((p) => ['requested', 'shortage', 'in_transit', 'arrived', 'picked'].includes(p.status))) {
-    out.push({ code: 'parts', message: '有备件还没有登记使用情况', overridable: true });
+    out.push({ code: 'parts', message: '有备件还没有登记使用情况。用上了由工程师补登记，没用上由库管登记归还，没到货的取消' });
   }
   return out;
 }

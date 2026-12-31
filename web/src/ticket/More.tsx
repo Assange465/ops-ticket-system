@@ -8,7 +8,7 @@ export function More({ children, up, label = '更多', className }: { children: 
   const btn = useRef<HTMLButtonElement>(null);
   return (
     <div ref={box} className="pop-host" onBlur={(e) => { if (!box.current?.contains(e.relatedTarget) && e.relatedTarget) setOpen(false); }}
-      onKeyDown={(e) => { if (e.key === 'Escape' && open) { e.stopPropagation(); setOpen(false); btn.current?.focus(); } }}>
+      onKeyDown={(e) => { if (e.key === 'Escape' && open) { e.preventDefault(); e.stopPropagation(); setOpen(false); btn.current?.focus(); } }}>
       <Button ref={btn} className={className} aria-expanded={open} onClick={() => setOpen(!open)}>{label}</Button>
       {/* 点窗口以外的地方也关闭 */}
       {open && <><div className="menu-back" onClick={() => setOpen(false)} /><div className={`menu ${up ? 'up' : ''}`} onClick={(e) => { if ((e.target as HTMLElement).closest('button, a')) { setOpen(false); btn.current?.focus(); } }}>{children}</div></>}

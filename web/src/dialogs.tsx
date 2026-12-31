@@ -8,7 +8,6 @@ import {
 } from './form.tsx';
 import { fmt, inline, isDiskName, PART, siteTime, span, toInput } from './format.ts';
 import { Upload } from './Photos.tsx';
-import { Phrases } from './Phrases.tsx';
 import { useSession } from './session.tsx';
 import { Area, Button, Check, Dialog, Input, Select } from './ui.tsx';
 import { undoneItems, useChecklist, VisitChecklist } from './VisitChecklist.tsx';
@@ -18,9 +17,9 @@ type Props = { t: any; onClose: () => void };
 const soon = () => toInput(new Date(Date.now() + 300_000));
 
 export const FIELD: Record<string, string> = {
-  sr: 'SR', customerNo: '客户工单号', projectId: '项目', siteId: '机房', title: '标题', description: '故障描述', faultTypes: '故障类型', priority: '优先级', highRisk: '高危操作',
+  sr: 'SR', customerNo: '客户工单号', projectId: '项目', siteId: '机房', title: '原标题', description: '故障描述', faultTypes: '故障类型', priority: '原优先级', highRisk: '高危操作',
   deviceSn: '设备 SN', deviceModel: '设备型号', room: '包间', rack: '机柜', uPosition: 'U 位', faultPosition: '故障部件位置', contact: '联系人', sopUrl: 'SOP 链接',
-  reportedAt: '报修时间', slaPolicyId: 'SLA 规则', slaDueAt: 'SLA 截止', slaExempt: '超时豁免', exemptReason: '豁免原因', overtimeCategory: '超时原因', overtimeReason: '超时说明',
+  reportedAt: '报修时间', slaPolicyId: 'SLA 规则', slaDueAt: 'SLA 截止时间', slaExempt: '超时豁免', exemptReason: '豁免原因', overtimeCategory: '超时原因', overtimeReason: '超时说明',
   tamId: 'TAM', l2Id: '二线支持', resolution: '解决方案', status: '状态', scheduledAt: '预约时间', plannedMinutes: '预计工时（分钟）', engineerId: '工程师', supportId: '现场支持', externalPeople: '外部人员',
   onsiteConfirmed: '驻场确认', workerCount: '工人数', workerConfirmed: '工人确认', workerNote: '工人备注', arrivedAt: '到场', leftAt: '离场', result: '结果', findings: '故障情况',
   actionTaken: '处理过程', nextPlan: '下步计划', checklistNote: '清单没做完的原因', reviewStatus: '审核', reviewNote: '审核意见', reviewedBy: '审核人', reviewedAt: '审核时间', cancelReason: '取消原因',
@@ -29,7 +28,7 @@ export const FIELD: Record<string, string> = {
   stuck: '卡单', stuckReason: '卡单原因', followUpId: '跟进人', nextFollowUpAt: '下次跟进', cancelledAt: '取消时间', remoteResolved: '远程解决', slaAlerted: 'SLA 提醒', submittedAt: '我方提交', submitNote: '提交说明', nextStep: '下一步', updatedBy: '登记人',
 };
 
-const EDIT = ['sr', 'customerNo', 'title', 'description', 'priority', 'highRisk', 'deviceSn', 'deviceModel', 'room', 'rack', 'uPosition', 'faultPosition', 'contact', 'sopUrl', 'projectId', 'siteId', 'tamId', 'l2Id'];
+const EDIT = ['sr', 'customerNo', 'description', 'highRisk', 'deviceSn', 'deviceModel', 'room', 'rack', 'uPosition', 'faultPosition', 'contact', 'projectId', 'siteId', 'tamId', 'l2Id'];
 
 /** 只提交改过的字段。别人同时改了同一个字段时，逐项选择保留哪一个。 */
 export function EditDialog({ t, onClose }: Props) {
@@ -100,15 +99,13 @@ export function EditDialog({ t, onClose }: Props) {
     <Dialog title="编辑工单" onClose={onClose} wide>
       <Form submit="保存" busy={a.busy} error={clash.length ? null : a.error} onSubmit={save}>
         <div className="grid">
-          <Input label="标题" required maxLength={200} wide {...bind('title')} />
           <Input label={`厂商工单号（${srLabel}）`} required maxLength={80} {...bind('sr')} /><Input label="客户工单号" maxLength={80} {...bind('customerNo')} />
           <Select label="项目" required {...bind('projectId')}>{cat?.projects.filter((p: any) => p.active || p.id === t.projectId).map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}</Select>
           <Select label="机房" required {...bind('siteId')}>{cat?.sites.filter((p: any) => p.active || p.id === t.siteId).map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}</Select>
           <Area label="故障描述" rows={5} maxLength={10000} {...bind('description')} />
           <Input label="故障类型" hint="多个用逗号分开" {...bind('faultTypes')} />
-          <Select label="优先级" {...bind('priority')} disabled={!t.allowed.editSla} hint={t.allowed.editSla ? (t.slaDueAt && (t.slaDueFixed || !t.slaPolicyId) ? 'SLA 截止时间是手工填写或导入的，改优先级不会动它' : '改优先级可能会重算 SLA 截止时间') : '会影响 SLA，需要改时请找 TAM'}>{['P1', 'P2', 'P3', 'P4'].map((p) => <option key={p}>{p}</option>)}</Select><Check label="高危操作" {...check('highRisk')} />
+          <Check label="高危操作" {...check('highRisk')} />
           {['deviceSn', 'deviceModel', 'room', 'rack', 'uPosition', 'faultPosition', 'contact'].map((k) => <Input key={k} label={FIELD[k]!} maxLength={k === 'contact' ? 200 : k.startsWith('device') || k === 'faultPosition' ? 100 : 50} {...bind(k)} />)}
-          <Input label="SOP 链接" type="url" maxLength={1000} {...bind('sopUrl')} />
           <PersonSelect label="TAM" role="tam" people={people} {...bind('tamId')} /><PersonSelect label="二线支持" role="l2" people={people} {...bind('l2Id')} />
         </div>
         {(createDefs.length > 0 || Object.keys(baseExtra).some((k) => !createDefs.some((f) => f.key === k) && baseExtra[k])) && (
@@ -131,15 +128,14 @@ export function EditDialog({ t, onClose }: Props) {
 export function SlaDialog({ t, onClose }: Props) {
   const s = useSession();
   const a = useAction('SLA 已更新');
-  const cat = useApi('/catalog').data;
-  const first = { reportedAt: toInput(t.reportedAt), slaPolicyId: t.slaPolicyId ?? '', slaDueAt: toInput(t.slaDueAt), slaExempt: t.slaExempt, exemptReason: t.exemptReason ?? '', overtimeCategory: t.overtimeCategory ?? '', overtimeReason: t.overtimeReason ?? '' };
+  const first = { reportedAt: toInput(t.reportedAt), slaDueAt: toInput(t.slaDueAt), slaExempt: t.slaExempt, exemptReason: t.exemptReason ?? '', overtimeCategory: t.overtimeCategory ?? '', overtimeReason: t.overtimeReason ?? '' };
   const { v, bind, check } = useFields({ ...first, reason: '' });
   const changed = (k: keyof typeof first) => String(v[k]) !== String(first[k]);
-  const needReason = changed('reportedAt') || changed('slaPolicyId') || changed('slaDueAt');
+  const needReason = changed('reportedAt') || changed('slaDueAt');
+  const typed = !!t.slaDueAt && (t.slaDueFixed || !t.slaPolicyId);
   const save = async () => {
     const patch: Values = {};
     if (changed('reportedAt')) patch.reportedAt = timeOr(v.reportedAt);
-    if (changed('slaPolicyId')) patch.slaPolicyId = idOrNull(v.slaPolicyId);
     if (changed('slaDueAt')) patch.slaDueAt = timeOr(v.slaDueAt) ?? null;
     if (changed('slaExempt')) patch.slaExempt = v.slaExempt;
     if (changed('exemptReason')) patch.exemptReason = v.exemptReason;
@@ -149,11 +145,10 @@ export function SlaDialog({ t, onClose }: Props) {
     if (await a.run('PATCH', `/tickets/${t.id}`, { version: t.version, reason: v.reason, patch })) onClose();
   };
   return (
-    <Dialog title="SLA 与超时" onClose={onClose}>
+    <Dialog title="SLA 截止时间与超时" onClose={onClose}>
       <Form submit="保存" busy={a.busy} error={a.error} onSubmit={save}>
         <Input label="报修时间" type="datetime-local" required {...bind('reportedAt')} />
-        <Select label="SLA 规则" {...bind('slaPolicyId')} hint="选了具体规则后，改项目或优先级不会换掉它"><option value="">{t.slaPolicyId ? '自动：按项目或客户的规则' : '没有使用规则'}</option>{cat?.slaPolicies.map((p: any) => <option key={p.id} value={p.id}>{p.code}{p.note && `：${p.note}`}</option>)}</Select>
-        <Input label="SLA 截止" type="datetime-local" {...bind('slaDueAt')} hint={t.slaDueAt && (t.slaDueFixed || !t.slaPolicyId) ? '现在的时间是手工填写或导入的，改优先级、报修时间不会动它。改选规则或清空这里，就重新按规则计算' : '改报修时间、优先级或规则时会自动重算。在这里填写后，就一直用填写的'} />
+        <Input label="SLA 截止时间" type="datetime-local" {...bind('slaDueAt')} hint={typed ? '现在的时间是手工填写或导入的，改报修时间不会动它。清空后按客户的规则重新算' : t.slaPolicyId ? `${t.slaSourceLabel} ${t.slaCode ?? ''} 算出，改报修时间会跟着变。在这里改了，就一直用改的` : '客户还没有设 SLA 规则，请直接填写'} />
         {needReason && <Area label="修改原因" required maxLength={500} {...bind('reason')} />}
         <Select label="超时原因" {...bind('overtimeCategory')}><option value="">未填写</option>{s.settings.overtimeCategories.map((c) => <option key={c}>{c}</option>)}</Select>
         <Area label="超时说明" maxLength={1000} {...bind('overtimeReason')} />
@@ -170,8 +165,8 @@ export function VisitDialog({ t, visit, onClose }: Props & { visit?: any }) {
   const again = !visit && t.visits.some((v: any) => v.status === 'finished');
   const last = t.visits.filter((v: any) => v.status === 'finished').at(-1);
   const { v, set, bind, check } = useFields({
-    scheduledAt: toInput(visit?.scheduledAt), crew: draftOf(visit, t.l2Id), plan: planOf(visit?.plannedMinutes), externalPeople: visit?.externalPeople ?? '',
-    onsiteConfirmed: visit?.onsiteConfirmed ?? false, workerCount: visit?.workerCount ?? 0, workerConfirmed: visit?.workerConfirmed ?? false, workerNote: visit?.workerNote ?? '', reason: again ? last?.nextPlan ?? '' : '', changeNote: '',
+    scheduledAt: toInput(visit?.scheduledAt), crew: draftOf(visit, t), plan: planOf(visit?.plannedMinutes), externalPeople: visit?.externalPeople ?? '',
+    onsiteConfirmed: visit?.onsiteConfirmed ?? false, workerCount: visit?.workerCount ?? 0, workerNote: visit?.workerNote ?? '', reason: again ? last?.nextPlan ?? '' : '', changeNote: '',
   });
   const at = timeOr(v.scheduledAt);
   const crew = crewBody(v.crew);
@@ -182,7 +177,7 @@ export function VisitDialog({ t, visit, onClose }: Props & { visit?: any }) {
   const save = async () => {
     const body: Values = {
       crew, plannedMinutes: planMinutes(v.plan), externalPeople: v.externalPeople, onsiteConfirmed: v.onsiteConfirmed,
-      workerCount: Number(v.workerCount) || 0, workerConfirmed: v.workerConfirmed, workerNote: v.workerNote,
+      workerCount: Number(v.workerCount) || 0, workerNote: v.workerNote,
     };
     if (!visit || moved) body.scheduledAt = at ?? null;
     const ok = visit ? await a.run('PATCH', `/tickets/${t.id}/visits/${visit.id}`, { ...body, changeNote: v.changeNote })
@@ -207,8 +202,7 @@ export function VisitDialog({ t, visit, onClose }: Props & { visit?: any }) {
         </div>
         {again && <Area label="再次上门的原因" required maxLength={500} {...bind('reason')} />}
         {t.onsiteConfirmRequired && <Check label="驻场已确认可以进场" {...check('onsiteConfirmed')} />}
-        {Number(v.workerCount) > 0 && <Check label="工人已确认" {...check('workerConfirmed')} />}
-        {moved && <><div className="note warn">改时间后，请重新和驻场、工人确认，并核对上面的勾选。</div><Input label="改约原因" maxLength={500} {...bind('changeNote')} /></>}
+        {moved && <><div className="note warn">改时间后，请重新和驻场确认，并核对上面的勾选。</div><Input label="改约原因" maxLength={500} {...bind('changeNote')} /></>}
       </Form>
     </Dialog>
   );
@@ -407,9 +401,9 @@ export function FinishDialog({ t: opened, visit, onClose }: Props & { visit: any
         )}
         <fieldset><legend>处理结果</legend><div className="choice">
           {[['fixed', '已修好'], ['revisit', '需要再次上门']].map(([k, label]) => <label key={k}><input type="radio" name="result" required value={k} checked={v.result === k} onChange={() => set({ result: k })} />{label}</label>)}</div></fieldset>
-        <Phrases use="findings" t={t} value={v.findings} onChange={(findings) => set({ findings })}><Area label="故障情况" required maxLength={5000} {...bind('findings')} /></Phrases>
-        <Phrases use="action" t={t} value={v.actionTaken} onChange={(actionTaken) => set({ actionTaken })}><Area label={v.result === 'revisit' ? '这次做了什么' : '解决方案'} required={v.result === 'fixed'} maxLength={5000} {...bind('actionTaken')} /></Phrases>
-        {v.result === 'revisit' && <Phrases use="next_plan" t={t} value={v.nextPlan} onChange={(nextPlan) => set({ nextPlan })}><Area label="下步计划" required maxLength={2000} {...bind('nextPlan')} /></Phrases>}
+        <Area label="故障情况" required maxLength={5000} {...bind('findings')} />
+        <Area label={v.result === 'revisit' ? '这次做了什么' : '解决方案'} required={v.result === 'fixed'} maxLength={5000} {...bind('actionTaken')} />
+        {v.result === 'revisit' && <Area label="下步计划" required maxLength={2000} {...bind('nextPlan')} />}
         {undone.length > 0 && (v.result === 'revisit'
           ? <Area label={`检查清单还有 ${undone.length} 项没做，原因`} required maxLength={500} hint={undone.join('、')} {...bind('checklistNote')} />
           : <><div className="note warn" role="status">检查清单还有 {undone.length} 项没做，做完才能提交“已修好”。</div><VisitChecklist ticketId={t.id} visitId={visit.id} status="in_progress" /></>)}
@@ -440,64 +434,43 @@ export function FinishDialog({ t: opened, visit, onClose }: Props & { visit: any
 export function ReviewDialog({ t, visit, approve, onClose }: Props & { visit: any; approve: boolean }) {
   const a = useAction(approve ? '已通过' : '已退回，工程师会收到通知');
   const failed = (visit.checks ?? []).filter((c: any) => !c.ok);
-  const { v, set, bind } = useFields({ note: approve ? '' : failed.length ? `请补充：${failed.map((c: any) => c.label).join('、')}` : '' });
+  const { v, bind } = useFields({ note: approve ? '' : failed.length ? `请补充：${failed.map((c: any) => c.label).join('、')}` : '' });
   return (
     <Dialog title={approve ? '审核通过' : '退回补充'} onClose={onClose}>
       <Form submit={approve ? '通过' : '退回'} danger={!approve} busy={a.busy} error={a.error} onSubmit={async () => { if (await a.run('POST', `/tickets/${t.id}/visits/${visit.id}/review`, { approve, note: v.note })) onClose(); }}>
         {approve && failed.length > 0 && <div className="note warn">这些项目还不合格：{failed.map((c: any) => c.label).join('、')}。仍要通过，请写明原因。</div>}
         {approve ? <Area label="说明" required={failed.length > 0} maxLength={1000} autoFocus {...bind('note')} />
-          : <Phrases use="review_return" t={t} value={v.note} onChange={(note) => set({ note })}><Area label="需要补充什么" required maxLength={1000} autoFocus {...bind('note')} /></Phrases>}
+          : <Area label="需要补充什么" required maxLength={1000} autoFocus {...bind('note')} />}
       </Form>
     </Dialog>
   );
 }
 
-/** 结单。客户已经关单的平台在这里勾上，和结单一起提交，不用先回工单页逐个登记 */
+/** 结单。还有没处理好的事就不能结，客户关单在工单页登记 */
 export function CloseDialog({ t, onClose }: Props) {
   const s = useSession();
   const a = useAction('已结单');
-  const c = useAction();
-  const { v, bind } = useFields({ at: '', overrideReason: '', overtimeCategory: t.overtimeCategory ?? '', overtimeReason: t.overtimeReason ?? '' });
-  const [ticked, setTicked] = useState<number[]>([]);
-  const [saved, setSaved] = useState<number[]>([]);
-  const [half, setHalf] = useState('');
-  const pending = t.closures.filter((x: any) => x.status === 'pending' && !saved.includes(x.id));
-  const left = pending.filter((x: any) => !ticked.includes(x.id));
-  const names = (ids: number[]) => t.closures.filter((x: any) => ids.includes(x.id)).map((x: any) => x.platform).join('、');
+  const { v, bind } = useFields({ at: '', note: '', overtimeCategory: t.overtimeCategory ?? '', overtimeReason: t.overtimeReason ?? '' });
   const at = timeOr(v.at);
   const late = !!t.slaDueAt && !t.slaExempt && (s.settings.slaStop === 'resolved' ? t.slaState === 'missed' : Date.parse(at ?? new Date().toISOString()) > Date.parse(t.slaDueAt));
-  const soft = [
-    ...(left.length ? [{ code: 'customer', message: `客户还没有关单：${left.map((x: any) => x.platform).join('、')}` }] : []),
-    ...t.blockers.filter((b: any) => b.overridable && b.code !== 'customer'),
-  ];
-  const hard = t.blockers.filter((b: any) => !b.overridable && b.code !== 'overtime_reason');
+  const blockers: any[] = t.blockers.filter((b: any) => b.code !== 'overtime_reason');
   const backfill = !!at && Date.now() - Date.parse(at) > 600_000;
-  const submit = async () => {
-    a.reset(); c.reset(); setHalf('');
-    const ok = [...saved];
-    // 先登记关单，再结单。中途失败时已经登记的保留，再提交时从没成功的那一步接着做
-    for (const x of pending.filter((p: any) => ticked.includes(p.id))) {
-      if (!(await c.run('POST', `/tickets/${t.id}/closures/${x.id}`, { closed: true }))) {
-        return setHalf(`${ok.length ? `${names(ok)}已经登记关单。` : ''}${x.platform}没有登记成功，工单还没有结单。`);
-      }
-      ok.push(x.id); setSaved([...ok]);
-    }
-    if (await a.run('POST', `/tickets/${t.id}/close`, { at, overrideReason: v.overrideReason || undefined, ...(late && v.overtimeCategory ? { overtimeCategory: v.overtimeCategory, overtimeReason: v.overtimeReason } : {}) })) onClose();
-    else if (ok.length) setHalf(`${names(ok)}已经登记关单，结单这一步没有成功。`);
-  };
+  if (blockers.length) return (
+    <Dialog title="还不能结单" onClose={onClose} dirty={false}>
+      <div className="stack"><div className="note bad" role="alert"><ul className="plain">{blockers.map((b) => <li key={b.code}>{b.message}</li>)}</ul></div>
+        <div className="actions"><Button kind="primary" onClick={onClose}>知道了</Button></div></div>
+    </Dialog>
+  );
   return (
     <Dialog title="确认结单" onClose={onClose}>
-      <Form submit={pending.length > left.length ? '登记关单并结单' : '确认结单'} busy={a.busy || c.busy} error={a.error ?? c.error} onSubmit={submit}>
-        {pending.length > 0 && <fieldset><legend>客户已经关单的平台</legend>{pending.map((x: any) => (
-          <Check key={x.id} label={`${x.platform}已关单`} checked={ticked.includes(x.id)} onChange={(e) => setTicked(e.target.checked ? [...ticked, x.id] : ticked.filter((i) => i !== x.id))} />))}</fieldset>}
-        {hard.map((b: any) => <div key={b.code} className="note bad">{b.message}</div>)}
-        {soft.length > 0 && <div className="note warn"><ul>{soft.map((b: any) => <li key={b.code}>{b.message}</li>)}</ul></div>}
+      <Form submit="确认结单" busy={a.busy} error={a.error} onSubmit={async () => {
+        if (await a.run('POST', `/tickets/${t.id}/close`, { at, note: backfill ? v.note : undefined, ...(late && v.overtimeCategory ? { overtimeCategory: v.overtimeCategory, overtimeReason: v.overtimeReason } : {}) })) onClose();
+      }}>
         {late && <><div className="note bad">超过 SLA 截止时间 {span((at ? Date.parse(at) : Date.now()) - Date.parse(t.slaDueAt))}，需要填写原因。</div>
           <Select label="超时原因" required {...bind('overtimeCategory')}><option value="">请选择</option>{s.settings.overtimeCategories.map((x) => <option key={x}>{x}</option>)}</Select>
           <Area label="超时说明" maxLength={1000} {...bind('overtimeReason')} /></>}
         <Input label="结单时间" type="datetime-local" max={soon()} hint="不填就是现在" {...bind('at')} />
-        {(soft.length > 0 || backfill) && <Area label={soft.length ? '仍要结单的原因' : '补登原因'} required maxLength={500} {...bind('overrideReason')} />}
-        {half && <div className="note warn" role="alert">{half}</div>}
+        {backfill && <Area label="补登原因" required maxLength={500} {...bind('note')} />}
       </Form>
     </Dialog>
   );

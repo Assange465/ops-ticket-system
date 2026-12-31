@@ -23,7 +23,7 @@ async function visit(ticketId: number, extra: Record<string, unknown>) {
 }
 
 test('变量全部填好，时间按机房时区并写明时区', async () => {
-  const t = await newTicket({ sr: 'SR-SECRET-1', title: '电源告警', deviceSn: 'DEVSN001', deviceModel: '示例型号', faultTypes: ['电源'], room: 'A1', rack: 'R2', uPosition: '10' });
+  const t = await newTicket({ sr: 'SR-SECRET-1', description: '电源告警', deviceSn: 'DEVSN001', deviceModel: '示例型号', faultTypes: ['电源'], room: 'A1', rack: 'R2', uPosition: '10' });
   const v = await visit(t.id, { scheduledAt: '2026-05-01T01:00:00Z', arrivedAt: '2026-05-01T01:10:00Z', leftAt: '2026-05-01T03:00:00Z', result: 'fixed', findings: '电源坏了', actionTaken: '换了电源', nextPlan: '观察一天', externalPeople: '示例外部甲' });
   await insert(pool, 'parts', { ticketId: t.id, name: '电源模块', pn: 'PN-1', qty: 1, sn: 'NEWSN01', badSn: 'BADSN01', status: 'picked', pickedByExternal: '示例领件人' });
   await pool.query(`update sites set address = '示例路 1 号' where id = $1`, [ids.freeSite]);
@@ -52,13 +52,13 @@ test('写错的变量名和没配对的条件段落在保存时报错，并指�
 });
 
 test('内容里有 {{SR}} 时原样输出，不会再次替换', async () => {
-  const t = await newTicket({ sr: 'SR-SECRET-2', title: '标题带 {{SR}} 字样' });
+  const t = await newTicket({ sr: 'SR-SECRET-2', description: '标题带 {{SR}} 字样' });
   const m = await tpl('{{标题}}');
   assert.equal((await make(t.id, `templateId=${m.id}&includeSensitive=true`)).text, '标题带 {{SR}} 字样');
 });
 
 test('去掉敏感内容后，自由填写的文字里也搜不到 SR、SN、客户名和姓名', async () => {
-  const t = await newTicket({ sr: 'SR-SECRET-3', title: '示例客户甲 SR-SECRET-3 掉电', deviceSn: 'DEVSN003', description: '无' });
+  const t = await newTicket({ sr: 'SR-SECRET-3', description: '示例客户甲 SR-SECRET-3 掉电', deviceSn: 'DEVSN003' });
   const v = await visit(t.id, { arrivedAt: '2026-05-01T01:10:00Z', findings: '测试l1a 看到 devsn003 掉电，换下 BADSN03', actionTaken: '示例外部乙 协助', externalPeople: '示例外部乙' });
   await pool.query(`update visits set extra = '{"who":"测试l1a 交接"}' where id = $1`, [v]);
   await insert(pool, 'parts', { ticketId: t.id, name: '电源 NEWSN03', qty: 1, sn: 'NEWSN03', badSn: 'BADSN03', status: 'picked', pickedBy: ids.l1a });
@@ -81,8 +81,8 @@ test('默认选范围最窄的模板；停用的不出现；改模板要带对�
 });
 
 test('日报按机房时区算当天，按机房分组；没有权限返回 403', async () => {
-  const a = await newTicket({ title: '新加坡的' });
-  const b = await newTicket({ siteId: ids.la, title: '美国的' });
+  const a = await newTicket({ description: '新加坡的' });
+  const b = await newTicket({ siteId: ids.la, description: '美国的' });
   // UTC 6 月 1 日 17:00：新加坡已经是 6 月 2 日，洛杉矶还是 6 月 1 日
   await visit(a.id, { arrivedAt: '2026-06-01T17:00:00Z' });
   await visit(b.id, { arrivedAt: '2026-06-01T17:00:00Z' });

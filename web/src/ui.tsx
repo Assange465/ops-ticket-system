@@ -38,7 +38,7 @@ export function Dialog({ title, onClose, children, dirty, wide }: { title: strin
   useLayoutEffect(() => { const d = ref.current!; if (!d.open) d.showModal(); d.querySelector<HTMLElement>('[data-focus]')?.focus(); return () => d.close(); }, []);
   const close = () => { if (dirty ?? typed.current) setAsking(true); else onClose(); };
   return (
-    <dialog ref={ref} className={wide ? 'wide' : ''} aria-labelledby={id} onCancel={(e) => { e.preventDefault(); close(); }} onInput={() => { typed.current = true; }}>
+    <dialog ref={ref} className={wide ? 'wide' : ''} aria-labelledby={id} onCancel={(e) => { e.preventDefault(); close(); }} onInput={() => { typed.current = true; }} onSubmit={() => setAsking(false)}>
       <header><h2 id={id}>{title}</h2><Button kind="quiet" onClick={close} aria-label="关闭">✕</Button></header>
       {asking && (
         <div className="note warn" role="alert">
@@ -61,7 +61,7 @@ export function Loading({ error, retry }: { error?: Error | null; retry?: () => 
 export const Empty = ({ children }: { children: ReactNode }) => <div className="empty">{children}</div>;
 
 const TONE: Record<string, string> = {
-  new: 'warn', waiting_parts: 'warn', waiting_onsite: 'warn', waiting_worker: 'warn', waiting_revisit: 'warn', rework: 'bad',
+  new: 'warn', waiting_parts: 'warn', waiting_onsite: 'warn', waiting_revisit: 'warn', rework: 'bad',
   scheduled: 'info', in_progress: 'info', pending_review: 'info', waiting_customer: 'info', closed: 'ok', cancelled: 'mute',
 };
 export const Status = ({ value }: { value: string }) => <span className={`tag ${TONE[value] ?? ''}`}>{STATUS[value] ?? value}</span>;

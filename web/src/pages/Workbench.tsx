@@ -59,7 +59,7 @@ export function Workbench() {
 
 // 顺序就是流程顺序；后面是现在等谁处理
 const GROUPS: [string, string][] = [
-  ['rework', 'l1'], ['new', 'tam'], ['waiting_revisit', 'tam'], ['waiting_parts', 'keeper'], ['waiting_onsite', 'tam'], ['waiting_worker', 'tam'],
+  ['rework', 'l1'], ['new', 'tam'], ['waiting_revisit', 'tam'], ['waiting_parts', 'keeper'], ['waiting_onsite', 'tam'],
   ['scheduled', 'l1'], ['in_progress', 'l1'], ['pending_review', 'l2'], ['waiting_customer', 'tam'],
 ];
 const SHOW = 6;

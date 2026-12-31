@@ -355,9 +355,9 @@ test('日志附件：支持格式、25MB 覆盖 20MB 全局限制、拒绝可执
 
 test('GET /api/analyses/waiting：等得最久的在前、按 visibleSql 过滤、分页', async () => {
   await pool.query('delete from vendor_analyses');
-  const { id: tOld } = await newTicket({ title: '等最久的单' });
-  const { id: tMid } = await newTicket({ title: '中间的单' });
-  const { id: tNew } = await newTicket({ title: '最新的单' });
+  const { id: tOld } = await newTicket({ description: '等最久的单' });
+  const { id: tMid } = await newTicket({ description: '中间的单' });
+  const { id: tNew } = await newTicket({ description: '最新的单' });
 
   await ok('tam', 'POST', `/tickets/${tMid}/visits`, { scheduledAt: new Date(Date.now() + 3600_000).toISOString(), engineerId: ids.l1a });
 

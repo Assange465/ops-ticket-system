@@ -51,9 +51,7 @@ const slaHelp = Object.entries(SLA).map(([k, v]) => `${k} ${v}`).join('，');
 const f = s.ticketCreate.shape;
 /** 建单和修改共用的内容。.unwrap 去掉默认值，修改时没写的就不动 */
 const details = {
-  title: f.title.describe('标题，一句话写清什么设备出了什么问题'),
-  description: f.description.unwrap().describe('故障描述'),
-  priority: f.priority.unwrap().describe('优先级，P1 最急'),
+  description: f.description.unwrap().describe('故障描述，写清什么设备出了什么问题'),
   faultTypes: f.faultTypes.unwrap().describe('故障类型，例如 硬盘、电源。尽量用 list_options 里已有的'),
   highRisk: f.highRisk.unwrap().describe('是不是高风险操作'),
   customerNo: f.customerNo.describe('客户自己的工单号'),
@@ -89,7 +87,7 @@ async function byCode(ctx: Ctx, table: 'projects' | 'sites', code: string): Prom
 const link = (id: number) => (config.publicUrl ? `${config.publicUrl}/tickets/${id}` : undefined);
 const label = (status: string) => STATUS_LABEL[status as TicketStatus] ?? status;
 const row = (t: Row) => ({
-  number: t.number, sr: t.sr, title: t.title, status: t.status, statusLabel: label(t.status), waitingOn: WAITING_ON[t.status as TicketStatus], priority: t.priority, highRisk: t.highRisk || undefined,
+  number: t.number, sr: t.sr, summary: t.summary, status: t.status, statusLabel: label(t.status), waitingOn: WAITING_ON[t.status as TicketStatus], highRisk: t.highRisk || undefined,
   slaState: t.slaState, slaDueAt: t.slaDueAt, project: t.projectName, vendor: t.vendor, site: t.siteName, country: t.country, rack: t.rack, deviceSn: t.deviceSn, tam: t.tamName,
   engineer: t.engineerName, visitAt: t.scheduledAt, visitStatus: t.visitStatus, partsWaiting: t.partsWaiting || undefined, stuck: t.stuck, stuckReason: t.stuckReason, nextFollowUpAt: t.nextFollowUpAt,
   reportedAt: t.reportedAt, closedAt: t.closedAt, updatedAt: t.updatedAt, url: link(t.id),
@@ -113,7 +111,7 @@ async function detail(ctx: Ctx, id: number) {
     closeBlockers: t.closeRequestedAt ? t.blockers.map((b: Row) => b.message) : undefined,
     visits: t.visits.map((v: Row) => ({
       seq: v.seq, status: v.status, scheduledAt: v.scheduledAt, plannedMinutes: v.plannedMinutes, engineers: names(v, false), supporters: names(v, true), reason: v.reason,
-      onsiteConfirmed: v.onsiteConfirmed, workerCount: v.workerCount || undefined, workerConfirmed: v.workerCount ? v.workerConfirmed : undefined, arrivedAt: v.arrivedAt, leftAt: v.leftAt,
+      onsiteConfirmed: v.onsiteConfirmed, workerCount: v.workerCount || undefined, arrivedAt: v.arrivedAt, leftAt: v.leftAt,
       result: v.result, findings: v.findings, actionTaken: v.actionTaken, nextPlan: v.nextPlan, extra: extra(v.extra), reviewStatus: v.reviewStatus, reviewNote: v.reviewNote, cancelReason: v.cancelReason,
     })),
     parts: t.parts.map((p: Row) => ({
@@ -122,7 +120,7 @@ async function detail(ctx: Ctx, id: number) {
     closures: t.closures.map((c: Row) => ({ platform: c.platform, status: c.status, submittedAt: c.submittedAt, closedAt: c.closedAt, note: c.note })),
     comments: said.slice(-COMMENTS).map((c: Row) => ({ at: c.createdAt, by: c.userName, body: c.body })), commentsTotal: said.length,
     attachments: t.attachments.map((a: Row) => ({ filename: a.filename, kind: a.kind, at: a.createdAt })),
-    sameDevice: t.related.map((r: Row) => ({ number: r.number, title: r.title, statusLabel: label(r.status), reportedAt: r.reportedAt })),
+    sameDevice: t.related.map((r: Row) => ({ number: r.number, summary: r.summary, statusLabel: label(r.status), reportedAt: r.reportedAt })),
   };
 }
 /** 改完以后告诉对方现在是什么情况，省得再查一次 */
@@ -137,7 +135,7 @@ const crewOf = (b: { engineerIds?: number[]; supporterIds?: number[] }) => (b.en
 export const OPERATIONS: Operation[] = [
   op({
     name: 'search_tickets', title: '查工单', method: 'GET', path: '/tickets',
-    description: '按关键字和条件查工单，返回一页摘要和总数。关键字能搜编号、SR、SN、标题、机房、项目、备件、工程师姓名和处理记录。问“现在有哪些工单”时加 open=true。要看一张工单的完整内容用 get_ticket。',
+    description: '按关键字和条件查工单，返回一页摘要和总数。关键字能搜编号、SR、SN、故障、机房、项目、备件、工程师姓名和处理记录。问“现在有哪些工单”时加 open=true。要看一张工单的完整内容用 get_ticket。',
     input: z.strictObject({
       q: z.string().trim().max(200).default('').describe('关键字'),
       status: z.array(z.enum(STATUSES)).max(20).default([]).describe(`状态，可选多个：${statusHelp}`),
@@ -177,7 +175,7 @@ export const OPERATIONS: Operation[] = [
       return {
         total: t.total, counts: t.tabs, urgent: t.groups.now, dueToday: t.groups.today,
         rows: t.rows.map((r: Row) => ({
-          number: r.ticket.number, title: r.ticket.title, priority: r.ticket.priority, statusLabel: label(r.ticket.status), slaState: r.ticket.slaState, site: r.ticket.siteName, country: r.ticket.country,
+          number: r.ticket.number, summary: r.ticket.summary, statusLabel: label(r.ticket.status), slaState: r.ticket.slaState, site: r.ticket.siteName, country: r.ticket.country,
           deadline: r.deadline, urgency: r.group, todo: r.items ? r.items.map((x: Row) => x.text) : [r.text], url: link(r.ticketId),
         })),
         manual: i.tab === 'todo' ? manual.rows.map((m) => ({ id: m.id, title: m.title, note: m.note, owner: m.ownerName, dueAt: m.dueAt, ticket: m.ticketNumber })) : undefined,
@@ -191,9 +189,9 @@ export const OPERATIONS: Operation[] = [
     async run(ctx, i) {
       const date = i.date ?? localTime(new Date())!.slice(0, 10);
       return { date, rows: (await dayVisits(ctx.user, date)).map((v) => ({
-        number: v.number, sr: v.sr, title: v.title, seq: v.seq, visitStatus: v.status, statusLabel: label(v.ticketStatus), priority: v.priority, slaState: v.slaState, slaDueAt: v.slaDueAt, site: v.siteName, country: v.country,
+        number: v.number, sr: v.sr, summary: v.summary, seq: v.seq, visitStatus: v.status, statusLabel: label(v.ticketStatus), slaState: v.slaState, slaDueAt: v.slaDueAt, site: v.siteName, country: v.country,
         siteTimezone: v.siteTimezone, engineers: v.engineerName, supporters: v.supportName, startsAt: v.startsAt, endsAt: v.endsAt, arrivedAt: v.arrivedAt, leftAt: v.leftAt,
-        onsiteConfirmed: v.onsiteConfirmed, workerCount: v.workerCount || undefined, workerConfirmed: v.workerCount ? v.workerConfirmed : undefined, partsWaiting: v.partsWaiting || undefined, url: link(v.ticketId),
+        onsiteConfirmed: v.onsiteConfirmed, workerCount: v.workerCount || undefined, partsWaiting: v.partsWaiting || undefined, url: link(v.ticketId),
       })) };
     },
   }),
@@ -259,11 +257,12 @@ export const OPERATIONS: Operation[] = [
 
   op({
     name: 'create_ticket', title: '建工单', method: 'POST', path: '/tickets', write: true, action: 'create',
-    description: '新建一张工单，会通知负责的 TAM。同一个 SR 只能有一张工单，已经有时返回 409 和原来的编号。项目和机房填编号，先用 list_options 查；厂商要求多填的内容放在 extra。不确定的内容先问人，不要编。',
+    description: '新建一张工单，会通知负责的 TAM。同一个 SR 只能有一张工单，已经有时返回 409 和原来的编号。项目和机房填编号，先用 list_options 查；厂商要求多填的内容放在 extra。故障类型和故障描述至少填一个。SLA 截止时间不填就按客户的规则算。不确定的内容先问人，不要编。',
     input: z.strictObject({
       sr: f.sr.describe('厂商工单号'), project: s.text(50).describe('项目编号，见 list_options'), site: s.text(50).describe('机房编号，见 list_options'),
       reportedAt: time.describe('报修时间，SLA 从这时开始算。带时区，例如 2026-01-02T09:00:00+08:00'),
-      ...details, description: details.description.default(''), priority: details.priority.default('P3'), faultTypes: details.faultTypes.default([]), highRisk: details.highRisk.default(false),
+      ...details, description: details.description.default(''), faultTypes: details.faultTypes.default([]), highRisk: details.highRisk.default(false),
+      slaDueAt: time.optional().describe('SLA 截止时间，带时区。只在客户另有要求时填，填了就不按规则算'),
       contact: f.contact.describe('现场联系人'), parts: z.array(z.strictObject(partFields)).max(20).default([]).describe('要申请的备件'),
       extra: z.record(z.string().max(80), z.string().max(1000)).optional().describe('厂商要求多填的内容，键名见 list_options 里的 createFields'),
     }),
@@ -281,7 +280,7 @@ export const OPERATIONS: Operation[] = [
   }),
   op({
     name: 'update_ticket', title: '改工单内容', method: 'PATCH', path: '/tickets/{ticket}', write: true, action: 'edit',
-    description: '修改工单的标题、描述、优先级、设备位置等，只写要改的。version 用 get_ticket 返回的；别人改了同一项时返回 409，要重新看过再改。改优先级会重算 SLA，只有 TAM 和管理员可以。状态不能直接改，它由上门、备件、审核和关单推算。',
+    description: '修改工单的故障类型、描述、设备位置等，只写要改的。version 用 get_ticket 返回的；别人改了同一项时返回 409，要重新看过再改。状态不能直接改，它由上门、备件、审核和关单推算。',
     input: z.strictObject({
       ticket, version: num.describe('get_ticket 返回的 version'), reason,
       ...z.object({ ...details, tamId: num.describe('TAM 的人员编号'), l2Id: num.describe('二线支持的人员编号') }).partial().shape,
@@ -304,11 +303,11 @@ export const OPERATIONS: Operation[] = [
   }),
   op({
     name: 'reschedule_visit', title: '改约或改派', method: 'PATCH', path: '/tickets/{ticket}/visits', write: true, action: 'schedule',
-    description: '修改还没到场的那次上门：换时间、换人、登记驻场或工人已确认。只写要改的。改时间后驻场和工人要重新确认，会通知有关的人。',
+    description: '修改还没到场的那次上门：换时间、换人、登记驻场已确认。只写要改的。改时间后驻场要重新确认，会通知有关的人。',
     input: z.strictObject({
       ticket, scheduledAt: time.optional().describe('新的上门时间，带时区'), engineerIds: z.array(num).min(1).max(20).optional().describe('去现场的人员编号，写了就代替原来的全部，第一位是主负责人'),
       supporterIds: z.array(num).max(10).optional().describe('远程支持的人员编号，写了就代替原来的全部'), plannedMinutes: z.number().int().min(1).max(43200).optional().describe('预计工时，分钟'),
-      onsiteConfirmed: z.boolean().optional().describe('驻场已确认'), workerCount: z.number().int().min(0).max(99).optional().describe('要几个工人'), workerConfirmed: z.boolean().optional().describe('工人已确认'), reason,
+      onsiteConfirmed: z.boolean().optional().describe('驻场已确认'), workerCount: z.number().int().min(0).max(99).optional().describe('要几个工人'), reason,
     }),
     async run(ctx, { ticket: ref, engineerIds, supporterIds, reason: why, ...b }) {
       if (!engineerIds && !supporterIds && !Object.values(b).some((v) => v !== undefined)) throw badRequest('没有写要改什么');
@@ -343,7 +342,7 @@ export const OPERATIONS: Operation[] = [
   }),
   op({
     name: 'confirm_customer_close', title: '登记客户关单', method: 'POST', path: '/tickets/{ticket}/closures', write: true, action: 'customerClose',
-    description: '工单到了“待客户关单”以后，登记某个客户平台已经关单，登记错了可以把 closed 写成 false 撤销。这不会结单，结单要由 TAM 在网页上确认。平台名称见 get_ticket 的 closures。',
+    description: '工单到了“待客户关单”以后，登记某个客户平台已经关单，登记错了可以把 closed 写成 false 撤销。客户没有全部关单时不能结单。这不会结单，结单要由 TAM 在网页上确认。平台名称见 get_ticket 的 closures。',
     input: z.strictObject({ ticket, platform: s.text(100).describe('平台名称'), closed: z.boolean().default(true), at: time.optional().describe('客户关单的时间，不填是现在'), note: z.string().trim().max(500).optional() }),
     async run(ctx, i) {
       const id = await find(ctx, i.ticket);

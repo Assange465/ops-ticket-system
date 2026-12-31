@@ -42,7 +42,7 @@ export default async function parts(app: FastifyInstance) {
         and (t.cancelled_at is null or x.status in ('picked','used','unused'))`;
     const args = [like(f.q)];
     const counts = await one(pool, `select ${Object.entries(TABS).map(([k, sql]) => `count(*) filter (where ${sql})::int "${k}"`).join(', ')} ${base}`, args);
-    const rows = await many(pool, `select x.*, t.number, t.sr, t.title, t.status ticket_status, s.name site_name, p.vendor, r.name requested_by_name, coalesce(k.name, x.picked_by_external) picked_by_name,
+    const rows = await many(pool, `select x.*, t.number, t.sr, t.summary, t.status ticket_status, s.name site_name, p.vendor, r.name requested_by_name, coalesce(k.name, x.picked_by_external) picked_by_name,
         si.warehouse, b.number batch_number, b.status batch_status, cv.scheduled_at, cv.engineer_id, cv.engineer_name ${base} and ${TABS[f.tab]}
       order by ${['return', 'warehouse'].includes(f.tab) ? 'x.waiting_since' : 'cv.scheduled_at'} asc nulls last, x.id limit ${SIZE} offset ${(f.page - 1) * SIZE}`, args);
     return { counts, rows, page: f.page, size: SIZE, total: counts![f.tab] };

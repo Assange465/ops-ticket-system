@@ -258,77 +258,34 @@ function VendorDialog({ vendor, onClose }: { vendor?: any; onClose: () => void }
   );
 }
 
-const PRIORITIES = ['P1', 'P2', 'P3', 'P4'] as const;
 function Customers() {
   const q = useApi('/catalog');
-  const ruleText = (rules: any[] = []) => {
-    if (!rules.length) return '未设置';
-    const order = [null, ...PRIORITIES];
-    return [...rules]
-      .sort((a, b) => order.indexOf(a.priority) - order.indexOf(b.priority))
-      .map((r) => `${r.priority ?? '默认'}：${r.slaCode}`)
-      .join('；');
-  };
   return (
     <List
       q={q}
       rows={q.data?.endCustomers}
       add="新增客户"
       heads={['客户名称', 'SLA 规则', '备注', '状态']}
-      line={(c) => [<b>{c.name}</b>, ruleText(c.slaRules), c.note, <Off x={c} />]}
+      line={(c) => [<b>{c.name}</b>, c.slaCode ?? '未设置', c.note, <Off x={c} />]}
       edit={(c, close) => <CustomerDialog c={c} policies={q.data?.slaPolicies ?? []} onClose={close} />}
     />
   );
 }
 function CustomerDialog({ c, policies, onClose }: { c?: any; policies: any[]; onClose: () => void }) {
   const a = useAction('最终客户已保存');
-  const rules: any[] = c?.slaRules ?? [];
-  const ruleOf = (priority: string | null) => {
-    const hit = rules.find((r) => r.priority === priority);
-    return hit ? String(hit.slaPolicyId) : '';
-  };
-  const { v, bind, check } = useFields({
-    name: c?.name ?? '',
-    note: c?.note ?? '',
-    active: c?.active ?? true,
-    defaultPolicyId: ruleOf(null),
-    P1: ruleOf('P1'),
-    P2: ruleOf('P2'),
-    P3: ruleOf('P3'),
-    P4: ruleOf('P4'),
-  });
+  const { v, bind, check } = useFields({ name: c?.name ?? '', note: c?.note ?? '', active: c?.active ?? true, slaPolicyId: c?.slaPolicyId ?? '' });
   const save = async () => {
-    const slaRules: { priority: string | null; slaPolicyId: number }[] = [];
-    if (v.defaultPolicyId) slaRules.push({ priority: null, slaPolicyId: Number(v.defaultPolicyId) });
-    for (const p of PRIORITIES) {
-      if (v[p]) slaRules.push({ priority: p, slaPolicyId: Number(v[p]) });
-    }
-    const body = { name: v.name, note: v.note, active: !!v.active, slaRules };
+    const body = { name: v.name, note: v.note, active: !!v.active, slaPolicyId: v.slaPolicyId ? Number(v.slaPolicyId) : null };
     if (await a.run(c ? 'PATCH' : 'POST', c ? `/end-customers/${c.id}` : '/end-customers', body)) onClose();
   };
   return (
     <Dialog title={c ? `修改客户：${c.name}` : '新增最终客户'} onClose={onClose}>
       <Form submit="保存" busy={a.busy} error={a.error} onSubmit={save}>
-        {c && <div className="note">修改客户 SLA 规则只影响之后建单或重新计算 SLA 的工单，已有工单保持不变。</div>}
         <div className="grid">
-          <Input label="客户名称" required maxLength={100} wide {...bind('name')} />
+          <Input label="客户名称" required maxLength={100} {...bind('name')} />
+          <Select label="SLA 规则" {...bind('slaPolicyId')} hint={c ? '改了以后只影响新建的工单，已有工单的截止时间不变' : '建单时按它算出 SLA 截止时间'}><option value="">不设置</option>{policies.map((p: any) => <option key={p.id} value={p.id}>{p.code}{p.note && `：${p.note}`}</option>)}</Select>
           <Input label="备注" maxLength={500} wide {...bind('note')} />
         </div>
-        <fieldset>
-          <legend>客户 SLA 规则</legend>
-          <div className="grid">
-            <Select label="默认规则" {...bind('defaultPolicyId')}>
-              <option value="">不设置</option>
-              {policies.map((p: any) => <option key={p.id} value={p.id}>{p.code}</option>)}
-            </Select>
-            {PRIORITIES.map((p) => (
-              <Select key={p} label={`${p} 规则`} {...bind(p)}>
-                <option value="">沿用默认规则</option>
-                {policies.map((x: any) => <option key={x.id} value={x.id}>{x.code}</option>)}
-              </Select>
-            ))}
-          </div>
-        </fieldset>
         {c && <Check label="启用。停用后不能再被新项目或改选的项目使用。" {...check('active')} />}
       </Form>
     </Dialog>

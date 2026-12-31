@@ -18,7 +18,7 @@ export function Reviews() {
       <div className="head"><h1>待审核</h1><Check label="只看指定给我的" checked={mine} onChange={(e) => setMine(e.target.checked)} /></div>
       {!data ? <Loading error={error} retry={refetch} /> : !rows.length ? <Empty>没有等你审核的上门</Empty> : (
         <div className="table"><table className="cards"><thead><tr><th>工单</th><th>机房和工程师</th><th>结果</th><th>检查项</th><th>离场</th><th /></tr></thead>
-          <tbody>{rows.map((r: any) => <tr key={r.id}><td><b>{r.title}</b><div><small className="mono nowrap">{r.srLabel && r.srLabel !== 'SR' ? `${r.srLabel}：` : ''}{r.sr}</small> <small className="nowrap">第 {r.seq} 次上门</small></div></td><td>{r.siteName}<div>{r.engineerName ?? '外部人员'}</div></td>
+          <tbody>{rows.map((r: any) => <tr key={r.id}><td><b>{r.summary}</b><div><small className="mono nowrap">{r.srLabel && r.srLabel !== 'SR' ? `${r.srLabel}：` : ''}{r.sr}</small> <small className="nowrap">第 {r.seq} 次上门</small></div></td><td>{r.siteName}<div>{r.engineerName ?? '外部人员'}</div></td>
             <td><span className={`tag ${r.result === 'fixed' ? 'ok' : 'warn'}`}>{r.result === 'fixed' ? '已修好' : '需再次上门'}</span></td>
             <td data-l="检查项">{Array.isArray(r.checks) && r.checks.length > 0 ? <ul className="checks">{r.checks.map((c: any) => <li key={c.label} className={c.ok ? 'ok' : 'bad'}>{c.ok ? '✓' : '✕'} {c.label}{!c.ok && '：缺'}</li>)}</ul> : <small>无</small>}</td>
             <td data-l="离场">{fmt(r.leftAt)}<div><small className="nowrap">等了 {since(r.leftAt)}</small></div></td>
@@ -37,7 +37,7 @@ export function dailyText(date: string, rows: any[]): string {
   for (const r of rows) {
     const h = `【${r.vendor}，${r.projectName}】`;
     if (h !== head) { lines.push('', h); head = h; }
-    lines.push(`${++n}. ${r.sr} ${r.title}`, `   机房：${r.siteName}；工程师：${r.engineerName ?? '外部人员'}${r.supportName ? `；支持：${r.supportName}` : ''}；到场 ${fmtClock(r.arrivedAt)}，离场 ${fmtClock(r.leftAt)}`, `   故障：${r.findings ?? '未填写'}`);
+    lines.push(`${++n}. ${r.sr} ${r.summary}`, `   机房：${r.siteName}；工程师：${r.engineerName ?? '外部人员'}${r.supportName ? `；支持：${r.supportName}` : ''}；到场 ${fmtClock(r.arrivedAt)}，离场 ${fmtClock(r.leftAt)}`, `   故障：${r.findings ?? '未填写'}`);
     if (r.actionTaken) lines.push(`   处理：${r.actionTaken}`);
     if (r.usedParts) lines.push(`   更换：${r.usedParts}`);
     lines.push(`   结果：${r.result === 'fixed' ? '已修好' : `需要再次上门，${r.nextPlan ?? ''}`}${r.reviewStatus === 'approved' ? '' : '（待审核）'}`);

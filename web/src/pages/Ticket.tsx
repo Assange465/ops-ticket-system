@@ -10,7 +10,7 @@ import { LeaveGuard } from '../LeaveGuard.tsx';
 import { Gallery, Upload } from '../Photos.tsx';
 import { useSession } from '../session.tsx';
 import { StatusInfo } from '../StatusBar.tsx';
-import { Priority } from '../tickets.tsx';
+import { hasSop, SopLinks, SopUpload } from '../Sop.tsx';
 import { BatchBar, useBatch } from '../ticket/Batch.tsx';
 import { Missing, missingOf, pickIds, Uploads, usePick } from '../ticket/field.tsx';
 import { More } from '../ticket/More.tsx';
@@ -99,12 +99,12 @@ function Head({ t, plan, open, close }: Q) {
   ].filter(Boolean);
   return (
     <header className="ticket-head">
-      <div className="head keep"><h1>{t.title}</h1>
+      <div className="head keep"><h1>{t.summary}</h1>
         <div className="row">
           {t.allowed.edit && <Button onClick={() => open(<EditDialog t={t} onClose={close} />)}>编辑</Button>}
           <More>{menu}</More>
         </div></div>
-      <div className="facts"><b>{STATUS[t.status]}</b><Sla state={t.slaState} due={t.slaDueAt} /><Priority value={t.priority} />{t.highRisk && <b>高危操作</b>}<span className="num">{t.sr}</span><span className="num">{t.number}</span></div>
+      <div className="facts"><b>{STATUS[t.status]}</b><Sla state={t.slaState} due={t.slaDueAt} />{t.highRisk && <b>高危操作</b>}<span className="num">{t.srLabel ?? 'SR'} {t.sr}</span><span className="num">工单号 {t.number}</span></div>
       <ol className="steps">{t.steps.map((s: any) => <li key={s.key} className={s.state} aria-current={s.state === 'current' ? 'step' : undefined}>{s.state === 'done' && <span aria-hidden>✓ </span>}{s.label}{s.state === 'skipped' && <small>（不需要）</small>}</li>)}</ol>
       {t.stuck && <div className="note warn"><span><b>{t.stuck === 'stuck' ? '卡单' : '已转单'}</b>：{t.stuckReason}。{t.followUpName}跟进，下次 {fmt(t.nextFollowUpAt)}</span>
         {t.allowed.stuck && !plan.todo.some((i) => i.kind === 'follow_up') && <span className="row"><Button onClick={() => open(<StuckDialog t={t} onClose={close} />)}>更新</Button><Unstick t={t} /></span>}</div>}
@@ -131,7 +131,7 @@ function Visit({ t, v, plan, open, close }: Q & { v: any }) {
   const field = t.allowed.field && (mine || s.user.roles.some((r) => ['admin', 'tam', 'l2'].includes(r)));
   const reviewing = shownItems(plan).some((i) => i.kind === 'review' && i.visitId === v.id); // 处理过程、照片和检查项都在“下一步”里
   const above = plan.field?.visit.id === v.id;
-  const moving = shownItems(plan).some((i) => i.visitId === v.id && ['dispatch', 'confirm_onsite', 'confirm_worker', 'part_late', 'not_arrived'].includes(i.kind));
+  const moving = shownItems(plan).some((i) => i.visitId === v.id && ['dispatch', 'confirm_onsite', 'part_late', 'not_arrived'].includes(i.kind));
   const photos = t.attachments.filter((a: any) => a.visitId === v.id);
   const redo = v.status === 'finished' && v.reviewStatus === 'returned';
   const missing = field && !above && (v.status === 'in_progress' || redo) ? missingOf(t, v) : [];
@@ -147,7 +147,7 @@ function Visit({ t, v, plan, open, close }: Q & { v: any }) {
         <Row k="工程师">{went.length ? went.map((c) => <Member key={c.userId} c={c} role={went.length > 1} />) : '未派人'}</Row>
         {support.length > 0 && <Row k="现场支持">{support.map((c) => <Member key={c.userId} c={{ ...c, phone: null }} />)}</Row>}{v.externalPeople && <Row k="外部人员">{v.externalPeople}</Row>}
         {t.onsiteConfirmRequired && v.status === 'planned' && <Row k="驻场">{v.onsiteConfirmed ? '已确认' : '未确认'}</Row>}
-        {v.workerCount > 0 && <Row k="工人">{v.workerCount} 人，{v.workerConfirmed ? '已确认' : '未确认'}{v.workerNote && `，${v.workerNote}`}</Row>}
+        {v.workerCount > 0 && <Row k="工人">{v.workerCount} 人{v.workerNote && `，${v.workerNote}`}</Row>}
         {v.reason && <Row k="上门原因">{v.reason}</Row>}{v.cancelReason && <Row k="取消原因">{v.cancelReason}</Row>}
         {v.arrivedAt && <Row k="到场">{fmt(v.arrivedAt)}</Row>}{v.leftAt && <Row k="离场">{fmt(v.leftAt)}</Row>}
         {v.result && <Row k="结果">{RESULT[v.result]}</Row>}
@@ -204,7 +204,7 @@ export function Parts({ t, plan, open, close }: Q) {
             {live && t.allowed.pickPart && !picks.includes(p.id) && (p.status === 'arrived' || (p.status === 'in_transit' && p.deliverTo === 'site')) && <Button busy={pick.busy} onClick={() => pick.take(p)}>{s.can.handlePart ? '登记取走' : '取件'}</Button>}
             {live && t.allowed.handlePart && !above.includes(`part_handle:${p.id}`) && (waiting || p.status === 'arrived') && <Button onClick={() => open(<HandleDialog ticketId={t.id} part={p} onClose={close} />)}>处理</Button>}
             {p.status === 'picked' && t.allowed.handlePart && <CopyButton text={pickupText({ ...p, number: t.number })} label="复制领取信息" />}
-            {t.allowed.handlePart && !above.includes(`part_return:${p.id}`) && !p.batchNumber && (['pending_return', 'in_warehouse'].includes(p.badStatus) || (p.status === 'unused' && !p.returnedAt) || (t.closedAt && ['arrived', 'picked'].includes(p.status))) && <Button onClick={() => open(<ReturnDialog ticketId={t.id} part={p} onClose={close} />)}>{p.badStatus === 'in_warehouse' ? '登记已还厂商' : '登记归还'}</Button>}
+            {t.allowed.handlePart && !above.includes(`part_return:${p.id}`) && !p.batchNumber && (['pending_return', 'in_warehouse'].includes(p.badStatus) || (p.status === 'unused' && !p.returnedAt) || ((t.closedAt || t.closeRequestedAt) && ['arrived', 'picked'].includes(p.status))) && <Button onClick={() => open(<ReturnDialog ticketId={t.id} part={p} onClose={close} />)}>{p.badStatus === 'in_warehouse' ? '登记已还厂商' : '登记归还'}</Button>}
             {t.allowed.changeBad && !p.batchNumber && ['pending_return', 'left_onsite', 'not_required', ...(t.allowed.handlePart ? ['in_warehouse'] : [])].includes(p.badStatus) && <Button kind="quiet" onClick={() => open(<BadToDialog t={t} part={p} onClose={close} />)}>改坏件去向</Button>}
           </div></li>);
       })}</ul></section>
@@ -240,7 +240,7 @@ function SubmitDialog({ t, c, onClose }: { t: any; c: any; onClose: () => void }
 }
 
 function Files({ t }: { t: any }) {
-  const rest = t.attachments.filter((a: any) => !a.visitId);
+  const rest = t.attachments.filter((a: any) => !a.visitId && a.kind !== 'sop');
   return (
     <details className="panel o9"><summary><b>附件</b>（{rest.length}）{t.attachments.length > rest.length && <small>另有 {t.attachments.length - rest.length} 个在上门记录里</small>}</summary>
       <div className="stack">{rest.length > 0 && <Gallery items={rest} />}<div><Upload ticketId={t.id} kind="fault" label="上传附件" /></div></div></details>
@@ -310,7 +310,7 @@ function Device({ t }: { t: any }) {
       <Row k="设备 SN"><Copy v={t.deviceSn} /></Row>{t.deviceModel && <Row k="型号">{t.deviceModel}</Row>}
       {t.siteAddress && <Row k="地址"><Copy v={t.siteAddress} words /></Row>}
       {(t.siteContact || t.contact) && <Row k="联系人"><Contact text={[t.contact, t.siteContact].filter(Boolean).join('；')} /></Row>}
-      {t.sopUrl && <Row k="SOP"><a href={t.sopUrl} target="_blank" rel="noreferrer noopener">打开操作手册</a></Row>}
+      {(hasSop(t) || t.allowed.edit) && <Row k="SOP">{hasSop(t) && <SopLinks t={t} />}{t.allowed.edit && <SopUpload ticketId={t.id} />}</Row>}
     </dl></section>
   );
 }
@@ -325,14 +325,14 @@ function Info({ t, open, close, phone }: P & { phone: boolean }) {
     : [];
   return (
     <>
-      <details className="panel o11" open={!phone}><summary><h2>SLA</h2></summary><dl>
-        <Row k="规则">{t.slaCode ?? '无'}</Row><Row k="来源">{t.slaSourceLabel ?? '无'}</Row>
+      <details className="panel o11" open={!phone}><summary><h2>SLA 截止时间</h2></summary><dl>
+        <Row k="截止">{fmt(t.slaDueAt) || '没有'}<div><small>{t.slaDueAt && (t.slaDueFixed || !t.slaPolicyId) ? '手工填写或导入的，不会自动变' : t.slaCode ? `${t.slaSourceLabel} ${t.slaCode} 算出` : '客户还没有设 SLA 规则'}</small></div></Row>
         {t.slaStop && <Row k="停表">{t.slaStop === 'resolved' ? '现场修好时间' : '确认结单时间'}</Row>}
-        <Row k="报修">{fmt(t.reportedAt)}</Row><Row k="截止">{fmt(t.slaDueAt) || '不计算'}{t.slaDueAt && (t.slaDueFixed || !t.slaPolicyId) && <div><small>手工填写或导入的，不按规则重算</small></div>}</Row>
+        <Row k="报修">{fmt(t.reportedAt)}</Row>
         {t.completedAt && <Row k="修好">{fmt(t.completedAt)}</Row>}{t.closedAt && <Row k="结单">{fmt(t.closedAt)}，{t.closedByName}</Row>}
         {t.overtimeCategory && <Row k="超时原因">{t.overtimeCategory}{t.overtimeReason && `：${t.overtimeReason}`}</Row>}{t.slaExempt && <Row k="豁免">{t.exemptReason}</Row>}
         {t.closeOverrideReason && <Row k="提前结单">{t.closeOverrideReason}</Row>}</dl>
-        {t.allowed.editSla && <Button onClick={() => open(<SlaDialog t={t} onClose={close} />)}>修改 SLA</Button>}</details>
+        {t.allowed.editSla && <Button onClick={() => open(<SlaDialog t={t} onClose={close} />)}>修改截止时间</Button>}</details>
       <details className="panel o12" open={!phone}><summary><h2>基本信息</h2></summary><dl>
         <Row k={srLabel}><Copy v={t.sr} /></Row>{t.customerNo && <Row k="客户单号"><Copy v={t.customerNo} /></Row>}
         <Row k="项目">{t.projectName}（{t.vendor}）</Row>{t.endCustomer && <Row k="客户">{t.endCustomer}</Row>}
@@ -342,9 +342,10 @@ function Info({ t, open, close, phone }: P & { phone: boolean }) {
           const isLegacy = !createDefs.some((f) => f.key === k);
           return <Row key={k} k={labelMap.get(k) ?? k}>{String(val)}{isLegacy && <small className="dim">（已停用字段）</small>}</Row>;
         })}
+        {t.title && !t.description?.includes(t.title) && <Row k="原标题">{t.title}</Row>}
         {t.description && <Row k="描述">{t.description}</Row>}{t.resolution && <Row k="解决方案">{t.resolution}</Row>}</dl></details>
       {t.related.length > 0 && <details className="panel o13" open={!phone}><summary><h2>这台设备的其他工单</h2>（{t.related.length}）</summary>
-        <ul className="lines">{t.related.map((r: any) => <li key={r.id}><div><Link to={`/tickets/${r.id}`}>{r.title}</Link><div><small>{fmt(r.reportedAt)}，{STATUS[r.status]}</small></div></div></li>)}</ul></details>}
+        <ul className="lines">{t.related.map((r: any) => <li key={r.id}><div><Link to={`/tickets/${r.id}`}>{r.summary}</Link><div><small>{fmt(r.reportedAt)}，{STATUS[r.status]}</small></div></div></li>)}</ul></details>}
     </>
   );
 }

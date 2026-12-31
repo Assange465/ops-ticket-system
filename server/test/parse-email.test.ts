@@ -6,7 +6,7 @@ const byField = (fields: { field: string; value: string; line: number }[]) =>
   Object.fromEntries(fields.map((f) => [f.field, f]));
 
 describe('parseEmail 解析函数', () => {
-  test('中文邮件：识别全角冒号、主题去前缀、多行描述、SOP 链接', () => {
+  test('中文邮件：识别全角冒号、主题去前缀、多行描述', () => {
     const email = [
       '主题：RE: 转发：示例设备硬盘告警处理',
       'SR号：SR-DEMO-1001',
@@ -31,7 +31,7 @@ describe('parseEmail 解析函数', () => {
     const { fields, warnings } = parseEmail(email, 'Asia/Shanghai');
     const map = byField(fields);
     assert.equal(warnings.length, 0);
-    assert.equal(map.title.value, '示例设备硬盘告警处理');
+    assert.equal(map.title, undefined, '没有单独的标题');
     assert.equal(map.sr.value, 'SR-DEMO-1001');
     assert.equal(map.sr.line, 2);
     assert.equal(map.customerNo.value, 'ORD-DEMO-201');
@@ -44,8 +44,7 @@ describe('parseEmail 解析函数', () => {
     assert.equal(map.faultPosition.value, 'Slot 3');
     assert.equal(map.contact.value, '测试联系人甲');
     assert.equal(map.reportedAt.value, '2025-12-01T09:30:00.000+08:00');
-    assert.equal(map.sopUrl.value, 'https://docs.example.test/sop/disk');
-    assert.equal(map.description.value, '服务器 3 号槽位硬盘亮红灯\n请携带同型号备件到场更换。');
+    assert.equal(map.description.value, '示例设备硬盘告警处理\n服务器 3 号槽位硬盘亮红灯\n请携带同型号备件到场更换。');
   });
 
   test('英文邮件：大小写不限标签与 RFC/英文时间', () => {
@@ -69,7 +68,6 @@ describe('parseEmail 解析函数', () => {
 
     const { fields } = parseEmail(email, 'Asia/Shanghai');
     const map = byField(fields);
-    assert.equal(map.title.value, 'Replace faulty PSU');
     assert.equal(map.sr.value, 'SR-DEMO-EN-1');
     assert.equal(map.customerNo.value, 'CUST-EN-9');
     assert.equal(map.site.value, 'DC1');
@@ -81,7 +79,7 @@ describe('parseEmail 解析函数', () => {
     assert.equal(map.faultPosition.value, 'PSU1');
     assert.equal(map.contact.value, 'Demo Engineer');
     assert.equal(map.reportedAt.value, '2025-12-10T14:15:00.000+08:00');
-    assert.equal(map.description.value, 'Power supply unit 1 failed.\nAction needed: swap PSU.');
+    assert.equal(map.description.value, 'Replace faulty PSU\nPower supply unit 1 failed.\nAction needed: swap PSU.');
   });
 
   test('表格复制：制表符与竖线分隔（含横向两行表）', () => {
@@ -133,7 +131,7 @@ describe('parseEmail 解析函数', () => {
     assert.equal(map.sr.value, 'SR-DEMO-CHAIN-1');
     assert.equal(map.deviceSn.value, 'SN-DEMO-NEW');
     assert.equal(map.deviceSn.line, 3);
-    assert.equal(map.description.value, '历史故障记录');
+    assert.equal(map.description.value, '内存告警\n历史故障记录');
     assert.equal(warnings.length, 1);
     assert.match(warnings[0], /SN/);
     assert.match(warnings[0], /2 个不同的值/);
@@ -165,33 +163,12 @@ describe('parseEmail 解析函数', () => {
     assert.deepEqual(warnings, []);
   });
 
-  test('忽略 javascript: 和 data: 链接，优先取 SOP 标签行', () => {
-    const email = [
-      'SR：SR-DEMO-URL-1',
-      '参考文档：https://docs.example.test/other',
-      'SOP：javascript:alert(1)',
-      '故障描述：测试安全链接校验',
-    ].join('\n');
-    const r1 = parseEmail(email, 'Asia/Shanghai');
-    const m1 = byField(r1.fields);
-    assert.equal(m1.sopUrl.value, 'https://docs.example.test/other');
-    assert.ok(r1.warnings.some((w) => w.includes('SOP')));
-
-    const email2 = [
-      'SR：SR-DEMO-URL-2',
-      '参考：https://docs.example.test/fallback',
-      'SOP：https://docs.example.test/preferred-sop',
-    ].join('\n');
-    const r2 = parseEmail(email2, 'Asia/Shanghai');
-    assert.equal(byField(r2.fields).sopUrl.value, 'https://docs.example.test/preferred-sop');
-
-    const email3 = [
-      'SR：SR-DEMO-URL-3',
-      'SOP：javascript:void(0)',
-      '其他：data:text/html,<script>alert(1)</script>',
-    ].join('\n');
-    const r3 = parseEmail(email3, 'Asia/Shanghai');
-    assert.equal(byField(r3.fields).sopUrl, undefined);
+  test('主题放进描述：没有描述就用主题，描述里已经有时不重复；SOP 是原文件，链接不带入', () => {
+    const desc = (lines: string[]) => byField(parseEmail(lines.join('\n'), 'Asia/Shanghai').fields).description?.value;
+    assert.equal(desc(['主题：回复：电源告警', 'SR：SR-DEMO-1']), '电源告警');
+    assert.equal(desc(['主题：电源告警', '故障描述：3 号机电源告警，需要更换']), '3 号机电源告警，需要更换');
+    const r = parseEmail('SR：SR-DEMO-1\n故障描述：第一行\nSOP：https://docs.example.test/sop\n参考：https://docs.example.test/other', 'Asia/Shanghai');
+    assert.deepEqual(r.fields.map((f) => [f.field, f.value]), [['sr', 'SR-DEMO-1'], ['description', '第一行']]);
   });
 
   test('横向表格：有不认识的列、第一格为空、缺少值、有多行时都不错位', () => {
@@ -248,7 +225,7 @@ describe('POST /api/intake/parse 接口集成测试', () => {
     assert.equal((await h.call('tam', 'POST', '/intake/parse', { text: 'a'.repeat(100_001) })).status, 400);
     assert.equal((await h.call('tam', 'POST', '/intake/parse', { text: 'ok', extra: 1 })).status, 400);
 
-    const existingTicket = await h.newTicket({ sr: 'SR-DEMO-DUP-1', title: '已有测试工单' });
+    const existingTicket = await h.newTicket({ sr: 'SR-DEMO-DUP-1', description: '已有测试工单' });
     const res = await h.ok('tam', 'POST', '/intake/parse', {
       text: 'SR：SR-DEMO-DUP-1\n机房：示例机房一\nSN：SN-DEMO-1',
     });
@@ -256,7 +233,7 @@ describe('POST /api/intake/parse 接口集成测试', () => {
     assert.deepEqual(res.existing, {
       id: existingTicket.id,
       number: existingTicket.number,
-      title: '已有测试工单',
+      summary: '已有测试工单',
       status: 'new',
     });
 

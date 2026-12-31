@@ -11,7 +11,7 @@ import { Area, Button, Check, Dialog, ErrorNote, Input, toast } from './ui.tsx';
 
 export interface ManualTodo {
   id: number; title: string; note: string | null; ownerId: number; ownerName: string; dueAt: string | null; doneAt: string | null; doneByName: string | null; version: number;
-  createdBy: number; createdByName: string; ticketId: number | null; ticketNumber: string | null; ticketTitle: string | null; ticketHidden: boolean; canEdit: boolean; canFinish: boolean;
+  createdBy: number; createdByName: string; ticketId: number | null; ticketNumber: string | null; ticketSummary: string | null; ticketHidden: boolean; canEdit: boolean; canFinish: boolean;
 }
 export interface ManualList { rows: ManualTodo[]; total: { open: number; assigned: number; done: number }; canAssign: boolean }
 const SHOW = 5;
@@ -62,7 +62,7 @@ function Row({ m, canAssign, open, onTicket }: { m: ManualTodo; canAssign: boole
     <li className={m.doneAt ? '' : urgency(m.dueAt)}>
       <div className="what"><b>{m.title}</b>
         <div className="info">{others && <small>{m.ownerName}负责</small>}
-          {!onTicket && m.ticketId && <small><Link to={`/tickets/${m.ticketId}`}>{m.ticketNumber}</Link> {m.ticketTitle}</small>}
+          {!onTicket && m.ticketId && <small><Link to={`/tickets/${m.ticketId}`}>{m.ticketNumber}</Link> {m.ticketSummary}</small>}
           {m.createdBy !== m.ownerId && <small>{m.createdBy === s.user.id ? '我' : m.createdByName}交办</small>}</div>
         {m.note && <small className="pre">{m.note}</small>}</div>
       {m.doneAt ? <div className="due"><span>已完成</span><small>{m.doneByName} {fmt(m.doneAt)}</small></div> : <Due at={m.dueAt} />}

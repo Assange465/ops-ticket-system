@@ -4,6 +4,7 @@ import { insert, many, one, pool, tx, update, type Db, type Row } from './db.ts'
 import { badRequest, conflict, forbidden, notFound } from './errors.ts';
 import { can, isOnVisit, visibleSql, type User } from './permissions.ts';
 import { crewSql, loadCrew } from './crew.ts';
+import { syncChanged, syncDevices } from './devices.ts';
 import { notify, roleIds } from './notify.ts';
 import { computeDue, slaState, slaStopTime, type SlaPolicy, type SlaSource, type SlaStopAt } from './sla.ts';
 import {
@@ -14,6 +15,7 @@ import { EXTRA_MAX_BYTES } from './schemas.ts';
 
 export interface Change { field: string; label?: string; from: unknown; to: unknown }
 
+const NO_FAULT = '故障类型和故障描述至少填一个';
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 export function diff(before: Row, patch: Row): Change[] {
   return Object.keys(patch).filter((k) => patch[k] !== undefined && !same(before[k], patch[k]))
@@ -255,16 +257,15 @@ export interface ResolvedSla {
 }
 
 /**
- * 按优先级选择 SLA 规则（建单和重算共用）：
- * 1. 建单人手工选的规则
+ * 选择 SLA 规则（建单和重算共用）：
+ * 1. 手工指定的规则
  * 2. 项目自己的规则
- * 3. 客户在该优先级下的规则
- * 4. 客户的默认规则
- * 5. 没有
+ * 3. 客户的规则
+ * 4. 没有
  */
 export async function selectSlaPolicy(
   db: Db,
-  input: { manualPolicyId?: number | null; projectId: number; priority: string },
+  input: { manualPolicyId?: number | null; projectId: number },
 ): Promise<SelectedSlaPolicy> {
   if (input.manualPolicyId) {
     const policy = await one<SlaPolicy & { id: number }>(db, 'select * from sla_policies where id = $1', [input.manualPolicyId]);
@@ -283,12 +284,7 @@ export async function selectSlaPolicy(
     return { slaPolicyId: policy.id, slaSource: 'project', policy };
   }
   if (project.endCustomerId) {
-    const byPriority = await one<{ slaPolicyId: number }>(
-      db,
-      'select sla_policy_id from customer_sla where customer_id = $1 and priority = $2',
-      [project.endCustomerId, input.priority],
-    );
-    const hit = byPriority ?? await one<{ slaPolicyId: number }>(
+    const hit = await one<{ slaPolicyId: number }>(
       db,
       'select sla_policy_id from customer_sla where customer_id = $1 and priority is null',
       [project.endCustomerId],
@@ -304,7 +300,7 @@ export async function selectSlaPolicy(
 
 export async function resolveSla(
   db: Db,
-  input: { manualPolicyId?: number | null; projectId: number; priority: string; reportedAt: Date; siteId: number },
+  input: { manualPolicyId?: number | null; projectId: number; reportedAt: Date; siteId: number },
 ): Promise<ResolvedSla> {
   const chosen = await selectSlaPolicy(db, input);
   const site = await one<{ country: string; timezone: string }>(db, 'select country, timezone from sites where id = $1', [input.siteId]);
@@ -342,7 +338,7 @@ export const nextNumber = async (db: Db): Promise<string> => (await nextNumbers(
 export const normalizeSr = (sr: string) => sr.trim().replace(/\s+/g, ' ');
 
 export async function findBySr(db: Db, sr: string): Promise<Row | undefined> {
-  return one(db, `select id, number, sr, title, status from tickets where upper(sr) = upper($1) and cancelled_at is null`, [normalizeSr(sr)]);
+  return one(db, `select id, number, sr, summary, status from tickets where upper(sr) = upper($1) and cancelled_at is null`, [normalizeSr(sr)]);
 }
 
 export async function createTicket(user: User, input: Row): Promise<{ id: number; number: string }> {
@@ -351,6 +347,7 @@ export async function createTicket(user: User, input: Row): Promise<{ id: number
       const project = await one(db, 'select * from projects where id = $1 and active', [input.projectId]);
       if (!project) throw badRequest('项目不存在或已停用');
       if (input.reportedAt.getTime() > Date.now() + 5 * 60_000) throw badRequest('报修时间不能晚于现在');
+      if (!input.description.trim() && !input.faultTypes?.length) throw badRequest(NO_FAULT);
       const vendor = await loadVendorConfig(db, project.vendor);
       const extraRes = validateAndMergeExtra({
         defs: vendor.extraFields,
@@ -362,26 +359,28 @@ export async function createTicket(user: User, input: Row): Promise<{ id: number
       const sla = await resolveSla(db, {
         manualPolicyId: input.slaPolicyId ?? null,
         projectId: input.projectId,
-        priority: input.priority ?? 'P3',
         reportedAt: input.reportedAt,
         siteId: input.siteId,
       });
-      const { parts = [], extra: _extra, ...fields } = input;
+      const { parts = [], extra: _extra, slaDueAt: typedDue, ...fields } = input;
+      if (typedDue && typedDue <= input.reportedAt) throw badRequest('SLA 截止时间要晚于报修时间');
       const blocked = parts.length > 0;
       const t = await insert(db, 'tickets', {
         ...fields, sr: normalizeSr(input.sr), number: await nextNumber(db),
         extra: JSON.stringify(extraRes.merged),
         slaPolicyId: sla.slaPolicyId,
         slaSource: sla.slaSource,
-        slaDueAt: sla.slaDueAt,
+        slaDueAt: typedDue ?? sla.slaDueAt,
+        slaDueFixed: !!typedDue,
         slaStop: sla.slaStop,
         slaRiskHours: sla.slaRiskHours,
         tamId: input.tamId ?? project.tamId ?? (user.roles.includes('tam') ? user.id : null),
         status: blocked ? 'waiting_parts' : 'new', createdBy: user.id,
       });
+      await syncDevices(db, [t.id]);
       for (const p of parts) await insert(db, 'parts', { ...partRow(p), ticketId: t.id, requestedBy: user.id });
       await insert(db, 'audit_log', { ticketId: t.id, ticketVersion: 1, userId: user.id, apiKeyId: user.via?.keyId, action: '建单' });
-      await notify(db, [t.tamId], t.id, `新工单 ${t.number}：${t.title}`, user.id);
+      await notify(db, [t.tamId], t.id, `新工单 ${t.number}：${t.summary}`, user.id);
       if (blocked) await notify(db, await roleIds(db, 'keeper'), t.id, `${t.number} 需要确认 ${parts.length} 项备件`, user.id);
       await db.query(`select pg_notify('ops', $1)`, [JSON.stringify({ type: 'ticket', id: t.id })]);
       return { id: t.id, number: t.number };
@@ -408,6 +407,7 @@ export async function editTicket(user: User, id: number, version: number, patch:
   if (!can(user, 'edit')) throw forbidden();
   const touchesSla = SLA_FIELDS.some((f) => patch[f] !== undefined);
   if (touchesSla && !can(user, 'editSla')) throw forbidden('只有 TAM 和管理员能修改报修时间、SLA 和豁免');
+  let device: string[] = [];
   try {
     await mutate(user, id, touchesSla ? '修改 SLA' : '编辑工单', async (ctx) => {
       const { db, ticket } = ctx;
@@ -455,10 +455,11 @@ export async function editTicket(user: User, id: number, version: number, patch:
         });
       }
       if (!changed.length && !extraRes?.changes.length) return;
-      if (changed.includes('priority') && !can(user, 'editSla')) throw forbidden('修改优先级会影响 SLA，请找 TAM 处理');
       if (changed.some((f) => ['reportedAt', 'slaPolicyId', 'slaDueAt'].includes(f)) && !reason) {
         throw badRequest('修改报修时间或 SLA 需要写明原因');
       }
+      // 以前的工单只有标题，没动这两项时照样能改别的
+      if (['description', 'faultTypes'].some((f) => changed.includes(f)) && !(regularPatch.description ?? ticket.description ?? '').trim() && !(regularPatch.faultTypes ?? ticket.faultTypes ?? []).length) throw badRequest(NO_FAULT);
       if (regularPatch.slaExempt && !(regularPatch.exemptReason ?? ticket.exemptReason)) throw badRequest('超时豁免需要写明原因');
       if (regularPatch.reportedAt && regularPatch.reportedAt.getTime() > Date.now() + 5 * 60_000) throw badRequest('报修时间不能晚于现在');
       const picked = changed.includes('slaPolicyId');
@@ -468,9 +469,11 @@ export async function editTicket(user: User, id: number, version: number, patch:
       if (cleared) delete regularPatch.slaDueAt;
       // 截止时间是手工填写的，或者是从旧系统导入的合同时间（没有规则却有截止时间），只有改选规则或清空它时才重算
       const fixedDue = !!ticket.slaDueAt && (ticket.slaDueFixed || !ticket.slaPolicyId) && !picked && !cleared;
-      const recompute = cleared || (!fixedDue && changed.some((f) => ['reportedAt', 'siteId', 'projectId', 'priority', 'slaPolicyId'].includes(f)));
+      const recompute = cleared || (!fixedDue && changed.some((f) => ['reportedAt', 'siteId', 'projectId', 'slaPolicyId'].includes(f)));
+      // 以前按优先级定了规则的老工单，只改时间或机房时还用原来那条，免得截止时间悄悄放宽
+      const keep = !picked && !cleared && !changed.includes('projectId') && ticket.slaSource === 'customer' && !!ticket.slaPolicyId && ticket.priority !== 'P3';
       // 选了具体规则就是手工指定；清空则回到按项目和客户自动选
-      const manualPolicyId = picked ? regularPatch.slaPolicyId : ticket.slaSource === 'manual' ? ticket.slaPolicyId : null;
+      const manualPolicyId = picked ? regularPatch.slaPolicyId : ticket.slaSource === 'manual' || keep ? ticket.slaPolicyId : null;
       const { slaPolicyId: _picked, ...rest } = regularPatch;
       if (Object.keys(rest).length) ctx.set(rest);
       if (extraRes && extraRes.changes.length) {
@@ -482,16 +485,19 @@ export async function editTicket(user: User, id: number, version: number, patch:
       }
       if (recompute) {
         const { slaDueAt, ...sla } = await resolveSla(db, {
-          manualPolicyId, projectId: ticket.projectId, priority: ticket.priority, reportedAt: ticket.reportedAt, siteId: ticket.siteId,
+          manualPolicyId, projectId: ticket.projectId, reportedAt: ticket.reportedAt, siteId: ticket.siteId,
         });
+        if (keep) sla.slaSource = 'customer';
         ctx.set(regularPatch.slaDueAt === undefined ? { ...sla, slaDueAt } : sla);
       }
       if (typed) ctx.setSilent({ slaDueFixed: true });
       else if (recompute && regularPatch.slaDueAt === undefined) ctx.setSilent({ slaDueFixed: false });
       if (changed.includes('slaDueAt') || (recompute && regularPatch.slaDueAt === undefined)) ctx.set({ slaAlerted: null });
       const people = ['tamId', 'l2Id'].filter((f) => changed.includes(f)).map((f) => ticket[f]);
-      await notify(db, people, id, `${ticket.number} 已指派给你跟进：${ticket.title}`, user.id);
+      await notify(db, people, id, `${ticket.number} 已指派给你跟进：${ticket.summary}`, user.id);
+      device = changed;
     }, reason);
+    await syncChanged(pool, [{ id, fields: device }]);
   } catch (err: any) {
     if (err.code === '23505' && err.constraint === 'tickets_sr_key') {
       const existing = await findBySr(pool, patch.sr);
@@ -546,7 +552,7 @@ export async function getTicket(user: User, id: number): Promise<Row> {
     many(pool, `select a.id, a.action, a.note, a.changes, a.created_at, a.ticket_version, u.name user_name, k.name via
       from audit_log a left join users u on u.id = a.user_id left join api_keys k on k.id = a.api_key_id where a.ticket_id = $1 order by a.id desc limit 300`, [id]),
     t.deviceSn
-      ? many(pool, `select t.id, t.number, t.sr, t.title, t.status, t.reported_at from tickets t
+      ? many(pool, `select t.id, t.number, t.sr, t.summary, t.status, t.reported_at from tickets t
           where upper(t.device_sn) = upper($1) and t.id <> $2 and ${visibleSql(user, '$3')} and $3::int is not null
           order by t.reported_at desc limit 10`, [t.deviceSn, id, user.id])
       : [],
@@ -564,20 +570,7 @@ export async function getTicket(user: User, id: number): Promise<Row> {
   let slaSourceLabel = '无';
   if (t.slaSource === 'manual') slaSourceLabel = '手工指定';
   else if (t.slaSource === 'project') slaSourceLabel = '按项目规则';
-  else if (t.slaSource === 'customer') {
-    if (t.endCustomerId && t.slaPolicyId) {
-      const rules = await many<{ priority: string | null; slaPolicyId: number }>(
-        pool,
-        'select priority, sla_policy_id from customer_sla where customer_id = $1 and (priority = $2 or priority is null)',
-        [t.endCustomerId, t.priority],
-      );
-      if (rules.some((r) => r.priority === t.priority && r.slaPolicyId === t.slaPolicyId)) slaSourceLabel = `按客户 ${t.priority} 规则`;
-      else if (rules.some((r) => r.priority === null && r.slaPolicyId === t.slaPolicyId)) slaSourceLabel = '按客户默认规则';
-      else slaSourceLabel = '按客户规则';
-    } else {
-      slaSourceLabel = '按客户规则';
-    }
-  }
+  else if (t.slaSource === 'customer') slaSourceLabel = '按客户规则';
   const open = !t.closedAt && !t.cancelledAt;
   const own = !!cur && isOnVisit(user, cur);
   return {

@@ -78,7 +78,7 @@ async function loadFacts(db: Db, user: User, ticketId?: number): Promise<Map<num
   const map = new Map(tickets.map((t) => [t.id, Object.assign(t, { visits: [], parts: [], closures: [] })]));
   const put = (key: 'visits' | 'parts' | 'closures', rows: Row[]) => { for (const r of rows) map.get(r.ticketId)?.[key].push(r); };
   put('visits', await many(db, `
-    select v.id, v.ticket_id, v.seq, v.status, v.scheduled_at, v.engineer_id, v.support_id, v.onsite_confirmed, v.worker_count, v.worker_confirmed,
+    select v.id, v.ticket_id, v.seq, v.status, v.scheduled_at, v.engineer_id, v.support_id, v.onsite_confirmed,
       v.arrived_at, v.left_at, v.next_plan, v.review_status, v.review_note, v.reviewed_at, ${crewSql('v')} crew
     from visits v join tickets t on t.id = v.ticket_id where ${where} and v.status <> 'cancelled' order by v.seq`, args));
   put('parts', await many(db, `
@@ -121,7 +121,6 @@ export function ticketTodos(t: Facts, people: Map<number, Person>, now: Date): T
     const at: Date = v.scheduledAt;
     const base = { ...tam, action: 'schedule' as Action, visitId: v.id, ownDeadline: at };
     if (t.onsiteConfirmRequired && !v.onsiteConfirmed) add('confirm_onsite', v.id, { ...base, pausable: true, text: `${when(at, now)} 上门，等驻场确认` });
-    if (v.workerCount > 0 && !v.workerConfirmed) add('confirm_worker', v.id, { ...base, pausable: true, text: `${when(at, now)} 上门，等工人确认（${v.workerCount} 人）` });
     const blocking = t.parts.filter((p) => partBlocks(p as any));
     const late = now.getTime() - at.getTime();
     if (blocking.length && late >= -24 * HOUR) {
@@ -280,7 +279,7 @@ export async function getTodo(user: User, q: { scope?: Scope; tab: Tab; country?
     .sort((a, b) => (a.group && b.group ? order[a.group] - order[b.group] : 0) || later(a, b));
   const page = hit.slice(0, LIMIT);
   const detail = new Map((await many(pool, `
-    select t.id, t.number, t.sr, t.title, t.priority, t.high_risk, t.status, t.version, t.stuck, t.stuck_reason, t.follow_up_id, t.next_follow_up_at, fu.name follow_up_name, t.sla_due_at, ${slaStateSql} sla_state,
+    select t.id, t.number, t.sr, t.summary, t.high_risk, t.status, t.version, t.stuck, t.stuck_reason, t.follow_up_id, t.next_follow_up_at, fu.name follow_up_name, t.sla_due_at, ${slaStateSql} sla_state,
       t.rack, s.name site_name, s.country, s.timezone site_timezone, tam.name tam_name, cv.scheduled_at, cv.engineer_name, cv.engineer_phone
     from tickets t join sites s on s.id = t.site_id left join users tam on tam.id = t.tam_id left join users fu on fu.id = t.follow_up_id
       left join lateral (select v.scheduled_at, ${engineersSql('v')} engineer_name, e.phone engineer_phone from visits v left join users e on e.id = v.engineer_id

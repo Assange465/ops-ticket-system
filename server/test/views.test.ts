@@ -23,10 +23,10 @@ before(async () => {
   ids.customer = (await insert(pool, 'end_customers', { name: '示例客户甲' }) as any).id;
   ids.my = (await insert(pool, 'sites', { code: 'MY', name: '示例机房三', country: '马来西亚', timezone: 'Asia/Kuala_Lumpur', onsiteConfirmRequired: false }) as any).id;
   ids.p2 = (await insert(pool, 'projects', { code: 'P2', name: '示例项目乙', vendor: '示例厂商乙', country: '马来西亚', endCustomerId: ids.customer }) as any).id;
-  T.a = (await newTicket({ title: '甲' })).id;                                                    // 新加坡，TAM 是 tam，没派人
-  T.b = (await newTicket({ title: '乙', projectId: ids.p2, siteId: ids.my })).id;                 // 马来西亚，没有 TAM
-  T.c = (await newTicket({ title: '丙', l2Id: ids.l2 })).id;                                      // 今天上门
-  T.d = (await newTicket({ title: '丁', projectId: ids.p2, siteId: ids.my })).id;                 // 三天后上门，另一个工程师
+  T.a = (await newTicket({ description: '甲' })).id;                                                    // 新加坡，TAM 是 tam，没派人
+  T.b = (await newTicket({ description: '乙', projectId: ids.p2, siteId: ids.my })).id;                 // 马来西亚，没有 TAM
+  T.c = (await newTicket({ description: '丙', l2Id: ids.l2 })).id;                                      // 今天上门
+  T.d = (await newTicket({ description: '丁', projectId: ids.p2, siteId: ids.my })).id;                 // 三天后上门，另一个工程师
   await pool.query('update tickets set tam_id = null where id = any($1)', [[T.b, T.d]]);
   await visit(T.c, { engineerId: ids.l1a, scheduledAt: noon(0).toISO() });
   await visit(T.d, { engineerId: ids.l1b, scheduledAt: noon(3).toISO() });
@@ -200,7 +200,7 @@ test('快速查找：编号完全一样的排第一，结了单也能找到；% 
   const find = async (q: string, who = 'tam') => (await ok(who, 'GET', `/tickets?sort=match&size=10&q=${encodeURIComponent(q)}`)).rows.map((r: any) => r.id);
   const a = (await newTicket({ sr: 'SR-FIND-1', deviceSn: 'DEMO-SN-FIND' })).id;
   const more: number[] = [];
-  for (const x of ['0', '1', '2']) more.push((await newTicket({ sr: `SR-FIND-1${x}`, title: '和 SR-FIND-1 有关' })).id);
+  for (const x of ['0', '1', '2']) more.push((await newTicket({ sr: `SR-FIND-1${x}`, description: '和 SR-FIND-1 有关' })).id);
   await pool.query(`update tickets set status = 'closed', closed_at = now(), updated_at = now() - interval '9 days' where id = $1`, [a]);
   assert.equal((await find('sr-find-1'))[0], a);
   assert.equal((await find('demo-sn-find'))[0], a);
@@ -208,7 +208,7 @@ test('快速查找：编号完全一样的排第一，结了单也能找到；% 
   await pool.query(`insert into parts (ticket_id, name, qty, sn) values ($1, '示例内存', 1, 'PART-FIND-1')`, [more[2]]);
   await pool.query(`insert into comments (ticket_id, user_id, body) values ($1, $2, '问过 PART-FIND-1 的事')`, [more[0], ids.tam]);
   assert.equal((await find('part-find-1'))[0], more[2]);
-  const pct = (await newTicket({ title: '负载 100%_满' })).id;
+  const pct = (await newTicket({ description: '负载 100%_满' })).id;
   assert.deepEqual(await find('100%_'), [pct]);
   assert.deepEqual(await find('%'), [pct]);
   assert.ok(!(await find('SR_FIND_1')).length);

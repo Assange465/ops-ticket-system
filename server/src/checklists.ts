@@ -403,7 +403,7 @@ export async function copyTemplate(user: User, id: number, name?: string): Promi
 export async function previewTemplateForTicket(ticketId: number, draft?: TemplateDraft): Promise<Row> {
   const ticket = await one(
     pool,
-    `select t.id, t.number, t.sr, t.title, p.vendor, p.end_customer_id, ec.name end_customer,
+    `select t.id, t.number, t.sr, t.summary, p.vendor, p.end_customer_id, ec.name end_customer,
             s.id site_id, s.name site_name, s.country
      from tickets t
      join projects p on p.id = t.project_id
@@ -444,7 +444,7 @@ export async function previewTemplateForTicket(ticketId: number, draft?: Templat
       id: ticket.id,
       number: ticket.number,
       sr: ticket.sr,
-      title: ticket.title,
+      summary: ticket.summary,
       vendor: ticket.vendor,
       endCustomerId: ticket.endCustomerId ?? null,
       endCustomer: ticket.endCustomer ?? null,

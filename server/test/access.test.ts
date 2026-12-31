@@ -108,7 +108,7 @@ test('从工单预填：外部人员按逗号和换行分，不按空格', async
 });
 
 test('一线只能看到有自己的申请，看不到别人工单的单号，只能登记自己', async () => {
-  const t = await newTicket({ title: '不该看到的标题' });
+  const t = await newTicket({ description: '不该看到的标题' });
   const id = await create({ ticketId: t.id, plannedIn: day(11), plannedOut: day(11, 8), people: [{ userId: ids.l1b, name: 'x' }, { name: '同行的人' }] });
   const other = await create({ plannedIn: day(11), plannedOut: day(11, 8), people: [{ name: '别人' }] });
   const r = await one(id, 'l1b');

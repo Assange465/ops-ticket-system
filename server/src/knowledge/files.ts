@@ -15,7 +15,7 @@ import { zipEntries, zipRead } from './zip.ts';
 export const MAX_FILE = 50 * 1024 * 1024;
 const MAX_TEXT = 500_000;
 const TIMEOUT = 20_000;
-const TYPES = '只支持 JPG、PNG、WebP、HEIC、PDF、DOCX、XLSX、MP4、TXT、LOG';
+const TYPES = '只支持 JPG、PNG、WebP、HEIC、PDF、DOCX、XLSX、PPTX、MP4、TXT、LOG';
 
 export type TextState = 'ok' | 'empty' | 'failed' | 'none';
 interface Kind { mime: string; ext: string }
@@ -56,6 +56,7 @@ export async function detect(full: string, size: number, filename: string): Prom
       const xml = (await zipRead(f, types, 1024 * 1024).catch(() => Buffer.alloc(0))).toString('utf8');
       if (xml.includes('wordprocessingml.document.main+xml')) return { kind: { mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', ext: 'docx' } };
       if (xml.includes('spreadsheetml.sheet.main+xml')) return { kind: { mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', ext: 'xlsx' } };
+      if (xml.includes('presentationml.presentation.main+xml')) return { kind: { mime: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', ext: 'pptx' } };
       return null;
     }
   } finally { await f.close(); }

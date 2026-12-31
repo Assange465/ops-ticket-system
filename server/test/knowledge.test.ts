@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
 import { after, before, test } from 'node:test';
-import { deflateRawSync } from 'node:zlib';
 import { app, call, get, ids, newTicket, ok, PNG, pool, setup, teardown } from './helper.ts';
+import { zip } from './zip.ts';
 
 before(setup); after(teardown);
 
@@ -14,19 +14,6 @@ const form = (data: Buffer, filename: string) => {
 const up = (as: string, data: Buffer, name: string) => call(as, 'POST', '/knowledge/files', ...form(data, name));
 const file = async (data: Buffer, name: string) => { const r = await up('l2', data, name); assert.equal(r.status, 201, JSON.stringify(r.body)); return r.body; };
 
-function zip(entries: Record<string, string>): Buffer {
-  const [body, dirs]: [Buffer[], Buffer[]] = [[], []];
-  let at = 0;
-  for (const [name, text] of Object.entries(entries)) {
-    const raw = Buffer.from(text); const data = deflateRawSync(raw); const n = Buffer.from(name);
-    const h = Buffer.alloc(30); h.writeUInt32LE(0x04034b50, 0); h.writeUInt16LE(8, 8); h.writeUInt32LE(data.length, 18); h.writeUInt32LE(raw.length, 22); h.writeUInt16LE(n.length, 26);
-    const d = Buffer.alloc(46); d.writeUInt32LE(0x02014b50, 0); d.writeUInt16LE(8, 10); d.writeUInt32LE(data.length, 20); d.writeUInt32LE(raw.length, 24); d.writeUInt16LE(n.length, 28); d.writeUInt32LE(at, 42);
-    body.push(h, n, data); dirs.push(d, n); at += 30 + n.length + data.length;
-  }
-  const c = Buffer.concat(dirs); const e = Buffer.alloc(22);
-  e.writeUInt32LE(0x06054b50, 0); e.writeUInt16LE(dirs.length / 2, 8); e.writeUInt16LE(dirs.length / 2, 10); e.writeUInt32LE(c.length, 12); e.writeUInt32LE(at, 16);
-  return Buffer.concat([...body, c, e]);
-}
 const DOCX = '<Types><Override ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>';
 const docx = (text: string) => zip({ '[Content_Types].xml': DOCX, 'word/document.xml': `<w:document><w:p><w:r><w:t>${text}</w:t></w:r></w:p></w:document>` });
 const pdf = (text: string) => {
@@ -151,7 +138,7 @@ test('案例默认处理中，修改要核对版本，附件可以换', async ()
 test('从工单生成的草稿没有单号、SN、客户名和人名，一线看不到来源工单', async () => {
   const cust = (await pool.query(`insert into end_customers (name) values ('虚构客户') returning id`)).rows[0].id;
   await pool.query('update projects set end_customer_id = $1 where id = $2', [cust, ids.project]);
-  const t = await newTicket({ sr: 'SR-SECRET-9', deviceSn: 'SNSECRET1', deviceModel: 'X100', contact: '张虚构', faultTypes: ['内存'], title: '虚构客户 SNSECRET1 宕机', description: '张虚构反馈 SR-SECRET-9 又宕机' });
+  const t = await newTicket({ sr: 'SR-SECRET-9', deviceSn: 'SNSECRET1', deviceModel: 'X100', contact: '张虚构', faultTypes: ['内存'], description: '虚构客户 SNSECRET1 宕机，张虚构反馈 SR-SECRET-9 又宕机' });
   const d = await ok('l2', 'GET', `/knowledge/draft?ticketId=${t.id}`);
   const { sourceTicketNumber, sourceTicketId, ...rest } = d;
   assert.doesNotMatch(JSON.stringify(rest), /SECRET|虚构/);

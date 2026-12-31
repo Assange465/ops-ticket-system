@@ -28,7 +28,7 @@ import { Returns } from './pages/Returns.tsx';
 import { Reviews } from './pages/Reviews.tsx';
 import { Roster } from './pages/Roster.tsx';
 import { Schedule } from './pages/Schedule.tsx';
-import { Templates } from './pages/Templates.tsx';
+import { Devices } from './pages/Devices.tsx';
 import { Ticket } from './pages/Ticket.tsx';
 import { Tickets } from './pages/Tickets.tsx';
 import { Workbench } from './pages/Workbench.tsx';
@@ -89,7 +89,7 @@ function Shell() {
     ['/roster', '排班', true],
     ['/parts', '备件', s.can.handlePart],
     ['/reviews', '审核日报', s.can.review],
-    ['/templates', s.can.create ? '模板和常用语' : '常用语', true],
+    ['/devices', '设备', office],
     ['/knowledge', 'SOP 和故障库', true],
     ['/access', '入室登记', true],
     ['/site-entries', '月度入室信息', true],
@@ -114,7 +114,7 @@ function Shell() {
           <Route path="/workbench" element={<Workbench />} />
           <Route path="/field" element={<Field />} />
           <Route path="/tickets" element={<Tickets />} />
-          <Route path="/tickets/new" element={<LeaveGuard fields={['sr', 'title', 'description']}><NewTicket /></LeaveGuard>} />
+          <Route path="/tickets/new" element={<LeaveGuard fields={['sr', 'description']}><NewTicket /></LeaveGuard>} />
           <Route path="/tickets/:id" element={<Ticket />} />
           <Route path="/schedule" element={<Schedule />} />
           <Route path="/roster" element={<Roster />} />
@@ -122,7 +122,7 @@ function Shell() {
           <Route path="/parts/returns" element={<Returns />} />
           <Route path="/parts/returns/:id" element={<Returns />} />
           <Route path="/reviews" element={<Reviews />} />
-          <Route path="/templates/*" element={<Templates />} />
+          <Route path="/devices" element={<Devices />} />
           <Route path="/knowledge/*" element={<Knowledge />} />
           <Route path="/access" element={<Access />} />
           <Route path="/site-entries" element={<SiteEntries />} />

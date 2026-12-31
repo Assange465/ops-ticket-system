@@ -4,7 +4,7 @@ import { api } from './api.ts';
 
 export interface Session {
   user: { id: number; username: string; name: string; roles: string[]; mustChangePassword: boolean };
-  can: { create: boolean; edit: boolean; stuck: boolean; knowledge: boolean; access: boolean; import: boolean; manage: boolean; handlePart: boolean; review: boolean; schedule: boolean; templates: boolean };
+  can: { create: boolean; edit: boolean; stuck: boolean; knowledge: boolean; access: boolean; import: boolean; manage: boolean; handlePart: boolean; review: boolean; schedule: boolean };
   settings: { timezone: string; slaStop: string; slaRiskHours: number; overtimeCategories: string[]; sourceUrl: string; personalDays: number; apiAccess: 'off' | 'read' | 'write' };
 }
 export const SessionContext = createContext<Session | null>(null);

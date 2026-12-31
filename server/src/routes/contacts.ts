@@ -114,7 +114,7 @@ export default async function contacts(app: FastifyInstance) {
 
   app.post('/contacts', async (req, reply) => {
     const user = need(req, 'contacts');
-    const body = s.parse(contactCreateSchema, req.body);
+    const body = s.parse(contactCreateSchema, req.body, { name: '姓名' });
     const created = await createContact(user, body);
     reply.code(201);
     return created;
@@ -123,7 +123,7 @@ export default async function contacts(app: FastifyInstance) {
   app.patch('/contacts/:id', async (req) => {
     const user = need(req, 'contacts');
     const { id } = s.parse(withId, req.params);
-    const body = s.parse(contactPatchSchema, req.body);
+    const body = s.parse(contactPatchSchema, req.body, { name: '姓名' });
     return updateContact(user, id, body);
   });
 

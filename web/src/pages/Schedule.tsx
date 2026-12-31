@@ -25,7 +25,7 @@ export function Schedule() {
     r.status === 'planned' && r.plannedMinutes && `预计 ${planned(r.plannedMinutes)}，到 ${dayOf(r.endsAt) === date ? fmtClock(r.endsAt) : fmt(r.endsAt)}`,
   ].filter(Boolean).join('，');
   const link = useBatchLinks('日程', [...new Set(groups.flatMap(([, rows]) => rows.map((r) => r.ticketId as number)))]);
-  const state = (r: any): [string, string] => r.status === 'finished' ? ['已离场', 'ok'] : r.status === 'in_progress' ? ['在现场', 'info'] : r.partsWaiting ? ['备件未到', 'warn'] : r.ticketStatus === 'waiting_onsite' ? ['驻场未确认', 'warn'] : r.ticketStatus === 'waiting_worker' ? ['工人未确认', 'warn'] : ['准备就绪', ''];
+  const state = (r: any): [string, string] => r.status === 'finished' ? ['已离场', 'ok'] : r.status === 'in_progress' ? ['在现场', 'info'] : r.partsWaiting ? ['备件未到', 'warn'] : r.ticketStatus === 'waiting_onsite' ? ['驻场未确认', 'warn'] : ['准备就绪', ''];
   return (
     <>
       <div className="head"><h1>{date === today() ? '今天' : date} {weekday(date)}</h1><div className="row">
@@ -34,7 +34,7 @@ export function Schedule() {
       {!data ? <Loading error={error} retry={refetch} /> : !groups.length ? <Empty>这一天没有预约上门</Empty> : groups.map(([name, rows]) => (
         <section key={name} className="panel"><header><h2>{name} <span className="dim">{rows.length} 次</span></h2></header>
           <ul className="lines">{rows.map((r) => { const [label, tone] = state(r); return (
-            <li key={r.id}><div className="slot"><b className="num">{r.carried ? '续' : fmtClock(r.scheduledAt && dayOf(r.scheduledAt) === date ? r.scheduledAt : r.startsAt)}</b><div><Link {...link(r.ticketId)}>{r.title}</Link>{spanOf(r) && <div><small className={r.carried ? 'carried' : undefined}>{spanOf(r)}</small></div>}<div><small>{siteTime(r.scheduledAt, r.siteTimezone) && `${siteTime(r.scheduledAt, r.siteTimezone)}，`}{r.siteName}（{r.country}）<span className="mono"> {r.sr}</span>{r.seq > 1 && `，第 ${r.seq} 次`}{r.workerCount > 0 && `，工人 ${r.workerCount} 名`}{r.others && `，同行：${r.others}`}{r.supportName && `，支持：${r.supportName}`}</small></div></div></div>
+            <li key={r.id}><div className="slot"><b className="num">{r.carried ? '续' : fmtClock(r.scheduledAt && dayOf(r.scheduledAt) === date ? r.scheduledAt : r.startsAt)}</b><div><Link {...link(r.ticketId)}>{r.summary}</Link>{spanOf(r) && <div><small className={r.carried ? 'carried' : undefined}>{spanOf(r)}</small></div>}<div><small>{siteTime(r.scheduledAt, r.siteTimezone) && `${siteTime(r.scheduledAt, r.siteTimezone)}，`}{r.siteName}（{r.country}）<span className="mono"> {r.sr}</span>{r.seq > 1 && `，第 ${r.seq} 次`}{r.workerCount > 0 && `，工人 ${r.workerCount} 名`}{r.others && `，同行：${r.others}`}{r.supportName && `，支持：${r.supportName}`}</small></div></div></div>
               <div className="row"><span className={`tag ${tone}`}>{label}</span><Sla state={r.slaState} due={r.slaDueAt} /></div></li>); })}</ul></section>))}
     </>
   );

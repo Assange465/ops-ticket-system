@@ -3,13 +3,13 @@ import { z } from 'zod';
 /** 接口字段在页面上的名称，填写有误时用。schemas.test.ts 会检查有没有漏掉的字段 */
 export const LABELS: Record<string, string> = {
   // 工单
-  sr: '厂商工单号', customerNo: '客户工单号', projectId: '项目', siteId: '机房', title: '标题', description: '故障描述', faultTypes: '故障类型', priority: '优先级', highRisk: '高危操作',
-  deviceSn: '设备 SN', deviceModel: '设备型号', room: '包间', rack: '机柜', uPosition: 'U 位', faultPosition: '故障部件位置', contact: '联系人', sopUrl: 'SOP 链接', reportedAt: '报修时间',
-  slaPolicyId: 'SLA 规则', slaDueAt: 'SLA 截止', slaExempt: '超时豁免', exemptReason: '豁免原因', overtimeCategory: '超时原因', overtimeReason: '超时说明', overrideReason: '仍要结单的原因',
+  sr: '厂商工单号', customerNo: '客户工单号', projectId: '项目', siteId: '机房', title: '标题', description: '故障描述', faultTypes: '故障类型', highRisk: '高危操作',
+  deviceSn: '设备 SN', deviceModel: '设备型号', room: '包间', rack: '机柜', uPosition: 'U 位', faultPosition: '故障部件位置', contact: '联系人', reportedAt: '报修时间',
+  slaPolicyId: 'SLA 规则', slaDueAt: 'SLA 截止时间', slaExempt: '超时豁免', exemptReason: '豁免原因', overtimeCategory: '超时原因', overtimeReason: '超时说明',
   tamId: 'TAM', l2Id: '二线支持', resolution: '解决方案', extra: '自定义字段', reason: '原因', body: '内容', stuck: '卡单', followUpId: '跟进人', nextFollowUpAt: '下次跟进时间',
   closed: '关单', approve: '审核结果', version: '版本', ids: '工单', ticketId: '工单', action: '操作',
   // 上门
-  scheduledAt: '上门时间', engineerId: '工程师', supportId: '现场支持', externalPeople: '外部人员', onsiteConfirmed: '驻场确认', workerCount: '工人数', workerConfirmed: '工人确认', workerNote: '工人备注',
+  scheduledAt: '上门时间', engineerId: '工程师', supportId: '现场支持', externalPeople: '外部人员', onsiteConfirmed: '驻场确认', workerCount: '工人数', workerNote: '工人备注',
   plannedMinutes: '预计工时', crew: '上门人员', userId: '人员', userIds: '人员', role: '分工', minutes: '工时', changeNote: '改约原因', visitId: '上门', at: '时间', arrivedAt: '实际到场时间', leftAt: '实际离场时间',
   result: '结果', findings: '故障情况', actionTaken: '处理过程', nextPlan: '下步计划', checklistNote: '清单没做完的原因', note: '备注',
   // 备件和返还
@@ -19,7 +19,7 @@ export const LABELS: Record<string, string> = {
   // 用户
   username: '用户名', password: '密码', current: '当前密码', next: '新密码', roles: '角色', region: '地区', phone: '电话', active: '启用',
   // 客户、项目、机房、厂商
-  slaRules: 'SLA 规则', code: '编号', endCustomerId: '最终客户', country: '国家或地区', closePlatforms: '关单平台', badPartReturn: '坏件需要归还', badDiskStays: '坏硬盘留在现场', startsOn: '开始日期', endsOn: '结束日期',
+  code: '编号', endCustomerId: '最终客户', country: '国家或地区', closePlatforms: '关单平台', badPartReturn: '坏件需要归还', badDiskStays: '坏硬盘留在现场', startsOn: '开始日期', endsOn: '结束日期',
   address: '地址', onsiteConfirmRequired: '需要驻场确认', timezone: '时区', workerChannel: '工人联系渠道', workerContact: '工人联系人',
   srLabel: '工单号叫法', reviewRequired: '需要二线审核', requiredPhotos: '必传照片', requireNewSn: '检查新件 SN', requireBadSn: '检查坏件 SN', extraFields: '自定义字段', returnDay: '每月返还日',
   key: '键名', label: '显示名称', stage: '阶段', type: '类型', required: '必填', options: '选项',

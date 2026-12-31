@@ -14,8 +14,8 @@ async function makePolicy(body: Record<string, unknown>) {
   });
 }
 
-async function makeCustomer(name: string, slaRules: { priority: string | null; slaPolicyId: number }[] = [], active = true) {
-  return ok('admin', 'POST', '/end-customers', { name, note: '虚构测试客户', active, slaRules });
+async function makeCustomer(name: string, slaPolicyId: number | null = null, active = true) {
+  return ok('admin', 'POST', '/end-customers', { name, note: '虚构测试客户', active, slaPolicyId });
 }
 
 test('权限控制：非管理员访问最终客户、SLA 规则及试算返回 403', async () => {
@@ -31,16 +31,12 @@ test('权限控制：非管理员访问最终客户、SLA 规则及试算返回 
   }
 });
 
-test('五级 SLA 选用顺序：手工 > 项目 > 客户优先级 > 客户默认 > 无', async () => {
+test('SLA 选用顺序：手工 > 项目 > 客户 > 无', async () => {
   const pManual = await makePolicy({ code: 'T-MANUAL', kind: 'hours', amount: 2 });
   const pProject = await makePolicy({ code: 'T-PROJ', kind: 'hours', amount: 6 });
-  const pCustP1 = await makePolicy({ code: 'T-CUST-P1', kind: 'hours', amount: 4 });
   const pCustDef = await makePolicy({ code: 'T-CUST-DEF', kind: 'hours', amount: 12 });
 
-  const cust = await makeCustomer('五级测试客户', [
-    { priority: null, slaPolicyId: pCustDef.id },
-    { priority: 'P1', slaPolicyId: pCustP1.id },
-  ]);
+  const cust = await makeCustomer('顺序测试客户', pCustDef.id);
   const custEmpty = await makeCustomer('无规则客户');
 
   const projWithRule = await ok('admin', 'POST', '/projects', {
@@ -56,101 +52,84 @@ test('五级 SLA 选用顺序：手工 > 项目 > 客户优先级 > 客户默认
   const reportedAt = '2026-06-01T01:00:00.000Z';
 
   // 1. 手工指定（即使项目和客户都有规则）
-  const t1 = await get((await newTicket({ projectId: projWithRule.id, priority: 'P1', slaPolicyId: pManual.id, reportedAt })).id);
+  const t1 = await get((await newTicket({ projectId: projWithRule.id, slaPolicyId: pManual.id, reportedAt })).id);
   assert.equal(t1.slaSource, 'manual');
   assert.equal(t1.slaSourceLabel, '手工指定');
   assert.equal(t1.slaPolicyId, pManual.id);
   assert.equal(t1.slaDueAt, '2026-06-01T03:00:00.000Z');
 
-  // 2. 项目规则（优先于客户 P1 规则）
-  const t2 = await get((await newTicket({ projectId: projWithRule.id, priority: 'P1', reportedAt })).id);
+  // 2. 项目规则（优先于客户规则）
+  const t2 = await get((await newTicket({ projectId: projWithRule.id, reportedAt })).id);
   assert.equal(t2.slaSource, 'project');
   assert.equal(t2.slaSourceLabel, '按项目规则');
   assert.equal(t2.slaPolicyId, pProject.id);
   assert.equal(t2.slaDueAt, '2026-06-01T07:00:00.000Z');
 
-  // 3. 客户优先级规则
-  const t3 = await get((await newTicket({ projectId: projNoRule.id, priority: 'P1', reportedAt })).id);
-  assert.equal(t3.slaSource, 'customer');
-  assert.equal(t3.slaSourceLabel, '按客户 P1 规则');
-  assert.equal(t3.slaPolicyId, pCustP1.id);
-  assert.equal(t3.slaDueAt, '2026-06-01T05:00:00.000Z');
-
-  // 4. 客户默认规则
-  const t4 = await get((await newTicket({ projectId: projNoRule.id, priority: 'P3', reportedAt })).id);
+  // 3. 客户规则
+  const t4 = await get((await newTicket({ projectId: projNoRule.id, reportedAt })).id);
   assert.equal(t4.slaSource, 'customer');
-  assert.equal(t4.slaSourceLabel, '按客户默认规则');
+  assert.equal(t4.slaSourceLabel, '按客户规则');
   assert.equal(t4.slaPolicyId, pCustDef.id);
   assert.equal(t4.slaDueAt, '2026-06-01T13:00:00.000Z');
 
-  // 5. 无规则
-  const t5 = await get((await newTicket({ projectId: projNone.id, priority: 'P3', reportedAt })).id);
+  // 4. 无规则
+  const t5 = await get((await newTicket({ projectId: projNone.id, reportedAt })).id);
   assert.equal(t5.slaSource, 'none');
   assert.equal(t5.slaSourceLabel, '无');
   assert.equal(t5.slaPolicyId, null);
   assert.equal(t5.slaDueAt, null);
 });
 
-test('改优先级重算 SLA、无权限拒绝改优先级、手工规则不被覆盖、手工截止时间优先', async () => {
-  const pDef = await makePolicy({ code: 'E-DEF', kind: 'hours', amount: 24 });
-  const pP1 = await makePolicy({ code: 'E-P1', kind: 'hours', amount: 4 });
-  const pManual = await makePolicy({ code: 'E-MAN', kind: 'hours', amount: 8 });
-  const cust = await makeCustomer('重算客户', [
-    { priority: null, slaPolicyId: pDef.id },
-    { priority: 'P1', slaPolicyId: pP1.id },
-  ]);
-  const proj = await ok('admin', 'POST', '/projects', {
-    code: 'PRJ-RECALC', name: '重算项目', vendor: '示例厂商', endCustomerId: cust.id, country: '新加坡', slaPolicyId: null,
-  });
+test('建单页先算出截止时间；填了就用填的，以后不重算；手工规则改报修时间后照样重算', async () => {
+  const def = await makePolicy({ code: 'E-DEF', kind: 'hours', amount: 24 });
+  const manual = await makePolicy({ code: 'E-MAN', kind: 'hours', amount: 8 });
+  const cust = await makeCustomer('重算客户', def.id);
+  const proj = await ok('admin', 'POST', '/projects', { code: 'PRJ-RECALC', name: '重算项目', vendor: '示例厂商', endCustomerId: cust.id, country: '新加坡', slaPolicyId: null });
+  const reportedAt = '2026-06-01T01:00:00.000Z', due = '2026-06-02T01:00:00.000Z';
+  const url = `/tickets/sla-due?projectId=${proj.id}&siteId=${ids.freeSite}&reportedAt=${reportedAt}`;
+  assert.deepEqual(await ok('l2', 'GET', url), { slaDueAt: due, source: 'customer', code: 'E-DEF' });
+  assert.equal((await call('l1a', 'GET', url)).status, 403);
+  let t = await get((await newTicket({ projectId: proj.id, reportedAt })).id);
+  assert.deepEqual([t.slaDueAt, t.slaDueFixed], [due, false]);
 
-  const reportedAt = '2026-06-01T01:00:00.000Z';
-  const created = await newTicket({ projectId: proj.id, priority: 'P3', reportedAt });
-  let t = await get(created.id);
-  assert.equal(t.slaPolicyId, pDef.id);
+  const typed = await get((await newTicket({ projectId: proj.id, reportedAt, slaDueAt: '2026-06-05T10:00:00.000Z' })).id);
+  assert.deepEqual([typed.slaDueAt, typed.slaDueFixed], ['2026-06-05T10:00:00.000Z', true]);
+  const early = await call('tam', 'POST', '/tickets', { sr: 'SR-EARLY', projectId: proj.id, siteId: ids.freeSite, description: 'x', reportedAt, slaDueAt: reportedAt });
+  assert.equal(early.status, 400); assert.match(early.body.message, /晚于报修时间/);
 
-  // l2 没有 editSla 权限，改优先级必须返回 403 并提示找 TAM
-  const deny = await call('l2', 'PATCH', `/tickets/${created.id}`, { version: t.version, patch: { priority: 'P1' } });
-  assert.equal(deny.status, 403);
-  assert.match(deny.body.message, /TAM/);
-
-  // TAM 改为 P1，自动重算到客户 P1 规则
-  await ok('tam', 'PATCH', `/tickets/${created.id}`, { version: t.version, patch: { priority: 'P1' } });
-  t = await get(created.id);
-  assert.equal(t.slaPolicyId, pP1.id);
-  assert.equal(t.slaSource, 'customer');
-  assert.equal(t.slaDueAt, '2026-06-01T05:00:00.000Z');
-
-  // 指定手工规则后，改优先级只重算时间，不覆盖手工规则
-  await ok('tam', 'PATCH', `/tickets/${created.id}`, { version: t.version, reason: '合同特批', patch: { slaPolicyId: pManual.id } });
-  t = await get(created.id);
-  assert.equal(t.slaSource, 'manual');
-  assert.equal(t.slaPolicyId, pManual.id);
-
-  await ok('tam', 'PATCH', `/tickets/${created.id}`, { version: t.version, patch: { priority: 'P4' } });
-  t = await get(created.id);
-  assert.equal(t.slaSource, 'manual');
-  assert.equal(t.slaPolicyId, pManual.id);
-  assert.equal(t.slaDueAt, '2026-06-01T09:00:00.000Z');
-
-  // 同时手工改了 slaDueAt 时，以手工值为准
-  const manualDue = '2026-06-05T10:00:00.000Z';
-  await ok('tam', 'PATCH', `/tickets/${created.id}`, {
-    version: t.version,
-    reason: '客户延期',
-    patch: { reportedAt: '2026-06-02T01:00:00.000Z', slaDueAt: manualDue },
-  });
-  t = await get(created.id);
-  assert.equal(t.slaDueAt, manualDue);
+  await ok('tam', 'PATCH', `/tickets/${t.id}`, { version: t.version, reason: '合同特批', patch: { slaPolicyId: manual.id } });
+  t = await get(t.id);
+  assert.deepEqual([t.slaSource, t.slaDueAt], ['manual', '2026-06-01T09:00:00.000Z']);
+  assert.equal((await call('l2', 'PATCH', `/tickets/${t.id}`, { version: t.version, reason: 'x', patch: { slaDueAt: due } })).status, 403);
+  await ok('tam', 'PATCH', `/tickets/${t.id}`, { version: t.version, reason: '记错了', patch: { reportedAt: '2026-06-01T02:00:00.000Z' } });
+  t = await get(t.id);
+  assert.deepEqual([t.slaSource, t.slaDueAt], ['manual', '2026-06-01T10:00:00.000Z']);
 });
 
-test('手工填写的截止时间不会被改优先级、报修时间或项目冲掉；改选规则或清空才重算', async () => {
+test('以前按优先级定规则的老工单：只改报修时间还用原来那条，换项目或清空才按现在的规则', async () => {
+  const def = await makePolicy({ code: 'G-DEF', kind: 'hours', amount: 48 }), p1 = await makePolicy({ code: 'G-P1', kind: 'hours', amount: 4 });
+  const cust = await makeCustomer('老规则客户', def.id);
+  await insert(pool, 'customer_sla', { customerId: cust.id, priority: 'P1', slaPolicyId: p1.id });
+  const proj = await ok('admin', 'POST', '/projects', { code: 'PRJ-OLD-P', name: '老规则项目', vendor: '示例厂商', endCustomerId: cust.id, country: '新加坡', slaPolicyId: null });
+  const { id } = await newTicket({ projectId: proj.id, reportedAt: '2026-06-01T01:00:00.000Z' });
+  await pool.query(`update tickets set priority = 'P1', sla_policy_id = $2, sla_due_at = '2026-06-01T05:00:00Z' where id = $1`, [id, p1.id]);
+  const edit = async (patch: object) => { await ok('tam', 'PATCH', `/tickets/${id}`, { version: (await get(id)).version, patch, reason: 'x' }); return get(id); };
+  let t = await edit({ reportedAt: '2026-06-01T01:30:00.000Z' });
+  assert.deepEqual([t.slaDueAt, t.slaSource, t.slaPolicyId], ['2026-06-01T05:30:00.000Z', 'customer', p1.id]);
+  t = await edit({ slaDueAt: null });
+  assert.deepEqual([t.slaDueAt, t.slaPolicyId], ['2026-06-03T01:30:00.000Z', def.id]);
+  // 改客户的规则只动现在用的那一条，以前分优先级的留着
+  await ok('admin', 'PATCH', `/end-customers/${cust.id}`, { slaPolicyId: null });
+  assert.deepEqual((await pool.query('select priority from customer_sla where customer_id = $1', [cust.id])).rows, [{ priority: 'P1' }]);
+});
+
+test('手工填写的截止时间不会被改报修时间或项目冲掉；改选规则或清空才重算', async () => {
   const def = await makePolicy({ code: 'F-DEF', kind: 'hours', amount: 24 });
-  const p1 = await makePolicy({ code: 'F-P1', kind: 'hours', amount: 4 });
   const other = await makePolicy({ code: 'F-OTHER', kind: 'hours', amount: 48 });
-  const cust = await makeCustomer('手工截止客户', [{ priority: null, slaPolicyId: def.id }, { priority: 'P1', slaPolicyId: p1.id }]);
+  const cust = await makeCustomer('手工截止客户', def.id);
   const project = (code: string) => ok('admin', 'POST', '/projects', { code, name: code, vendor: '示例厂商', endCustomerId: cust.id, country: '新加坡', slaPolicyId: null });
   const [a, b] = [await project('PRJ-FIX-A'), await project('PRJ-FIX-B')];
-  const { id } = await newTicket({ projectId: a.id, priority: 'P3', reportedAt: '2026-06-01T01:00:00.000Z' });
+  const { id } = await newTicket({ projectId: a.id, reportedAt: '2026-06-01T01:00:00.000Z' });
   let t = await get(id);
   const edit = async (patch: object, reason?: string) => { await ok('tam', 'PATCH', `/tickets/${id}`, { version: t.version, patch, ...(reason && { reason }) }); t = await get(id); };
   assert.equal(t.slaDueFixed, false);
@@ -158,20 +137,16 @@ test('手工填写的截止时间不会被改优先级、报修时间或项目�
   const typed = '2026-06-20T05:00:00.000Z';
   await edit({ slaDueAt: typed }, '合同约定');
   assert.equal(t.slaDueFixed, true);
-  await edit({ priority: 'P1' });
-  assert.equal(t.slaDueAt, typed);
   await edit({ projectId: b.id });
   await edit({ reportedAt: '2026-06-01T03:00:00.000Z' }, '报修时间记错了');
   assert.equal(t.slaDueAt, typed);
   assert.equal(t.slaDueFixed, true);
 
-  // 清空后按现在的优先级和报修时间算
+  // 清空后按现在的规则和报修时间算
   await edit({ slaDueAt: null }, '改回按规则');
-  assert.equal(t.slaPolicyId, p1.id);
-  assert.equal(t.slaDueAt, '2026-06-01T07:00:00.000Z');
-  assert.equal(t.slaDueFixed, false);
-  await edit({ priority: 'P2' });
+  assert.equal(t.slaPolicyId, def.id);
   assert.equal(t.slaDueAt, '2026-06-02T03:00:00.000Z');
+  assert.equal(t.slaDueFixed, false);
 
   // 改选规则时重算；同时填了时间就用填的
   await edit({ slaDueAt: typed }, '合同约定');
@@ -180,7 +155,7 @@ test('手工填写的截止时间不会被改优先级、报修时间或项目�
   assert.equal(t.slaDueFixed, false);
   await edit({ slaPolicyId: null, slaDueAt: typed }, '合同约定');
   assert.equal(t.slaDueFixed, true);
-  await edit({ priority: 'P1' });
+  await edit({ projectId: a.id });
   assert.equal(t.slaDueAt, typed);
 });
 
@@ -202,13 +177,12 @@ test('升级时认出以前手工填写的截止时间', async () => {
   for (const x of [recomputed, later, untouched]) assert.ok(!fixed.includes(x));
 });
 
-test('导入的合同截止时间不会被改优先级或换项目冲掉；清空规则回到自动选择', async () => {
+test('导入的合同截止时间不会被换项目冲掉；清空规则回到自动选择', async () => {
   const proj = await ok('admin', 'POST', '/projects', { code: 'PRJ-FIXED', name: '无规则项目二', vendor: '示例厂商', country: '新加坡' });
-  const { id } = await newTicket({ priority: 'P3' });
+  const { id } = await newTicket();
   const due = '2026-06-09T10:00:00.000Z';
   await pool.query(`update tickets set imported = true, sla_policy_id = null, sla_source = 'none', sla_due_at = $2 where id = $1`, [id, due]);
   const edit = async (patch: Record<string, unknown>, reason?: string) => { await ok('tam', 'PATCH', `/tickets/${id}`, { version: (await get(id)).version, patch, reason }); return get(id); };
-  assert.equal((await edit({ priority: 'P1' })).slaDueAt, due);
   assert.equal((await edit({ projectId: proj.id })).slaDueAt, due);
   assert.equal((await edit({ projectId: ids.project })).slaDueAt, due);
 
@@ -220,10 +194,7 @@ test('导入的合同截止时间不会被改优先级或换项目冲掉；清�
   assert.equal(auto.slaPolicyId, ids['5BD']);
 });
 
-test('二线提交没有变化的优先级不受影响，时限很长的规则也能计算', async () => {
-  const { id } = await newTicket({ priority: 'P3' });
-  const { version } = await get(id);
-  await ok('l2', 'PATCH', `/tickets/${id}`, { version, patch: { title: '二线改标题', priority: 'P3' } });
+test('时限很长的规则也能计算', async () => {
   const long = await ok('admin', 'POST', '/sla-policies/preview', {
     policy: { kind: 'business_hours', amount: 1000, workdays: [1], serviceFrom: '09:00', serviceTo: '10:00' }, reportedAt: '2026-06-01T01:00:00Z', siteId: ids.site,
   });
@@ -233,7 +204,7 @@ test('二线提交没有变化的优先级不受影响，时限很长的规则�
 test('改规则或改客户规则后，旧工单不受影响', async () => {
   const pol = await makePolicy({ code: 'OLD-POL', kind: 'hours', amount: 10, stopAt: 'closed', riskHours: 2 });
   const pol2 = await makePolicy({ code: 'NEW-POL', kind: 'hours', amount: 50, stopAt: 'resolved', riskHours: 12 });
-  const cust = await makeCustomer('稳定客户', [{ priority: null, slaPolicyId: pol.id }]);
+  const cust = await makeCustomer('稳定客户', pol.id);
   const proj = await ok('admin', 'POST', '/projects', {
     code: 'PRJ-STABLE', name: '稳定项目', vendor: '示例厂商', endCustomerId: cust.id, country: '新加坡', slaPolicyId: null,
   });
@@ -246,7 +217,7 @@ test('改规则或改客户规则后，旧工单不受影响', async () => {
   assert.equal(before.slaRiskHours, 2);
 
   await ok('admin', 'PATCH', `/sla-policies/${pol.id}`, { amount: 99, stopAt: 'resolved', riskHours: 20 });
-  await ok('admin', 'PATCH', `/end-customers/${cust.id}`, { slaRules: [{ priority: null, slaPolicyId: pol2.id }] });
+  await ok('admin', 'PATCH', `/end-customers/${cust.id}`, { slaPolicyId: pol2.id });
 
   const after = await get(created.id);
   assert.equal(after.slaDueAt, before.slaDueAt);
@@ -342,7 +313,7 @@ test('slaState 与 slaStateSql 对同一批工单逐张结果完全相同', asyn
       number: `WO-PAR-${i + 1}`,
       projectId: ids.project,
       siteId: ids.freeSite,
-      title: `一致性测试 ${i + 1}`,
+      description: `一致性测试 ${i + 1}`,
       reportedAt: h(-10),
       status: 'new',
       ...cases[i],

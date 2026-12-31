@@ -390,7 +390,6 @@ describe('导入导出接口集成测试', () => {
     // 导出（包含公式注入字段）
     await h.newTicket({
       sr: 'SR-EXP-FORMULA',
-      title: '公式测试',
       description: '=SUM(A1:A2)',
       reportedAt: new Date('2025-12-01T08:00:00+08:00'),
     });

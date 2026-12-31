@@ -132,7 +132,7 @@ test('只读密钥不能改数据；能改的密钥也不能超过本人的角�
   assert.equal((await api(keys.l1a, 'POST', '/tickets', {})).status, 403, '一线不能建单');
   assert.equal((await api(keys.l1a, 'GET', '/options')).status, 403);
   assert.equal((await api(keys.l1a, 'GET', '/stock')).status, 403);
-  assert.equal((await api(keys.keeper, 'PATCH', `/tickets/${t.number}`, { version: 1, title: 'x' })).status, 403);
+  assert.equal((await api(keys.keeper, 'PATCH', `/tickets/${t.number}`, { version: 1, description: 'x' })).status, 403);
   assert.equal((await get(t.id)).comments.length, 0);
 });
 
@@ -181,13 +181,13 @@ test('从建单到客户关单，主要操作都能走通', async () => {
   const l1 = options.people.find((p: any) => p.name === '测试l1a');
   assert.equal(l1.id, ids.l1a);
 
-  const made = await api(k, 'POST', '/tickets', { sr: 'SR-API-1', project: 'p1', site: 'DC2', title: '3 号盘告警', reportedAt: '2026-01-02T09:00:00+08:00', faultTypes: ['硬盘'], parts: [{ name: '硬盘' }] });
+  const made = await api(k, 'POST', '/tickets', { sr: 'SR-API-1', project: 'p1', site: 'DC2', description: '3 号盘告警', reportedAt: '2026-01-02T09:00:00+08:00', faultTypes: ['硬盘'], parts: [{ name: '硬盘' }] });
   assert.equal(made.status, 201, JSON.stringify(made.body));
   const no = made.body.number;
-  const again = await api(k, 'POST', '/tickets', { sr: 'sr-api-1', project: 'P1', site: 'DC2', title: 'x', reportedAt: '2026-01-02T09:00:00+08:00' });
+  const again = await api(k, 'POST', '/tickets', { sr: 'sr-api-1', project: 'P1', site: 'DC2', description: 'x', reportedAt: '2026-01-02T09:00:00+08:00' });
   assert.equal(again.status, 409);
-  assert.equal((await api(k, 'POST', '/tickets', { sr: 'SR-API-2', project: 'P1', site: 'DC2', title: 'x', reportedAt: '2026-01-02 09:00' })).status, 400, '时间必须带时区');
-  assert.match((await api(k, 'POST', '/tickets', { sr: 'SR-API-2', project: '没有', site: 'DC2', title: 'x', reportedAt: '2026-01-02T09:00:00+08:00' })).body.message, /list_options/);
+  assert.equal((await api(k, 'POST', '/tickets', { sr: 'SR-API-2', project: 'P1', site: 'DC2', description: 'x', reportedAt: '2026-01-02 09:00' })).status, 400, '时间必须带时区');
+  assert.match((await api(k, 'POST', '/tickets', { sr: 'SR-API-2', project: '没有', site: 'DC2', description: 'x', reportedAt: '2026-01-02T09:00:00+08:00' })).body.message, /list_options/);
 
   let d = await good(k, 'GET', '/tickets/sr-api-1');
   assert.equal(d.number, no);
