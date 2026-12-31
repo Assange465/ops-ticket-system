@@ -21,6 +21,11 @@ export const config = {
   publicUrl: (env.PUBLIC_URL ?? '').replace(/\/$/, ''),
   /** AGPL 要求：改过代码再提供给别人使用时，这里要指向改过的源码 */
   sourceUrl: env.SOURCE_URL || 'https://github.com/Assange465/ops-ticket-system',
+  /** 库管系统 InvenTree，可选。留空时库存在工单系统里维护 */
+  inventoryUrl: (env.INVENTORY_URL ?? '').replace(/\/$/, ''),
+  inventoryToken: env.INVENTORY_TOKEN ?? '',
+  inventoryTokenFile: env.INVENTORY_TOKEN_FILE ?? '',
+  inventoryPublicUrl: (env.INVENTORY_PUBLIC_URL ?? '').replace(/\/$/, ''),
   maxUploadBytes: 20 * 1024 * 1024,
   sessionDays: 14,
 };

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { need } from '../auth.ts';
 import { insert, many, one, pool, update } from '../db.ts';
 import { badRequest, conflict, notFound } from '../errors.ts';
+import { inventoryStatus, requireOwnStock, syncInventory } from '../inventory.ts';
 import * as s from '../schemas.ts';
 
 const TABS = {
@@ -37,7 +38,7 @@ export default async function parts(app: FastifyInstance) {
 
   app.get('/stock', async (req) => {
     need(req, 'handlePart');
-    const f = s.parse(z.object({ ...page, status: z.enum(['in_stock', 'reserved', 'out']).optional() }), req.query);
+    const f = s.parse(z.object({ ...page, status: z.enum(['in_stock', 'reserved', 'out', 'unavailable']).optional() }), req.query);
     const where = `($1 = '%%' or name ilike $1 or pn ilike $1 or sn ilike $1 or category ilike $1 or warehouse ilike $1) and ($2::text is null or status = $2)`;
     const args = [like(f.q), f.status ?? null];
     const total = (await one(pool, `select count(*)::int n from stock_items where ${where}`, args))!.n;
@@ -47,11 +48,13 @@ export default async function parts(app: FastifyInstance) {
   const dup = (err: any) => { if (err.code === '23505') throw conflict('duplicate_sn', '这个 SN 已经在库存里'); throw err; };
   app.post('/stock', async (req, reply) => {
     need(req, 'handlePart');
+    requireOwnStock();
     reply.code(201);
     return insert(pool, 'stock_items', s.parse(s.stockItem, req.body)).catch(dup);
   });
   app.patch('/stock/:id', async (req) => {
     need(req, 'handlePart');
+    requireOwnStock();
     const { id } = s.parse(z.object({ id: s.id }), req.params);
     const row = await update(pool, 'stock_items', id, s.parse(s.stockItem.partial(), req.body)).catch(dup);
     if (!row) throw notFound();
@@ -59,10 +62,15 @@ export default async function parts(app: FastifyInstance) {
   });
   app.delete('/stock/:id', async (req) => {
     need(req, 'handlePart');
+    requireOwnStock();
     const { id } = s.parse(z.object({ id: s.id }), req.params);
     if (await one(pool, 'select 1 from parts where stock_item_id = $1', [id])) throw badRequest('这件库存用在工单上，不能删除');
     const r = await pool.query(`delete from stock_items where id = $1 and status = 'in_stock'`, [id]);
     if (!r.rowCount) throw notFound();
     return { ok: true };
   });
+
+  // 对接库管系统后的同步情况和低库存
+  app.get('/inventory', async (req) => { need(req, 'handlePart'); return inventoryStatus(); });
+  app.post('/inventory/sync', async (req) => { need(req, 'handlePart'); await syncInventory(); return inventoryStatus(); });
 }

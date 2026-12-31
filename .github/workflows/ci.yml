@@ -43,3 +43,39 @@ jobs:
           test "$before" = "$(count)"
       - if: failure()
         run: docker compose logs
+  inventory:
+    runs-on: ubuntu-latest
+    env:
+      COMPOSE_FILE: docker-compose.yml:docker-compose.inventory.yml
+      INVENTREE_ADMIN_PASSWORD: ci-only-password
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: docker compose up -d --build --wait --wait-timeout 600
+      - name: 演示库存自动搬进库管系统
+        run: |
+          docker compose exec -T app node server/src/seed.ts
+          linked() { docker compose exec -T db psql -U ops -d ops -Atc 'select count(*) from stock_items where synced_status = status'; }
+          for _ in $(seq 30); do test "$(linked)" = 6 && break; sleep 5; done
+          test "$(linked)" = 6
+      - name: 备份后恢复，两套系统的库存一致
+        run: |
+          count() { docker compose exec -T inventree-db psql -U inventree -d inventree -Atc 'select count(*), max(updated) from stock_stockitem'; }
+          before=$(count)
+          sh scripts/backup.sh
+          docker compose exec -T inventree-db psql -U inventree -d inventree -qc 'update stock_stockitem set updated = null'
+          sh scripts/restore.sh backups/* --yes
+          test "$before" = "$(count)"
+      - name: 分配、领用、退回写进真实的 InvenTree
+        run: |
+          docker compose stop app
+          export INVENTORY_URL=http://localhost:3001
+          export INVENTORY_TOKEN=$(docker compose run --rm -T --no-deps app cat /run/inventory/token)
+          for _ in $(seq 30); do curl -fsS -o /dev/null -H "Authorization: Token $INVENTORY_TOKEN" $INVENTORY_URL/api/user/me/ && break; sleep 3; done
+          node server/test/inventory-live.ts
+      - if: failure()
+        run: docker compose logs --tail 200
