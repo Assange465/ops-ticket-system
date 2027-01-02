@@ -134,7 +134,7 @@ export function CompareTab({
 
       {result && (
         <div className="stack">
-          <div className="grid">
+          <div className="form-grid">
             <div className="panel">
               <div className="dim">文件 SR 数</div>
               <strong style={{ fontSize: 'var(--xl)' }}>{result.fileSrCount}</strong>
@@ -190,7 +190,7 @@ export function CompareTab({
           {result.onlyInSystem.length > 0 && (
             <div className="stack">
               <h3>只在系统里有的导入工单（{result.onlyInSystem.length}）</h3>
-              <div className="table">
+              <div className="table-box">
                 <table className="cards">
                   <thead><tr><th>SR</th><th>系统单号</th><th>报修时间</th></tr></thead>
                   <tbody>
@@ -211,7 +211,7 @@ export function CompareTab({
           {result.diffs.length > 0 && (
             <div className="stack">
               <h3>两边都有但字段不一致（{result.diffs.length}）</h3>
-              <div className="table">
+              <div className="table-box">
                 <table className="cards">
                   <thead><tr><th>SR</th><th>系统单号</th><th>字段</th><th>文件值</th><th>系统值</th></tr></thead>
                   <tbody>

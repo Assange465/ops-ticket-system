@@ -15,7 +15,7 @@ export function BatchesTab() {
       {!rows.length ? (
         <Empty>还没有导入记录。</Empty>
       ) : (
-        <div className="table">
+        <div className="table-box">
           <table className="cards">
             <thead>
               <tr>

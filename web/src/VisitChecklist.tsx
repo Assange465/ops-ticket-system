@@ -37,7 +37,7 @@ export function VisitChecklist({ ticketId, visitId, status, stage }: { ticketId:
             <ul className="lines">{list.map((i) => <Line key={i.itemKey} i={i} ticketId={ticketId} visitId={visitId} />)}</ul>
           </details>);
       })}
-      {q.data!.canRegenerate && <div><Button kind="quiet" busy={again.busy} onClick={() => again.run('POST', `/tickets/${ticketId}/visits/${visitId}/checklist/regenerate`, {})}>清单有变化，重新生成</Button></div>}
+      {q.data!.canRegenerate && <div><Button kind="quiet" size="sm" className="-ml-cell" busy={again.busy} onClick={() => again.run('POST', `/tickets/${ticketId}/visits/${visitId}/checklist/regenerate`, {})}>清单有变化，重新生成</Button></div>}
       <ErrorNote error={again.error} />
     </section>
   );

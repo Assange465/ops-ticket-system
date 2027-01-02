@@ -1,13 +1,15 @@
 import { useRef, type ReactNode } from 'react';
-import { useBlocker } from 'react-router';
+import { useBlocker, type Location } from 'react-router';
 import { Button, Dialog } from './ui.tsx';
 
-/** 里面的 fields 有内容时，去别的页面之前先确认。提交成功后请用 replace 跳转，不会被拦；always 时 replace 也拦。 */
+/** 里面的 fields 有内容时，去别的页面或换一张工单之前先确认。提交成功后请用 replace 跳转，不会被拦；always 时 replace 也拦。 */
 export function LeaveGuard({ fields, always, children }: { fields: string[]; always?: boolean; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   const filled = () => fields.some((name) => !!ref.current?.querySelector<HTMLInputElement>(`[name="${name}"]`)?.value.trim());
+  // 工作台右边换一张工单时，网页没变，变的是 ticket
+  const at = (l: Location) => `${l.pathname} ${new URLSearchParams(l.search).get('ticket') ?? ''}`;
   const b = useBlocker(({ currentLocation, nextLocation, historyAction }) =>
-    (always || historyAction !== 'REPLACE') && currentLocation.pathname !== nextLocation.pathname && filled());
+    (always || historyAction !== 'REPLACE') && at(currentLocation) !== at(nextLocation) && filled());
   return (
     <div ref={ref} className="contents">
       {children}

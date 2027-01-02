@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 import { useAction } from './api.ts';
 import { fromInput, STATUS, toInput } from './format.ts';
-import { Button, Check, ErrorNote } from './ui.tsx';
+import { btn, Button, Check, ErrorNote } from './ui.tsx';
 
 // 模块 C：粘贴报修邮件识别。接口约定与验收标准见 docs/modules/C-email-intake.md
 export interface EmailDraft {
@@ -156,7 +156,7 @@ export function EmailPaste({ onFill }: { onFill: (draft: EmailDraft) => void }) 
                     <span className="dim">（{STATUS[result.existing.status] ?? result.existing.status}）</span>
                     <div>{result.existing.summary}</div>
                   </div>
-                  <Link className="btn primary" to={`/tickets/${result.existing.id}`}>打开原工单</Link>
+                  <Link className={btn('primary')} to={`/tickets/${result.existing.id}`}>打开原工单</Link>
                 </div>
               )}
 

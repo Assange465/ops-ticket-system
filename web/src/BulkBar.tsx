@@ -5,7 +5,7 @@ import { Form, PersonSelect, timeOr, useFields, usePeople } from './form.tsx';
 import { fmt } from './format.ts';
 import { useSession } from './session.tsx';
 import type { Pick } from './tickets.tsx';
-import { Area, Button, Dialog, Input, Select, toast } from './ui.tsx';
+import { Area, btn, Button, Dialog, Input, Select, toast } from './ui.tsx';
 
 const MAX = 100;
 export interface Picked extends Pick { rows: any[] }
@@ -36,7 +36,7 @@ export function BulkBar({ pick }: { pick: Picked }) {
           {s.can.schedule && <Button onClick={() => open(VisitsDialog)}>派人或改约</Button>}
           {s.can.edit && <Button onClick={() => open(AssignDialog)}>指定 TAM 或二线</Button>}
           {s.can.stuck && <Button onClick={() => open(StuckManyDialog)}>卡单</Button>}
-          <a className="btn" href={`/api/export?ids=${rows.map((r) => r.id).join(',')}`}>导出</a></>}
+          <a className={btn()} href={`/api/export?ids=${rows.map((r) => r.id).join(',')}`}>导出</a></>}
         <Button kind="quiet" onClick={() => pick.set(rows.map((r) => r.id), false)}>取消勾选</Button></div>
       {dialog}
     </>
@@ -83,7 +83,7 @@ function VisitsDialog(p: P) {
       {result ? <Failed r={result} rows={p.rows} onClose={p.onClose} /> : (
         <Form submit={`确认处理 ${p.rows.length} 张`} busy={a.busy} error={a.error} onSubmit={() => run({ action: 'visit', ...(v.engineerId ? { engineerId: Number(v.engineerId) } : {}), ...(v.scheduledAt ? { scheduledAt: timeOr(v.scheduledAt) } : {}), reason: v.reason })}>
           <p className="dim">不填的保持原样。还没有预约的会新建一次上门，已经约好的直接改。已到场的不会改。</p>
-          <div className="grid">
+          <div className="form-grid">
             <PersonSelect label="一线工程师" role="l1" people={people} load={!!v.scheduledAt} {...bind('engineerId')} />
             <Input label="上门时间" type="datetime-local" {...bind('scheduledAt')} hint={v.scheduledAt ? '所有勾选的工单都约在这个时间' : undefined} />
           </div>
@@ -106,7 +106,7 @@ function AssignDialog(p: P) {
       {result ? <Failed r={result} rows={p.rows} onClose={p.onClose} /> : (
         <Form submit={`确认处理 ${p.rows.length} 张`} busy={a.busy} error={a.error} onSubmit={() => run({ action: 'assign', ...(v.tamId ? { tamId: Number(v.tamId) } : {}), ...(v.l2Id ? { l2Id: Number(v.l2Id) } : {}) })}>
           <p className="dim">不选的保持原样。</p>
-          <div className="grid"><PersonSelect label="跟单 TAM" role="tam" people={people} {...bind('tamId')} /><PersonSelect label="二线支持" role="l2" people={people} {...bind('l2Id')} /></div>
+          <div className="form-grid"><PersonSelect label="跟单 TAM" role="tam" people={people} {...bind('tamId')} /><PersonSelect label="二线支持" role="l2" people={people} {...bind('l2Id')} /></div>
           {swap > 0 && <div className="note warn">有 {swap} 张现在是别的 TAM，会换成{name}。</div>}
         </Form>)}
     </Dialog>

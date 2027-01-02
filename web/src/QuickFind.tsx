@@ -1,7 +1,9 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router';
+import { SearchIcon } from 'lucide-react';
 import { useApi } from './api.ts';
+import { cn } from './lib/utils.ts';
 import { useSession } from './session.tsx';
 import { Button, ErrorNote, Status } from './ui.tsx';
 import { cleanText } from './views/filters.ts';
@@ -11,19 +13,30 @@ const KEY = 'ops-recent';
 const SHOW = 8;
 
 /** 最近打开的工单。只在这台设备上记编号，内容每次重新读取；换了人就不算 */
-function recent(user: number): number[] {
+const read = () => { try { return localStorage.getItem(KEY) ?? ''; } catch { return ''; } };
+function recent(user: number, raw = read()): number[] {
   try {
-    const x = JSON.parse(localStorage.getItem(KEY) ?? 'null');
+    const x = JSON.parse(raw || 'null');
     return x?.user === user && Array.isArray(x.ids) ? x.ids.filter(Number.isInteger) : [];
   } catch { return []; }
 }
-function remember(user: number, id: number) {
-  try { localStorage.setItem(KEY, JSON.stringify({ user, ids: [id, ...recent(user).filter((x) => x !== id)].slice(0, SHOW + 1) })); } catch { /* 记不住不影响使用 */ }
+const watching = new Set<() => void>();
+export function remember(user: number, id: number) {
+  const ids = [id, ...recent(user).filter((x) => x !== id)].slice(0, SHOW + 1);
+  try { localStorage.setItem(KEY, JSON.stringify({ user, ids })); } catch { /* 记不住不影响使用 */ }
+  watching.forEach((f) => f());
 }
+export const useRecent = (user: number) => recent(user, useSyncExternalStore((f) => { watching.add(f); return () => { watching.delete(f); }; }, read));
 export const clearRecent = () => { try { localStorage.removeItem(KEY); } catch { /* 没有存过 */ } };
 
 const idIn = (path: string) => Number(/^\/tickets\/(\d+)$/.exec(path)?.[1] ?? 0);
 const MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
+
+let show = () => {};
+export const openFinder = () => show();
+export const FindButton = ({ className }: { className?: string }) => (
+  <button type="button" aria-label="查找" aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K" onClick={openFinder} className={cn('flex h-9 w-72 items-center gap-item rounded-lg bg-muted px-cell text-muted-foreground transition-colors duration-150 outline-none hover:bg-segment active:bg-border focus-visible:ring-3 focus-visible:ring-ring/50', className)}>
+    <SearchIcon aria-hidden className="size-4" strokeWidth={1.75} /><span className="truncate">SR、工单号、SN、故障、机房</span><kbd className="ml-auto shrink-0 font-sans text-xs">{MAC ? '⌘K' : 'Ctrl K'}</kbd></button>);
 
 /** 在任何页面按 Ctrl+K（Mac 是 ⌘K）或点“查找”，粘贴编号后回车就打开 */
 export function QuickFind({ pages }: { pages: Page[] }) {
@@ -33,6 +46,7 @@ export function QuickFind({ pages }: { pages: Page[] }) {
   const now = idIn(pathname);
   useEffect(() => { if (now) remember(s.user.id, now); }, [now, s.user.id]);
   useEffect(() => {
+    show = () => setOpen(true);
     const key = (e: KeyboardEvent) => {
       if (e.key.toLowerCase() !== 'k' || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return;
       const busy = document.querySelector('dialog[open]');
@@ -43,13 +57,8 @@ export function QuickFind({ pages }: { pages: Page[] }) {
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
   }, []);
-  return (
-    <>
-      <Button className="find-btn" aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K" onClick={() => setOpen(true)}>查找<kbd>{MAC ? '⌘K' : 'Ctrl K'}</kbd></Button>
-      {/* 放到 body 下，不受顶部菜单的样式影响 */}
-      {open && createPortal(<Finder pages={pages} skip={now} onClose={() => setOpen(false)} />, document.body)}
-    </>
-  );
+  // 放到 body 下，不受页面其他部分的样式影响
+  return open && createPortal(<Finder pages={pages} skip={now} onClose={() => setOpen(false)} />, document.body);
 }
 
 function Finder({ pages, skip, onClose }: { pages: Page[]; skip: number; onClose: () => void }) {

@@ -56,7 +56,7 @@ export function SiteEntries() {
     <>
       <div className="head"><h1>月度入室信息</h1>{canEdit && <div className="row"><Button kind="primary" onClick={add}>新增</Button></div>}</div>
       <section className="panel stack">
-        <div className="grid filters">
+        <div className="form-grid filters">
           <Input label="月份" type="month" value={month} onChange={(e) => { if (/^20\d\d-\d\d$/.test(e.target.value)) go(e.target.value); }} />
           <Select label="机房" value={q.get('siteId') ?? ''} onChange={(e) => put({ siteId: e.target.value })}><option value="">全部机房</option>{(data?.sites ?? []).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</Select>
           <Input label="搜索" type="search" placeholder="包间、人员、授权内容" value={text} onChange={(e) => setText(e.target.value)} />
@@ -66,7 +66,7 @@ export function SiteEntries() {
       {!data ? <Loading error={error} retry={refetch} /> : !data.rows.length ? (
         <Empty>{q.get('q') || q.get('siteId') ? '没有符合条件的入室信息。' : canEdit ? `${month} 还没有入室信息。上个月的可以在“上个月”里点“复制到下月”。` : `${month} 没有和你有关的入室信息。`}</Empty>
       ) : (
-        <div className="table"><table className="cards entries"><thead><tr><th>机房和包间</th><th>人员</th><th>授权内容和文件</th><th>有效期</th><th>申请方法和联系方式</th>{canEdit && <th />}</tr></thead>
+        <div className="table-box"><table className="cards entries"><thead><tr><th>机房和包间</th><th>人员</th><th>授权内容和文件</th><th>有效期</th><th>申请方法和联系方式</th>{canEdit && <th />}</tr></thead>
           <tbody>{data.rows.map((e) => (
             <tr key={e.id} className={e.state === 'expired' ? 'off' : ''}>
               <td><b>{e.sites.map((x) => x.name).join('、')}</b><div>{e.room}</div></td>
@@ -118,7 +118,7 @@ export function EntryForm({ entry, copy, init, onClose }: { entry?: SiteEntry; c
       <Form submit={entry ? '保存' : '保存，下一步传文件'} busy={save.busy} error={save.error ?? drop.error} onSubmit={() => void submit()}
         extra={entry && (asking ? <><span>删除后不能恢复，文件也会一起删掉。</span><Button kind="danger" busy={drop.busy} onClick={async () => { if (await drop.run('DELETE', `/site-entries/${entry.id}`)) onClose(); }}>确定删除</Button><Button onClick={() => setAsking(false)}>不删</Button></> : <Button kind="quiet" onClick={() => setAsking(true)}>删除这条</Button>)}>
         {copy && <div className="note">请核对新的有效期和人员。授权文件不会带过来，拿到新的再上传。</div>}
-        <div className="grid">
+        <div className="form-grid">
           <ManyPick label="机房 *" empty="请选择，可以选几个" value={v.siteIds} onChange={(x) => set({ siteIds: x })} options={(cat?.sites ?? []).filter((x: any) => x.active || String(v.siteIds).split(',').includes(String(x.id))).map((x: any) => [String(x.id), x.name])} />
           <Input label="包间" required maxLength={200} {...bind('room')} />
           <Input label="有效期起" type="date" required {...bind('validFrom')} />
@@ -126,7 +126,7 @@ export function EntryForm({ entry, copy, init, onClose }: { entry?: SiteEntry; c
         </div>
         <Area label="人员" maxLength={30000} hint={people.length ? `共 ${people.length} 人` : '一行一个，也可以用逗号或顿号分开。不要写证件号码'} {...bind('people')} />
         <Area label="授权内容" maxLength={3000} {...bind('permitted')} />
-        <div className="grid"><Area wide={false} label="申请方法" maxLength={1000} {...bind('method')} /><Area wide={false} label="联系方式" maxLength={500} {...bind('contact')} /></div>
+        <div className="form-grid"><Area wide={false} label="申请方法" maxLength={1000} {...bind('method')} /><Area wide={false} label="联系方式" maxLength={500} {...bind('contact')} /></div>
         {entry && <>{upload}{entry.updatedByName && <small>最后由 {entry.updatedByName} 在 {fmt(entry.updatedAt)} 修改</small>}</>}
       </Form>
     </Dialog>

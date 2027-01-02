@@ -52,7 +52,7 @@ function Tags({ bind }: { bind: (n: string) => any }) {
   return (
     <fieldset><legend>什么工单会推荐这份资料</legend>
       <p className="hint">型号或故障类型和工单相同时推荐。几个用顿号分开。</p>
-      <div className="grid"><Input label="设备型号" {...bind('models')} /><Input label="故障类型" {...bind('faultTypes')} /><Input label="厂商" list="knowledge-vendors" hint="不填表示不限厂商" {...bind('vendors')} /></div>
+      <div className="form-grid"><Input label="设备型号" {...bind('models')} /><Input label="故障类型" {...bind('faultTypes')} /><Input label="厂商" list="knowledge-vendors" hint="不填表示不限厂商" {...bind('vendors')} /></div>
       <datalist id="knowledge-vendors">{vendors.map((x) => <option key={x} value={x} />)}</datalist></fieldset>
   );
 }
@@ -75,7 +75,7 @@ export function SopDialog({ sop, kinds, onDone, onClose }: { sop?: any; kinds: s
   return (
     <Dialog title={sop ? `发布新版本：${sop.title}` : '新增 SOP'} wide onClose={onClose}>
       <Form submit={sop ? '发布新版本' : '保存'} busy={a.busy || busy} error={same ? null : a.error} onSubmit={() => void send(sop?.id, sop?.currentVersion)}>
-        <div className="grid"><Input label="标题" required maxLength={200} {...bind('title')} /><Input label="类型" required maxLength={50} list="sop-kinds" placeholder="例如：操作手册" {...bind('kind')} /></div>
+        <div className="form-grid"><Input label="标题" required maxLength={200} {...bind('title')} /><Input label="类型" required maxLength={50} list="sop-kinds" placeholder="例如：操作手册" {...bind('kind')} /></div>
         <datalist id="sop-kinds">{kinds.map((k) => <option key={k} value={k} />)}</datalist>
         <Area label="摘要" maxLength={1000} rows={2} {...bind('summary')} />
         <Area label="正文" maxLength={200000} rows={10} hint="正文、链接和附件至少要有一样" {...bind('body')} />
@@ -115,7 +115,7 @@ export function CaseDialog({ item, draft, onDone, onClose }: { item?: any; draft
         <Area label="现象" required maxLength={20000} {...bind('symptom')} />
         <Area label="原因" maxLength={20000} {...bind('cause')} />
         <Area label="处理办法" required={v.state === 'solved'} maxLength={20000} {...bind('solution')} />
-        <div className="grid"><Select label="状态" {...bind('state')}><option value="open">处理中</option><option value="solved">已解决</option></Select>
+        <div className="form-grid"><Select label="状态" {...bind('state')}><option value="open">处理中</option><option value="solved">已解决</option></Select>
           <Select label="等级" {...bind('level')}><option value="">不写</option>{['P1', 'P2', 'P3', 'P4'].map((x) => <option key={x}>{x}</option>)}</Select></div>
         <FileField files={files} onChange={setFiles} onBusy={setBusy} />
         <Tags bind={bind} />

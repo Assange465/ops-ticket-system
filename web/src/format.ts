@@ -25,6 +25,11 @@ export function siteTime(v: string | Date | null | undefined, zone: string | nul
   if (['year', 'month', 'day', 'hour', 'minute'].every((k) => a[k] === b[k])) return '';
   return `当地 ${b.month}-${b.day} ${b.hour}:${b.minute}`;
 }
+/** 今天 16:00、明天 09:00，离得远的写 01-04 10:00。space：接在汉字后面，数字开头时空一格 */
+export function when(v: string | Date, space = false): string {
+  const d = dayOf(v), name = d === today() ? '今天' : d === addDays(today(), 1) ? '明天' : d === addDays(today(), -1) ? '昨天' : '';
+  return name ? `${name} ${fmtClock(new Date(v).toISOString())}` : `${space ? ' ' : ''}${fmt(v)}`;
+}
 export const fmtClock = (v: string, zone?: string) => { const p = partsOf(new Date(v), zone); return `${p.hour}:${p.minute}`; };
 
 /** 时间输入框一律按系统时区填写，不受电脑时区影响。按机房当地时间填写的传机房时区 */

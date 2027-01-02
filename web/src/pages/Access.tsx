@@ -4,7 +4,7 @@ import { api, useApi } from '../api.ts';
 import { usePick } from '../BulkBar.tsx';
 import { dayOf, groupBy, weekday } from '../format.ts';
 import { useSession } from '../session.tsx';
-import { Button, Check, Empty, Input, Loading, Pager, Select, toast } from '../ui.tsx';
+import { btn, Button, Check, Empty, Input, Loading, Pager, Select, toast } from '../ui.tsx';
 import { ACCESS, personNote, range, SelfButton, StatusDialog, StatusTag, type AccessPerson, type AccessRequest, type AccessStatus } from './access/common.tsx';
 import { AccessDetail, AccessForm, AccessImport, PersonalExport } from './access/forms.tsx';
 
@@ -50,11 +50,11 @@ export function Access() {
     <>
       <div className="head"><h1>入室登记</h1><div className="row">
         {s.can.access && <Button onClick={() => setDialog(<AccessImport onClose={close} />)}>导入</Button>}
-        <a className="btn" href={`/api/access/export?${exportQuery}`}>导出</a>
+        <a className={btn()} href={`/api/access/export?${exportQuery}`}>导出</a>
         {s.can.access && <Button onClick={() => setDialog(<PersonalExport query={exportQuery} total={data?.total ?? 0} onClose={close} />)}>导出含证件</Button>}
         {s.can.access && <Button kind="primary" onClick={() => setDialog(<AccessForm init={{}} onClose={close} />)}>新增登记</Button>}</div></div>
       <section className="panel stack">
-        <div className="grid filters">
+        <div className="form-grid filters">
           <Input label="搜索" type="search" placeholder="姓名、公司、工单号" value={text} onChange={(e) => setText(e.target.value)} />
           <Select label="状态" {...sel('status')}><option value="">全部状态</option>{(Object.keys(ACCESS) as AccessStatus[]).map((k) => <option key={k} value={k}>{ACCESS[k][0]}</option>)}</Select>
           {cat?.sites.length > 0 && <Select label="机房" {...sel('siteId')}><option value="">全部机房</option>{cat.sites.map((x: any) => <option key={x.id} value={x.id}>{x.name}</option>)}</Select>}

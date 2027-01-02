@@ -6,7 +6,7 @@ import { fmt, fromInput, toInput } from '../../format.ts';
 import { PersonPicker } from '../../PersonPicker.tsx';
 import { useSession } from '../../session.tsx';
 import { CopyButton } from '../../dialogs.tsx';
-import { Area, Button, Check, Dialog, Empty, ErrorNote, Input, Loading, Select, toast } from '../../ui.tsx';
+import { Area, btn, Button, Check, Dialog, Empty, ErrorNote, Input, Loading, Select, toast } from '../../ui.tsx';
 import { PERSONAL, PERSONAL_KEYS, personNote, range, SelfButton, StatusTag, type AccessPerson, type AccessRequest, type Personal, type PersonalKey } from './common.tsx';
 
 /** saved 是已经保存的末四位。idNo 这几项没有改过时是 undefined，不提交 */
@@ -89,7 +89,7 @@ function Fields({ init, edit, copy, onClose, cat }: { init: Prefill; edit?: { id
     <Form submit={edit ? '保存' : `登记 ${people.length} 个人`} busy={a.busy} error={overlap ? null : error} onSubmit={() => void save()}
       extra={overlap && <Button busy={a.busy} onClick={() => void save(true)}>仍然保存</Button>}>
       {copy && <p className="dim">内容和原来一样，状态重新从待申请开始。改好日期就能保存。</p>}
-      <div className="grid">
+      <div className="form-grid">
         <Select label="机房" required {...bind('siteId')}><option value="">请选择</option>{cat.sites.filter((x: any) => x.active || x.id === init.siteId).map((x: any) => <option key={x.id} value={x.id}>{x.name}（{x.country}）</option>)}</Select>
         <Select label="项目" {...bind('projectId')}><option value="">不指定</option>{cat.projects.filter((x: any) => x.active || x.id === init.projectId).map((x: any) => <option key={x.id} value={x.id}>{x.name}</option>)}</Select>
         <Input label="计划入室" type="datetime-local" required hint={v.siteId ? `机房当地时间（${zone}）` : '先选机房'} value={v.plannedIn} onChange={(e) => moveIn(e.target.value)} />
@@ -109,7 +109,7 @@ function Fields({ init, edit, copy, onClose, cat }: { init: Prefill; edit?: { id
             {p.open && <PersonalFields p={p} onChange={(x) => patch(p.key, x)} />}</li>))}</ul>}
         {people.some((p) => p.open) && <p className="dim">证件号码、签证和电话加密保存，只有 TAM、二线、管理员和本人能看，每次查看都留记录。{s.settings.personalDays > 0 && `计划离开 ${s.settings.personalDays} 天后自动清除。`}</p>}
         {hint && <p className="dim" role="status">{hint}</p>}
-        <div className="grid">
+        <div className="form-grid">
           <PersonPicker label="加系统里的人" load={false} value="" allowEmpty={false} excludeIds={people.flatMap((p) => (p.userId ? [p.userId] : []))}
             onChange={(_, p) => { if (p) { setPeople([...people, ...rowsOf([{ userId: p.id, name: p.name }])]); setHint(''); } }} />
           <Input label="外部人员的公司" maxLength={100} hint="对下面粘贴的人都有效" value={company} onChange={(e) => setCompany(e.target.value)} />
@@ -127,7 +127,7 @@ const filled = (p: Row) => PERSONAL_KEYS.some((k) => (p[k] !== undefined ? p[k] 
 function PersonalFields({ p, onChange }: { p: Row; onChange: (x: Partial<Personal>) => void }) {
   const MAX: Record<PersonalKey, number> = { idNo: 50, visa: 100, phone: 40 };
   return (
-    <div className="grid personal">{PERSONAL_KEYS.map((k) => {
+    <div className="form-grid personal">{PERSONAL_KEYS.map((k) => {
       const saved = p.saved?.[k];
       if (saved && p[k] === undefined) return (
         <div key={k} className="field"><label>{PERSONAL[k]}</label><div className="row"><span className="mono">{saved}</span>
@@ -178,7 +178,7 @@ function Reveal({ id, onSeen }: { id: number; onSeen: () => void }) {
   const text = [['姓名', '公司', ...PERSONAL_KEYS.map((k) => PERSONAL[k])], ...rows.map((p) => [p.name, p.company ?? '', ...PERSONAL_KEYS.map((k) => p[k] ?? '')])].map((l) => l.join('\t')).join('\n');
   return (
     <section className="stack tight" aria-label="证件和电话">
-      <div className="table"><table className="cards"><thead><tr><th>姓名</th>{PERSONAL_KEYS.map((k) => <th key={k}>{PERSONAL[k]}</th>)}</tr></thead><tbody>{rows.map((p) => (
+      <div className="table-box"><table className="cards"><thead><tr><th>姓名</th>{PERSONAL_KEYS.map((k) => <th key={k}>{PERSONAL[k]}</th>)}</tr></thead><tbody>{rows.map((p) => (
         <tr key={p.id}><td><b>{p.name}</b></td>{PERSONAL_KEYS.map((k) => <td key={k} data-l={PERSONAL[k]} className="personal-value">{p[k] ?? '没有填'}</td>)}</tr>))}</tbody></table></div>
       <div className="row"><CopyButton text={text} label="复制，可以粘贴到表格" /><Button kind="quiet" onClick={() => setRows(null)}>收起</Button></div>
     </section>
@@ -192,7 +192,7 @@ export function PersonalExport({ query, total, onClose }: { query: string; total
       <div className="stack">
         <p>会导出当前筛选出的 {total} 张申请，文件里有完整的证件号码、签证和电话。每张申请都会记下是你导出的。</p>
         <p className="dim">文件下载以后系统就管不到了，用完请删除。</p>
-        <div className="actions"><a className="btn primary" href={`/api/access/export?${new URLSearchParams([...new URLSearchParams(query), ['personal', '1']])}`} onClick={() => setTimeout(onClose, 300)}>下载 Excel</a></div>
+        <div className="actions"><a className={btn('primary')} href={`/api/access/export?${new URLSearchParams([...new URLSearchParams(query), ['personal', '1']])}`} onClick={() => setTimeout(onClose, 300)}>下载 Excel</a></div>
       </div>
     </Dialog>
   );
@@ -228,7 +228,7 @@ export function AccessImport({ onClose }: { onClose: () => void }) {
         {busy && <p role="status">正在读取…</p>}
         <ErrorNote error={error ?? a.error} />
         {p && !busy && <>
-          <div className="grid">
+          <div className="form-grid">
             {p.sheets.length > 1 && <Select label="工作表" value={p.sheet ?? ''} onChange={(e) => void preview({ ...o, sheet: e.target.value })}>{p.sheets.map((x: any) => <option key={x.name} value={x.name}>{x.name}（{x.rows} 行）</option>)}</Select>}
             <Select label="03/04/2026 这样的日期" value={o.order} onChange={(e) => void preview({ ...o, order: e.target.value })}><option value="">分不清时报错</option><option value="dmy">日在前</option><option value="mdy">月在前</option></Select>
           </div>
@@ -236,7 +236,7 @@ export function AccessImport({ onClose }: { onClose: () => void }) {
           {p.unknownColumns.length > 0 && <p className="dim">没有用到的列：{p.unknownColumns.join('、')}</p>}
           {p.warnings.length > 0 && <details><summary>提醒 {p.warnings.length} 条</summary><ul>{p.warnings.slice(0, 100).map((w: any, i: number) => <li key={i}>第 {w.row} 行：{w.message}</li>)}</ul></details>}
           {p.errors.length > 0 && <>
-            <div className="table"><table className="cards"><thead><tr><th>行</th><th>列</th><th>内容</th><th>原因</th></tr></thead><tbody>{p.errors.slice(0, 200).map((e: any, i: number) => <tr key={i}><td data-l="行">{e.row}</td><td data-l="列">{e.column}</td><td data-l="内容">{e.value || '空'}</td><td>{e.message}</td></tr>)}</tbody></table></div>
+            <div className="table-box"><table className="cards"><thead><tr><th>行</th><th>列</th><th>内容</th><th>原因</th></tr></thead><tbody>{p.errors.slice(0, 200).map((e: any, i: number) => <tr key={i}><td data-l="行">{e.row}</td><td data-l="列">{e.column}</td><td data-l="内容">{e.value || '空'}</td><td>{e.message}</td></tr>)}</tbody></table></div>
             {p.errors.length > 200 && <p className="dim">只列出前 200 处，共 {p.errors.length} 处。</p>}
             <Check label="跳过有错误的行，只写入正确的" checked={o.skip} onChange={(e) => setO({ ...o, skip: e.target.checked })} /></>}
           {p.people === 0 && !p.errors.length && <Empty>没有新的内容要写入。</Empty>}

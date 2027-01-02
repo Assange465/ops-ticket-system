@@ -3,7 +3,7 @@ import { Link, NavLink, Navigate, Route, Routes, useNavigate, useParams, useSear
 import { useAction, useApi } from '../api.ts';
 import { fmt } from '../format.ts';
 import { useSession } from '../session.tsx';
-import { Button, Check, Empty, ErrorNote, Input, Loading, Pager, Select } from '../ui.tsx';
+import { btn, Button, Check, Empty, ErrorNote, Input, Loading, Pager, Select } from '../ui.tsx';
 import { CaseDialog, Files, ImportDialog, SopDialog } from './knowledge/forms.tsx';
 import { Row } from './Ticket.tsx';
 
@@ -41,7 +41,7 @@ function List({ what }: { what: 'sops' | 'cases' }) {
     <>
       <div className="head"><h1>SOP 和故障库</h1>
         <div className="row">
-          <a className="btn" href={`/api/knowledge/export/${what}`}>导出全部</a>
+          <a className={btn()} href={`/api/knowledge/export/${what}`}>导出全部</a>
           {s.can.knowledge && <><Button onClick={() => setDialog(<ImportDialog kind={sop ? 'sop' : 'case'} onClose={close} />)}>从表格导入</Button>
             <Button kind="primary" onClick={() => setDialog(sop ? <SopDialog kinds={data?.kinds ?? []} onDone={(id) => go(`/knowledge/sops/${id}`)} onClose={close} /> : <CaseDialog onDone={(id) => go(`/knowledge/cases/${id}`)} onClose={close} />)}>{sop ? '新增 SOP' : '新增案例'}</Button></>}
         </div></div>
@@ -50,7 +50,7 @@ function List({ what }: { what: 'sops' | 'cases' }) {
         <form className="row" onSubmit={(e) => { e.preventDefault(); set('q', text.trim()); }}>
           <input type="search" className="grow" aria-label="搜索" placeholder={sop ? '标题、正文、附件里的文字' : '标题、现象、处理办法、附件里的文字'} maxLength={200} value={text} onChange={(e) => { setText(e.target.value); if (!e.target.value) set('q', ''); }} />
           <Button type="submit">搜索</Button></form>
-        <div className="grid filters">
+        <div className="form-grid filters">
           {sop ? <Select label="类型" {...sel('kind')}><option value="">全部</option>{(data?.kinds ?? []).map((k: string) => <option key={k}>{k}</option>)}</Select>
             : <><Select label="状态" {...sel('state')}><option value="">全部</option><option value="open">处理中</option><option value="solved">已解决</option></Select>
               <Select label="等级" {...sel('level')}><option value="">全部</option>{['P1', 'P2', 'P3', 'P4'].map((x) => <option key={x}>{x}</option>)}</Select></>}
@@ -92,7 +92,7 @@ function SopPage() {
     <>
       <Link to="/knowledge/sops">返回列表</Link>
       <div className="head"><h1>{d.title}</h1><div className="row">
-        <a className="btn" href={`/api/knowledge/export/sops?id=${d.id}`}>导出</a>
+        <a className={btn()} href={`/api/knowledge/export/sops?id=${d.id}`}>导出</a>
         {s.can.knowledge && !old && <><Button busy={a.busy} onClick={() => void a.run('POST', `/knowledge/sops/${d.id}/active`, { active: !d.active })}>{d.active ? '停用' : '启用'}</Button><Button kind="primary" onClick={() => setEditing(true)}>修改并发布新版本</Button></>}
       </div></div>
       <p className="row"><span className="tag">{d.kind}</span><span>第 {d.version} 版，{d.createdByName} {fmt(d.createdAt)}</span><Off on={d.active} /></p>

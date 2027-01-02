@@ -113,7 +113,7 @@ export function Checklists() {
           <Button kind="primary" onClick={() => setEditing({})}>新建模板</Button>
         </Empty>
       ) : (
-        <div className="table">
+        <div className="table-box">
           <table className="cards">
             <thead>
               <tr>
@@ -372,7 +372,7 @@ function TemplateDialog({
         )}
         {localError && <div className="note bad" role="alert">{localError}</div>}
 
-        <div className="grid">
+        <div className="form-grid">
           <Input label="模板名称" required maxLength={100} wide value={name} onChange={(e) => setName(e.target.value)} />
           <Input label="适用厂商" maxLength={50} list="cl-vendors" hint="不填表示所有厂商，不区分大小写" value={vendor} onChange={(e) => setVendor(e.target.value)} />
           <datalist id="cl-vendors">{(cat.vendors ?? []).map((v: string) => <option key={v} value={v} />)}</datalist>
@@ -429,7 +429,7 @@ function TemplateDialog({
                     <Button kind="danger" disabled={items.length <= 1} onClick={() => removeItem(it.uid)}>删除</Button>
                   </div>
                 </div>
-                <div className="grid">
+                <div className="form-grid">
                   <Input
                     label="检查内容"
                     required

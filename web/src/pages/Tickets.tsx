@@ -8,7 +8,7 @@ import { useSession } from '../session.tsx';
 import { usePhone } from '../ticket/usePhone.ts';
 import { StatusInfo } from '../StatusBar.tsx';
 import { TicketRows, TicketTable } from '../tickets.tsx';
-import { Button, Check, Empty, ErrorNote, Input, Loading, Pager, Select, slaUrgency } from '../ui.tsx';
+import { btn, Button, Check, Empty, ErrorNote, Input, Loading, Pager, Select, slaUrgency } from '../ui.tsx';
 import { chipsOf, cleanText, hasFilter, needsNames, queryOf, same, VISIT_IN, without, type Names, type Query } from '../views/filters.ts';
 import { ManyPick } from '../views/ManyPick.tsx';
 import { useViews } from '../views/useViews.ts';
@@ -72,7 +72,7 @@ export function Tickets() {
       <div className="bar">
         {views.data ? <ViewBar views={views.data} active={view?.key ?? ''} /> : <span className="tabs" />}
         <div className="bar-filters">{views.data && <Button kind="quiet" className="link" onClick={() => setManage(true)}>管理视图</Button>}<a className="link" href={'/api/export?' + new URLSearchParams(q)}>导出</a></div>
-        {s.can.create && <Link className="btn primary" to="/tickets/new">建单</Link>}
+        {s.can.create && <Link className={btn('primary')} to="/tickets/new">建单</Link>}
       </div>
       <div className="filter-strip">
         <Filters q={q} put={put} order={order} phone={phone} search={<input type="search" aria-label="搜索" placeholder="搜索单号、SN、机房、备件" title="单号、SR、SN、故障、机房、工程师、备件、处理记录都能搜" value={text} onChange={(e) => setText(e.target.value)} />} />
@@ -120,7 +120,7 @@ function Filters({ q, put, order, phone, search }: { q: Query; put: (patch: Quer
   const basic = <>{many('status', '状态', Object.entries(STATUS))}{many('waitingOn', '在等', WAITING)}{many('sla', 'SLA', Object.entries(SLA))}</>;
   const checks = <div className="row"><Check label="未结单" {...on('open')} /><Check label="只看我的" {...on('mine')} /><Check label="卡单和转单" {...on('stuck')} /></div>;
   const more = (
-    <div className="grid filters">
+    <div className="form-grid filters">
       <Select label="上门日期" value={custom ? 'custom' : q.visitIn ?? ''} onChange={(e) => { const v = e.target.value; setDays(v === 'custom'); put({ visitIn: v === 'custom' ? '' : v, visitFrom: '', visitTo: '' }); }}>
         <option value="">全部</option>{Object.entries(VISIT_IN).map(([k, v]) => <option key={k} value={k}>{v}</option>)}<option value="custom">自己选日期</option></Select>
       {custom && <><Input label="上门从" type="date" {...sel('visitFrom')} /><Input label="上门到" type="date" {...sel('visitTo')} /></>}
@@ -132,6 +132,6 @@ function Filters({ q, put, order, phone, search }: { q: Query; put: (patch: Quer
         <Select label="厂商" {...sel('vendor')}><option value="">全部</option>{cat.vendors.map((v: string) => <option key={v}>{v}</option>)}</Select></>}
       <Input label="报修日期从" type="date" {...sel('from')} /><Input label="到" type="date" {...sel('to')} />
     </div>);
-  if (phone) return <>{search}<details><summary>筛选和排序</summary><div className="stack"><div className="grid filters">{order}{basic}</div>{checks}{more}</div></details></>;
+  if (phone) return <>{search}<details><summary>筛选和排序</summary><div className="stack"><div className="form-grid filters">{order}{basic}</div>{checks}{more}</div></details></>;
   return <div className="filter-line">{search}{basic}{order}{checks}<details open={n > 0 || undefined}><summary>更多筛选{n > 0 && `（${n}）`}</summary>{more}</details></div>;
 }

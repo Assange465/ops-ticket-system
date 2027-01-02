@@ -1,15 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import { useMutationState, useQueryClient } from '@tanstack/react-query';
-import { Link, Navigate, Route, Routes, useNavigate } from 'react-router';
+import { PlusIcon } from 'lucide-react';
+import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router';
 import { api, useApi } from './api.ts';
-import { fmt, ROLE, setTimezone } from './format.ts';
+import { Sidebar, SidebarProvider, SidebarTrigger } from './components/ui/sidebar.tsx';
+import { fmt, setTimezone } from './format.ts';
 import { LeaveGuard } from './LeaveGuard.tsx';
-import { Menu } from './nav.tsx';
-import { clearRecent, QuickFind } from './QuickFind.tsx';
+import { FindButton, QuickFind } from './QuickFind.tsx';
 import { useScrollMemory } from './scroll.ts';
 import { SessionContext, useLiveUpdates, useSession, type Session } from './session.tsx';
+import { pageAt, Side } from './Side.tsx';
 import { Clocks, StatusSlot } from './StatusBar.tsx';
-import { Button, Loading, Toasts } from './ui.tsx';
+import { btn, Dialog, Loading, Toasts } from './ui.tsx';
 import { Access } from './pages/Access.tsx';
 import { SiteEntries } from './pages/SiteEntries.tsx';
 import { Admin } from './pages/Admin.tsx';
@@ -78,7 +80,9 @@ function Shell() {
   const s = useSession();
   const r = s.user.roles;
   const office = r.some((x) => x !== 'l1');
+  const { pathname } = useLocation();
   const [slot, setSlot] = useState<HTMLElement | null>(null);
+  const [notices, setNotices] = useState(false);
   useLiveUpdates();
   useScrollMemory();
   const nav: [string, string, boolean][] = [
@@ -100,15 +104,22 @@ function Shell() {
     ['/checklists', '检查清单', s.can.manage],
     ['/admin', '设置', s.can.manage],
   ];
+  const pages = nav.filter((n) => n[2]).map(([to, label]) => ({ to, label }));
+  const here = pageAt(pathname, pages);
   return (
-    <div className="shell">
+    <SidebarProvider className="h-full">
       <a className="skip" href="#main">跳到正文</a>
-      <header className="topbar">
-        <Link to="/" className="brand">运维工单</Link>
-        <Menu items={nav.filter((n) => n[2]).map(([to, label]) => ({ to, label }))} />
-        <div className="topbar-end"><QuickFind pages={[...nav.filter((n) => n[2]).map(([to, label]) => ({ to, label })), ...(s.can.create ? [{ to: '/tickets/new', label: '建单' }] : []), { to: '/api-access', label: 'API 和 AI 接入' }]} /><Notices /><Account /></div>
-      </header>
-      <main id="main" tabIndex={-1}>
+      <Sidebar><Side pages={pages} onNotices={() => setNotices(true)} /></Sidebar>
+      <div data-slot="frame" className="flex h-full flex-1 flex-col bg-canvas">
+        <header data-slot="topbar" className="flex h-(--top) shrink-0 items-center gap-field border-b pr-panel pl-panel max-lg:gap-tie max-lg:pr-cell max-lg:pl-cell">
+          <SidebarTrigger className="lg:hidden" />
+          <p className="flex shrink-0 items-center gap-item font-semibold whitespace-nowrap"><here.icon aria-hidden className="size-4 text-muted-foreground max-lg:hidden" strokeWidth={1.75} />{here.label}</p>
+          <Clocks className="flex-1 max-lg:hidden" />
+          <FindButton className="shrink-0 max-lg:hidden" />
+          {pathname === '/workbench' && s.can.create && <Link className={btn('primary', 'max-lg:hidden')} to="/tickets/new"><PlusIcon />建单</Link>}
+          <span className="ml-auto truncate pr-cell text-muted-foreground lg:hidden">{s.user.name}</span>
+        </header>
+        <main id="main" tabIndex={-1} className="relative flex flex-1 flex-col overflow-auto outline-none *:shrink-0">
         <StatusSlot value={slot}><Routes>
           <Route path="/" element={<Navigate to={homeFor(s)} replace />} />
           <Route path="/workbench" element={<Workbench />} />
@@ -136,52 +147,32 @@ function Shell() {
           <Route path="/password" element={<ChangePassword onDone={() => history.back()} />} />
           <Route path="*" element={<div className="empty"><p>没有这个页面</p><Link to="/">回到首页</Link></div>} />
         </Routes></StatusSlot>
-      </main>
-      <footer className="statusbar"><div ref={setSlot} className="status-info" /><Clocks /></footer>
-    </div>
+        </main>
+        <footer className="flex min-h-9 shrink-0 items-center border-t px-box py-tie text-xs text-muted-foreground has-[>:empty]:hidden"><div ref={setSlot} className="flex flex-wrap gap-x-field [&_b]:text-foreground" /></footer>
+      </div>
+      <QuickFind pages={[...pages, ...(s.can.create ? [{ to: '/tickets/new', label: '建单' }] : []), { to: '/api-access', label: 'API 和 AI 接入' }]} />
+      {notices && <Notices office={office} onClose={() => setNotices(false)} />}
+    </SidebarProvider>
   );
 }
 
-function Notices() {
-  const { data, refetch } = useApi('/notifications');
-  const [open, setOpen] = useState(false);
+/** 看过就算已读：关掉窗口或点开一条的时候记下 */
+function Notices({ office, onClose }: { office: boolean; onClose: () => void }) {
+  const { data, error, refetch } = useApi('/notifications');
   const go = useNavigate();
-  const read = async () => {
-    if (data?.unread && data.rows[0]) { await api('POST', '/notifications/read', { upTo: data.rows[0].id }).catch(() => {}); void refetch(); }
+  const close = () => {
+    if (data?.unread && data.rows[0]) void api('POST', '/notifications/read', { upTo: data.rows[0].id }).catch(() => {}).then(() => refetch());
+    onClose();
   };
   return (
-    <div className="pop-host">
-      <Button kind="quiet" aria-expanded={open} onClick={() => { if (open) void read(); setOpen(!open); }}>通知{data?.unread > 0 && <b className="count num">{data.unread}</b>}</Button>
-      {open && (
-        <div className="pop notices">
-          <div className="row spread"><b>通知</b><Button kind="quiet" onClick={() => { void read(); setOpen(false); }}>关闭</Button></div>
-          {!data?.rows.length && <p className="dim">还没有通知</p>}
-          <ul>{data?.rows.map((n: any) => (
-            <li key={n.id} className={n.readAt ? '' : 'unread'}>
-              <button type="button" onClick={() => { void read(); setOpen(false); if (n.ticketId) go(`/tickets/${n.ticketId}`); else if (n.body.includes('待办')) go('/'); }}>{n.body}<small>{fmt(n.createdAt)}</small></button>
-            </li>))}</ul>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function Account() {
-  const s = useSession();
-  const qc = useQueryClient();
-  const [open, setOpen] = useState(false);
-  return (
-    <div className="pop-host">
-      <Button kind="quiet" aria-expanded={open} onClick={() => setOpen(!open)}>{s.user.name}</Button>
-      {open && (
-        <div className="pop">
-          <p className="dim">{s.user.roles.map((r) => ROLE[r]).join('、')}</p>
-          <Link to="/password" onClick={() => setOpen(false)}>修改密码</Link>
-          {(s.settings.apiAccess !== 'off' || s.can.manage) && <Link to="/api-access" onClick={() => setOpen(false)}>API 和 AI 接入</Link>}
-          <a href={s.settings.sourceUrl} target="_blank" rel="noreferrer noopener">源代码（AGPL-3.0）</a>
-          <Button onClick={async () => { await api('POST', '/logout').catch(() => {}); clearRecent(); qc.clear(); location.assign('/'); }}>退出登录</Button>
-        </div>
-      )}
-    </div>
+    <Dialog title="通知" dirty={false} onClose={close}>
+      {!data ? <Loading error={error} retry={refetch} /> : !data.rows.length ? <p className="text-muted-foreground">还没有通知</p> : (
+        <ul className="-mx-cell">{data.rows.map((n: any) => (
+          <li key={n.id} className="border-b last:border-0">
+            <button type="button" className="flex min-h-11 w-full items-start gap-item rounded-md p-cell text-left outline-none hover:bg-muted active:bg-segment focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+              onClick={() => { close(); if (n.ticketId) void go(`/tickets/${n.ticketId}`); else if (n.body.includes('待办')) void go(office ? '/workbench?tab=todo' : '/field'); }}>
+              <span className={`flex-1 ${n.readAt ? '' : 'font-semibold'}`}>{n.body}<small className="block font-normal">{fmt(n.createdAt)}</small></span>{!n.readAt && <small className="shrink-0">未读</small>}</button>
+          </li>))}</ul>)}
+    </Dialog>
   );
 }

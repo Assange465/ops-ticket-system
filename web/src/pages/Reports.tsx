@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router';
 import { useApi } from '../api.ts';
 import { hours } from '../crewData.ts';
 import { addDays, today } from '../format.ts';
-import { Button, ErrorNote, Input, Loading, Select, toast } from '../ui.tsx';
+import { btn, Button, ErrorNote, Input, Loading, Select, toast } from '../ui.tsx';
 import { copyText } from '../copy.ts';
 import './reports.css';
 
@@ -63,7 +63,7 @@ function ChartCard({
           </div>
         </>
       ) : (
-        <div className="table">{table}</div>
+        <div className="table-box">{table}</div>
       )}
     </section>
   );
@@ -153,7 +153,7 @@ function WeeklyVolumeChart({ weeks }: { weeks: WeekStat[] }) {
                       width={barW}
                       height={h}
                       rx={3}
-                      fill="var(--brand)"
+                      fill="var(--rack)"
                     />
                     <text
                       x={cx}
@@ -273,7 +273,7 @@ function WeeklySlaChart({ weeks }: { weeks: WeekStat[] }) {
                   key={idx}
                   points={pts}
                   fill="none"
-                  stroke="var(--brand)"
+                  stroke="var(--ink)"
                   strokeWidth="2.5"
                   strokeLinejoin="round"
                   strokeLinecap="round"
@@ -305,7 +305,7 @@ function WeeklySlaChart({ weeks }: { weeks: WeekStat[] }) {
                           fill="transparent"
                           opacity={0}
                         />
-                        <circle cx={cx} cy={cy} r={4.5} fill="var(--brand)" />
+                        <circle cx={cx} cy={cy} r={4.5} fill="var(--ink)" />
                         <text
                           x={cx}
                           y={Math.max(14, cy - 9)}
@@ -471,7 +471,7 @@ export function Reports() {
     <>
       <div className="head">
         <h1>统计</h1>
-        <div className="row"><a className="btn" href={'/api' + queryUrl.replace('/stats?', '/stats/export?')}>导出 Excel</a>
+        <div className="row"><a className={btn()} href={'/api' + queryUrl.replace('/stats?', '/stats/export?')}>导出 Excel</a>
           <Button onClick={() => void handleCopy()} disabled={!data}>复制文字汇总</Button></div>
       </div>
 

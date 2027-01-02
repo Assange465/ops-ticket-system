@@ -7,19 +7,20 @@ import { Button, Check, ErrorNote, toast } from '../ui.tsx';
 import { autoNext, markDone, readBatch, setAutoNext, upcoming, type Batch } from './batch.ts';
 import { said, stepDone, tasksOf } from './tasks.ts';
 
+/** pane：在工作台右边打开，列表就在旁边，不用“返回列表” */
+export interface Nav { batch: Batch | null; open: (to: number) => void; back: () => void; pane?: boolean }
 /** 这张工单在哪个列表里，怎么去上一张、下一张和回列表 */
-export function useBatch(id: number) {
+export function useBatch(id: number): Nav {
   const loc = useLocation();
   const go = useNavigate();
   const batch = readBatch((loc.state as any)?.batch, id);
   return {
     batch,
     /** 替换当前这一条浏览记录，这样后退总是回到列表 */
-    open: (to: number) => go(`/tickets/${to}`, { replace: true, state: { batch: batch!.key, step: true } }),
-    back: () => (window.history.state?.idx > 0 ? go(-1) : go(batch!.back, { replace: true })),
+    open: (to) => void go(`/tickets/${to}`, { replace: true, state: { batch: batch!.key, step: true } }),
+    back: () => void (window.history.state?.idx > 0 ? go(-1) : go(batch!.back, { replace: true })),
   };
 }
-type Nav = ReturnType<typeof useBatch>;
 
 /** 最上面一行：待审核 第 3 / 12 张 */
 export function BatchBar({ id, nav }: { id: number; nav: Nav }) {
@@ -28,12 +29,12 @@ export function BatchBar({ id, nav }: { id: number; nav: Nav }) {
   if (!b) return null;
   const at = b.ids.indexOf(id);
   return (
-    <nav className="batch" aria-label="这一批工单">
-      <span className="grow"><b>{b.from}</b> 第 {at + 1} / {b.ids.length} 张</span>
+    <nav className="flex flex-wrap items-center gap-item border-b px-panel py-cell max-md:px-cell" aria-label="这一批工单">
+      <span className="flex-1 whitespace-nowrap"><b>{b.from}</b> 第 {at + 1} / {b.ids.length}<span className="max-md:sr-only"> 张</span></span>
       {auto && <Check label="处理完自动打开下一张" checked onChange={() => { setAutoNext(false); setAuto(false); }} />}
       <Button disabled={at === 0} onClick={() => nav.open(b.ids[at - 1]!)}>上一张</Button>
       <Button disabled={at === b.ids.length - 1} onClick={() => nav.open(b.ids[at + 1]!)}>下一张</Button>
-      <Button onClick={nav.back} aria-label="返回列表"><span>返回<span className="wide-only">列表</span></span></Button>
+      <Button onClick={nav.back} aria-label="返回列表">返回<span className="-ml-item max-md:hidden">列表</span></Button>
     </nav>
   );
 }
@@ -107,12 +108,12 @@ export function NextOne({ t, nav, done, undo }: { t: any; nav: Nav; done: string
     return () => clearTimeout(timer);
   }, [found]);
   return (
-    <div className="done-step">
+    <div className="flex flex-col gap-item rounded-lg bg-success-muted p-box">
       <p role="status"><b>✓ {done}。</b>{found === 'none' ? '这一批都处理完了。' : found ? <>下一张：{found.title}</> : !error && '正在找下一张…'}</p>
       {error && <ErrorNote error={error} />}
       <div className="row">
-        {error ? <><Button kind="primary" onClick={() => setAgain((n) => n + 1)}>重试</Button><Button onClick={nav.back}>返回列表</Button></>
-          : found === 'none' ? <Button ref={btn} kind="primary" onClick={nav.back}>返回列表</Button>
+        {error ? <><Button kind="primary" onClick={() => setAgain((n) => n + 1)}>重试</Button>{!nav.pane && <Button onClick={nav.back}>返回列表</Button>}</>
+          : found === 'none' ? !nav.pane && <Button ref={btn} kind="primary" onClick={nav.back}>返回列表</Button>
           : found && <Button ref={btn} kind="primary" onClick={() => nav.open(found.id)}>打开下一张</Button>}
         {undo && <Button kind="quiet" busy={undo.busy} onClick={undo.run}>撤销</Button>}
         {found && found !== 'none' && <Check label="以后处理完自动打开下一张" checked={auto} onChange={(e) => { setAutoNext(e.target.checked); setAuto(e.target.checked); }} />}</div>

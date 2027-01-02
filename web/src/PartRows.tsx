@@ -9,7 +9,7 @@ export const partsBody = (rows: PartRow[]) => rows.filter((p) => p.name.trim()).
 export function PartRows({ rows, onChange }: { rows: PartRow[]; onChange: (rows: PartRow[]) => void }) {
   const put = (i: number, patch: Partial<PartRow>) => onChange(rows.map((p, n) => (n === i ? { ...p, ...patch } : p)));
   return rows.map((p, i) => (
-    <div className="grid part" key={p.key}>
+    <div className="form-grid part" key={p.key}>
       <Input label="备件名称" required maxLength={100} value={p.name} onChange={(e) => put(i, { name: e.target.value })} />
       <Input label="PN" maxLength={100} value={p.pn} onChange={(e) => put(i, { pn: e.target.value })} />
       <Input label="数量" type="number" min={1} max={999} required value={p.qty} onChange={(e) => put(i, { qty: e.target.value })} />

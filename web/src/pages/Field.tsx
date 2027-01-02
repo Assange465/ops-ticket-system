@@ -12,7 +12,7 @@ import { useSession } from '../session.tsx';
 import { Missing, pickIds, stepText, usePick, useStep } from '../ticket/field.tsx';
 import { More } from '../ticket/More.tsx';
 import { takeable } from '../ticket/tasks.ts';
-import { Button, Empty, ErrorNote, Loading, Sla, slaUrgency } from '../ui.tsx';
+import { btn, Button, Empty, ErrorNote, Loading, Sla, slaUrgency } from '../ui.tsx';
 import { AccessFor } from '../AccessFor.tsx';
 import { VendorAnalysis } from '../VendorAnalysis.tsx';
 import { VisitChecklist } from '../VisitChecklist.tsx';
@@ -44,7 +44,7 @@ export function Field() {
   return (
     <div className="sheet field-page">
       <h1 className="sr-only">我的上门</h1>
-      {s.user.roles.every((r) => r === 'l1') && <ManualTodos />}
+      {s.user.roles.every((r) => r === 'l1') && <div className="border-b p-cell"><ManualTodos /></div>}
       {!rows.length && <Empty>现在没有派给你的上门</Empty>}
       {keys.map((k) => <section key={k} className="day"><h2>{/^\d/.test(k) ? `${k.slice(5)} ${weekday(k)}` : k}</h2>
         {groups.get(k)!.map((r) => <Card key={r.id} r={r} day={/^\d|今天/.test(k)} open={open === r.id} toggle={() => setOpen(open === r.id ? null : r.id)} />)}</section>)}
@@ -129,7 +129,7 @@ function Steps({ t, v, open, close, refresh }: { t: any; v: any; open: (d: React
             {v.status === 'planned' && v.engineerId && <Button onClick={() => open(<ArriveDialog t={t} visit={v} onClose={close} />)}>补登到场</Button>}
             {v.arrivedAt && v.reviewStatus !== 'approved' && <Button onClick={() => open(<TimesDialog t={t} visit={v} onClose={close} />)}>更正时间</Button>}
             {t.allowed.requestPart && <Button onClick={() => open(<PartDialog t={t} onClose={close} />)}>申请备件</Button>}
-            <Link className="btn" to={`/tickets/${t.id}`}>查看完整工单</Link><Button onClick={refresh}>刷新</Button>
+            <Link className={btn()} to={`/tickets/${t.id}`}>查看完整工单</Link><Button onClick={refresh}>刷新</Button>
           </More></div>
       </div>
     </>
