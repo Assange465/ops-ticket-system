@@ -16,8 +16,11 @@
 | `server/src/routes/` | HTTP 接口 |
 | `server/src/open/` | 给外部程序和 AI 用的接口：REST、OpenAPI 和 MCP，见 `docs/api.md` |
 | `server/migrations/` | 数据库结构。已发布的文件不能改，只能新增 |
-| `web/src/` | 网页。公共控件在 `ui.tsx`，请求在 `api.ts`，时间和文字在 `format.ts` |
+| `web/src/` | 网页。公共控件在 `ui.tsx` 和 `components/ui/`，卡片在 `Cards.tsx`，图在 `visual.tsx`，请求在 `api.ts`，时间和文字在 `format.ts` |
+| `web/src/styles.css` | 颜色、字号、圆角和间距。用 Tailwind CSS。还没改成新样子的页面，类名在 `pages.css` |
+| `web/src/board.ts` | 工作台清单怎么分组、每张写什么。没有界面，测试直接用 |
 | `docs/usage-logic.md` | 使用逻辑和外观的统一做法，工单页各部分放在哪里 |
+| `docs/third-party.md` | 用到的别人的作品和许可。新增依赖或参考别人的代码时写进去 |
 | `docs/modules/` | 各模块的任务说明 |
 
 ## 不能违反的规则
