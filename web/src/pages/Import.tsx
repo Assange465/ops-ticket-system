@@ -4,7 +4,7 @@ import { api, ApiError, useApi } from '../api.ts';
 import { FIELD } from '../dialogs.tsx';
 import { fmt, PART, STATUS } from '../format.ts';
 import { useSession } from '../session.tsx';
-import { Button, Check, ErrorNote, Input, Select, toast } from '../ui.tsx';
+import { btn, Button, Check, ErrorNote, Input, Select, toast } from '../ui.tsx';
 import { BatchesTab } from './import/BatchesTab.tsx';
 import { CompareTab } from './import/CompareTab.tsx';
 import { MultiImport } from './import/MultiImport.tsx';
@@ -255,7 +255,7 @@ export function ImportPage() {
     <>
       <div className="head">
         <h1>数据迁移与导入</h1>
-        <a className="btn" href="/api/export">导出工单 (CSV)</a>
+        <a className={btn()} href="/api/export">导出工单 (CSV)</a>
       </div>
 
       <nav className="tabs" aria-label="导入功能">
@@ -297,7 +297,7 @@ export function ImportPage() {
             )}
           </div>
           {preview && preview.sheets.length > 1 && (
-            <div className="grid">
+            <div className="form-grid">
               <Select
                 label="选择工作表"
                 value={sheet}
@@ -314,7 +314,7 @@ export function ImportPage() {
               </Select>
             </div>
           )}
-          <div className="grid">
+          <div className="form-grid">
             <Select
               label="12/05/2026 这类日期怎么读"
               value={dateOrder}
@@ -364,7 +364,7 @@ export function ImportPage() {
             </span>
           </div>
           <div className="row">
-            <Link className="btn primary" to="/tickets">查看工单列表</Link>
+            <Link className={btn('primary')} to="/tickets">查看工单列表</Link>
             <Button onClick={() => setTab('batches')}>查看导入记录</Button>
             <Button onClick={resetAll}>继续导入其他文件</Button>
           </div>
@@ -398,7 +398,7 @@ export function ImportPage() {
           <details open={!preview.hasSr || preview.missingMappedColumns.length > 0}>
             <summary><b>列对应设置与模板</b>（共 {preview.columns.length} 列）</summary>
             <div className="stack" style={{ marginTop: 12 }}>
-              <div className="grid">
+              <div className="form-grid">
                 <Select label="选用已保存模板" value={templateId} onChange={(e) => applyTemplate(e.target.value)}>
                   <option value="">不选用模板（自动识别）</option>
                   {templates.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
@@ -414,7 +414,7 @@ export function ImportPage() {
                   </Button>
                 )}
               </div>
-              <div className="table">
+              <div className="table-box">
                 <table className="cards">
                   <thead><tr><th>表头</th><th>对应字段</th><th>前 3 个非空值</th></tr></thead>
                   <tbody>
@@ -445,7 +445,7 @@ export function ImportPage() {
             </div>
           </details>
 
-          <div className="grid">
+          <div className="form-grid">
             <div className="panel">
               <div className="dim">表格行数</div>
               <strong style={{ fontSize: 'var(--xl)' }}>{preview.rows}</strong>
@@ -495,7 +495,7 @@ export function ImportPage() {
           {preview.updated.length > 0 && (
             <div className="stack">
               <h3>将更新的工单（{preview.updated.length}）</h3>
-              <div className="table">
+              <div className="table-box">
                 <table className="cards">
                   <thead><tr><th>SR</th><th>系统单号</th><th>变更明细</th></tr></thead>
                   <tbody>
@@ -522,7 +522,7 @@ export function ImportPage() {
           {preview.modified.length > 0 && (
             <div className="stack">
               <h3>跳过（需人工处理：{preview.modified.length}）</h3>
-              <div className="table">
+              <div className="table-box">
                 <table className="cards">
                   <thead><tr><th>SR</th><th>系统单号</th><th>原因</th></tr></thead>
                   <tbody>
@@ -543,7 +543,7 @@ export function ImportPage() {
           {preview.skipped.length > 0 && (
             <div className="stack">
               <h3>跳过的已有工单（{preview.skipped.length}）</h3>
-              <div className="table">
+              <div className="table-box">
                 <table>
                   <thead><tr><th>SR</th><th>系统单号</th></tr></thead>
                   <tbody>
@@ -563,7 +563,7 @@ export function ImportPage() {
           {preview.warnings.length > 0 && (
             <div className="stack">
               <h3>提醒（{preview.warnings.length}）</h3>
-              <div className="table">
+              <div className="table-box">
                 <table className="cards">
                   <thead><tr><th>行号</th><th>列名</th><th>说明</th></tr></thead>
                   <tbody>
@@ -586,7 +586,7 @@ export function ImportPage() {
               <div className="note warn" role="alert">
                 <span>发现 {preview.errors.length} 处错误。有 {preview.failed} 张工单会整张跳过，不会写入。</span>
               </div>
-              <div className="table">
+              <div className="table-box">
                 <table className="cards">
                   <thead><tr><th>行号</th><th>列名</th><th>原值</th><th>错误说明</th></tr></thead>
                   <tbody>

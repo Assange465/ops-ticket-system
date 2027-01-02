@@ -48,7 +48,7 @@ function List({ q, rows, add, heads, line, edit }: { q: any; rows?: any[]; add: 
   return (
     <>
       <div className="head">{rows.length > PAGE ? <Input label="搜索" type="search" placeholder="名称、编号、地区" value={text} onChange={(e) => { setText(e.target.value); setPage(1); }} /> : <span />}<Button kind="primary" onClick={() => setOpen({})}>{add}</Button></div>
-      {!found.length ? <Empty>{word ? '没有找到' : '还没有内容'}</Empty> : <div className="table"><table className="cards"><thead><tr>{heads.map((h) => <th key={h}>{h}</th>)}<th /></tr></thead>
+      {!found.length ? <Empty>{word ? '没有找到' : '还没有内容'}</Empty> : <div className="table-box"><table className="cards"><thead><tr>{heads.map((h) => <th key={h}>{h}</th>)}<th /></tr></thead>
         <tbody>{found.slice((at - 1) * PAGE, at * PAGE).map((x) => <tr key={x.id} className={x.active === false ? 'off' : ''}>{line(x).map((c, i) => <td key={i} data-l={i ? heads[i] : undefined}>{c}</td>)}<td><Button onClick={() => setOpen({ item: x })}>修改</Button></td></tr>)}</tbody></table></div>}
       {found.length > PAGE && <Pager page={at} size={PAGE} total={found.length} onPage={setPage} />}
       {open && edit(open.item, () => setOpen(null))}
@@ -67,7 +67,7 @@ function UserDialog({ u, onClose }: { u?: any; onClose: () => void }) {
   const save = async () => { const { password, ...b } = v; if (await a.run(u ? 'PATCH' : 'POST', u ? `/users/${u.id}` : '/users', { ...b, ...(password ? { password } : {}) })) onClose(); };
   return (
     <Dialog title={u ? `修改账号：${u.name}` : '新增账号'} onClose={onClose}><Form submit="保存" busy={a.busy} error={a.error} onSubmit={save}>
-      <div className="grid"><Input label="姓名" required maxLength={80} {...bind('name')} /><Input label="用户名" required autoCapitalize="none" autoComplete="off" {...bind('username')} /><Input label="地区" maxLength={50} {...bind('region')} /><Input label="电话" type="tel" maxLength={50} {...bind('phone')} /></div>
+      <div className="form-grid"><Input label="姓名" required maxLength={80} {...bind('name')} /><Input label="用户名" required autoCapitalize="none" autoComplete="off" {...bind('username')} /><Input label="地区" maxLength={50} {...bind('region')} /><Input label="电话" type="tel" maxLength={50} {...bind('phone')} /></div>
       <fieldset><legend>角色</legend><div className="row">{Object.entries(ROLE).map(([k, label]) => <Check key={k} label={label} checked={v.roles.includes(k)} onChange={(e) => set({ roles: e.target.checked ? [...v.roles, k] : v.roles.filter((r: string) => r !== k) })} />)}</div></fieldset>
       <Input label={u ? '重置密码' : '初始密码'} required={!u} minLength={10} autoComplete="new-password" hint={u ? '不改就留空。重置后，这个人需要重新登录并设置新密码。' : '至少 10 位。首次登录时会要求换成自己的密码。'} {...bind('password')} />
       {u && <Check label="启用。停用后立即退出登录，历史记录保留。" {...check('active')} />}
@@ -85,7 +85,7 @@ function Vendors() {
     <>
       <div><Button kind="primary" onClick={() => setOpen({})}>新增厂商</Button></div>
       {!rows.length ? <Empty>还没有厂商配置</Empty> : (
-        <div className="table">
+        <div className="table-box">
           <table className="cards">
             <thead><tr><th>厂商</th><th>单号叫法</th><th>二线审核</th><th>必传照片</th><th>SN 检查</th><th>自定义字段</th><th>项目数</th><th /></tr></thead>
             <tbody>
@@ -192,7 +192,7 @@ function VendorDialog({ vendor, onClose }: { vendor?: any; onClose: () => void }
     <Dialog title={isUpdate ? `修改厂商：${vendor.name}` : vendor ? `补充厂商配置：${vendor.name}` : '新增厂商'} onClose={onClose} wide>
       <Form submit="保存" busy={a.busy} error={a.error} onSubmit={save}>
         <div className="note">修改厂商审核设置不会让已经在“待审核”状态的历史工单自动通过；新建项目时会自动预填这里的关单平台。</div>
-        <div className="grid">
+        <div className="form-grid">
           <Input label="厂商名称" required maxLength={50} hint="改名时会同步更新关联项目" {...bind('name')} />
           <Input label="工单号叫法" required maxLength={30} placeholder="例如 SR 号、Case ID" {...bind('srLabel')} />
           <Input label="每月几号返还坏件" type="number" min={1} max={28} hint="到那天 09:00 提醒库管，不填就不提醒" {...bind('returnDay')} />
@@ -232,7 +232,7 @@ function VendorDialog({ vendor, onClose }: { vendor?: any; onClose: () => void }
                   <Button kind="danger" onClick={() => setFields((list) => list.filter((x) => x.uid !== f.uid))}>删除</Button>
                 </div>
               </div>
-              <div className="grid">
+              <div className="form-grid">
                 <Input label="键名（key）" required disabled={f.locked} maxLength={40} pattern="[a-z0-9_]+" placeholder="例如 access_no" hint={f.locked ? '创建后不能修改键名' : '只能用小写字母、数字和下划线'} value={f.key} onChange={(e) => updateField(f.uid, { key: e.target.value })} />
                 <Input label="显示名称" required maxLength={50} placeholder="例如 入室单号" value={f.label} onChange={(e) => updateField(f.uid, { label: e.target.value })} />
                 <Select label="填写时机" value={f.stage} onChange={(e) => updateField(f.uid, { stage: e.target.value as 'create' | 'finish' })}>
@@ -281,7 +281,7 @@ function CustomerDialog({ c, policies, onClose }: { c?: any; policies: any[]; on
   return (
     <Dialog title={c ? `修改客户：${c.name}` : '新增最终客户'} onClose={onClose}>
       <Form submit="保存" busy={a.busy} error={a.error} onSubmit={save}>
-        <div className="grid">
+        <div className="form-grid">
           <Input label="客户名称" required maxLength={100} {...bind('name')} />
           <Select label="SLA 规则" {...bind('slaPolicyId')} hint={c ? '改了以后只影响新建的工单，已有工单的截止时间不变' : '建单时按它算出 SLA 截止时间'}><option value="">不设置</option>{policies.map((p: any) => <option key={p.id} value={p.id}>{p.code}{p.note && `：${p.note}`}</option>)}</Select>
           <Input label="备注" maxLength={500} wide {...bind('note')} />
@@ -313,7 +313,7 @@ function ProjectDialog({ p, cat, onClose }: { p?: any; cat: any; onClose: () => 
   const save = async () => { if (await a.run(p ? 'PATCH' : 'POST', p ? `/projects/${p.id}` : '/projects', { ...v, endCustomerId: idOrNull(v.endCustomerId), slaPolicyId: idOrNull(v.slaPolicyId), tamId: idOrNull(v.tamId), closePlatforms: splitTags(v.closePlatforms), startsOn: v.startsOn || null, endsOn: v.endsOn || null })) onClose(); };
   return (
     <Dialog title={p ? '修改项目' : '新增项目'} onClose={onClose}><Form submit="保存" busy={a.busy} error={a.error} onSubmit={save}>
-      <div className="grid"><Input label="项目名称" required maxLength={100} {...bind('name')} /><Input label="编号" required maxLength={50} {...bind('code')} />
+      <div className="form-grid"><Input label="项目名称" required maxLength={100} {...bind('name')} /><Input label="编号" required maxLength={50} {...bind('code')} />
         <Input label="厂商" required maxLength={50} list="vendors" name="vendor" value={v.vendor} onChange={(e) => onVendorChange(e.target.value)} /><datalist id="vendors">{cat.vendors.map((x: string) => <option key={x} value={x} />)}</datalist>
         <Select label="最终客户" {...bind('endCustomerId')}><option value="">未指定</option>{customers.map((x: any) => <option key={x.id} value={x.id}>{x.name}{!x.active ? '（已停用）' : ''}</option>)}</Select>
         <Input label="国家地区" required maxLength={50} list="countries" {...bind('country')} /><Countries cat={cat} />
@@ -337,7 +337,7 @@ function SiteDialog({ x, cat, onClose }: { x?: any; cat: any; onClose: () => voi
   const { v, bind, check } = useFields({ code: x?.code ?? '', name: x?.name ?? '', country: x?.country ?? '', timezone: x?.timezone ?? s.settings.timezone, address: x?.address ?? '', contact: x?.contact ?? '', onsiteConfirmRequired: x?.onsiteConfirmRequired ?? true, workerChannel: x?.workerChannel ?? '', workerContact: x?.workerContact ?? '', active: x?.active ?? true });
   return (
     <Dialog title={x ? '修改机房' : '新增机房'} onClose={onClose}><Form submit="保存" busy={a.busy} error={a.error} onSubmit={async () => { if (await a.run(x ? 'PATCH' : 'POST', x ? `/sites/${x.id}` : '/sites', v)) onClose(); }}>
-      <div className="grid"><Input label="机房名称" required maxLength={100} {...bind('name')} /><Input label="编号" required maxLength={50} {...bind('code')} /><Input label="国家地区" required maxLength={50} list="countries" {...bind('country')} /><Countries cat={cat} />
+      <div className="form-grid"><Input label="机房名称" required maxLength={100} {...bind('name')} /><Input label="编号" required maxLength={50} {...bind('code')} /><Input label="国家地区" required maxLength={50} list="countries" {...bind('country')} /><Countries cat={cat} />
         <Input label="时区" required list="zones" hint="SLA 按这个时区计算" {...bind('timezone')} /><datalist id="zones">{Intl.supportedValuesOf('timeZone').map((z) => <option key={z} value={z} />)}</datalist>
         <Input label="地址" wide maxLength={300} {...bind('address')} /><Input label="驻场联系人" maxLength={200} {...bind('contact')} /><Input label="工人联系渠道" maxLength={200} {...bind('workerChannel')} /><Input label="工人联系人" maxLength={200} {...bind('workerContact')} /></div>
       <Check label="上门前需要驻场确认" {...check('onsiteConfirmRequired')} />{x && <Check label="启用" {...check('active')} />}
@@ -446,7 +446,7 @@ function PolicyDialog({ p, sites, onClose }: { p?: any; sites: any[]; onClose: (
     <Dialog title={p ? '修改 SLA 规则' : '新增 SLA 规则'} onClose={onClose}>
       <Form submit="保存" busy={a.busy} error={a.error} onSubmit={save}>
         {p && <div className="note">只影响之后建的工单。已有工单的截止时间不变。</div>}
-        <div className="grid">
+        <div className="form-grid">
           <Input label="名称" required maxLength={30} {...bind('code')} />
           <Select label="计算方式" {...bind('kind')}>{Object.entries(KIND).map(([k, x]) => <option key={k} value={k}>{x}</option>)}</Select>
           {v.kind !== 'none' && <Input label="数量" type="number" min={0} max={1000} required {...bind('amount')} />}
@@ -483,7 +483,7 @@ function PolicyDialog({ p, sites, onClose }: { p?: any; sites: any[]; onClose: (
         <Input label="说明" maxLength={200} {...bind('note')} />
         <fieldset>
           <legend>试算</legend>
-          <div className="grid">
+          <div className="form-grid">
             <Input label="报修时间" type="datetime-local" value={previewAt} onChange={(e) => setPreviewAt(e.target.value)} />
             <Select label="机房" value={previewSiteId} onChange={(e) => setPreviewSiteId(e.target.value)}>
               <option value="">请选择机房</option>
@@ -519,7 +519,7 @@ function Holidays() {
   if (!data) return <Loading error={error} retry={refetch} />;
   return (
     <div className="cols">
-      {!data.rows.length ? <Empty>还没有节假日。按工作日计算的 SLA 只会跳过周末。</Empty> : <div className="table"><table><thead><tr><th>日期</th><th>国家地区</th><th>名称</th><th /></tr></thead><tbody>{data.rows.map((h: any) => <tr key={h.country + h.day}><td className="num">{h.day}</td><td>{h.country}</td><td>{h.name}</td><td><Button kind="quiet" busy={a.busy} onClick={() => a.run('DELETE', `/holidays/${encodeURIComponent(h.country)}/${h.day}`)}>删除</Button></td></tr>)}</tbody></table></div>}
+      {!data.rows.length ? <Empty>还没有节假日。按工作日计算的 SLA 只会跳过周末。</Empty> : <div className="table-box"><table><thead><tr><th>日期</th><th>国家地区</th><th>名称</th><th /></tr></thead><tbody>{data.rows.map((h: any) => <tr key={h.country + h.day}><td className="num">{h.day}</td><td>{h.country}</td><td>{h.name}</td><td><Button kind="quiet" busy={a.busy} onClick={() => a.run('DELETE', `/holidays/${encodeURIComponent(h.country)}/${h.day}`)}>删除</Button></td></tr>)}</tbody></table></div>}
       <div className="panel"><Form submit="添加" busy={a.busy} error={a.error} onSubmit={save}>
         <Input label="国家地区" required maxLength={50} hint="要和机房的国家地区写法一致" {...bind('country')} />
         <Area label="日期和名称" required rows={6} placeholder={'2027-01-01 元旦\n2027-02-06 春节'} hint="每行一天，可以一次粘贴很多行" error={bad || undefined} {...bind('text')} /></Form>

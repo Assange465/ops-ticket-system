@@ -5,7 +5,7 @@ import { api, useAction, useApi, type ApiError } from '../api.ts';
 import { Form, ReasonDialog, timeOr, useFields } from '../form.tsx';
 import { fmt, inline, since, today, toInput } from '../format.ts';
 import { PrintList } from '../PrintList.tsx';
-import { Button, Check, Dialog, Empty, ErrorNote, Input, Loading, Pager, toast } from '../ui.tsx';
+import { btn, Button, Check, Dialog, Empty, ErrorNote, Input, Loading, Pager, toast } from '../ui.tsx';
 import { Row } from './Ticket.tsx';
 
 const STATE: Record<string, [string, string]> = { draft: ['还没寄出', 'warn'], shipped: ['已寄出，等签收', 'info'], signed: ['厂商已签收', 'ok'], cancelled: ['已取消', ''] };
@@ -26,7 +26,7 @@ function List() {
   if (!data) return <Loading error={error} retry={refetch} />;
   return (
     <>
-      <div className="head"><h1>返还厂商</h1><Link className="btn" to="/parts?tab=warehouse">回到备件</Link></div>
+      <div className="head"><h1>返还厂商</h1><Link className={btn()} to="/parts?tab=warehouse">回到备件</Link></div>
       <section className="panel"><header><h2>仓库里等着还的</h2></header>
         {!data.vendors.length && <p className="dim">没有等着还厂商的件。坏件交回仓库后会出现在这里。</p>}
         <ul className="lines">{data.vendors.map((v: any) => (
@@ -34,7 +34,7 @@ function List() {
             <Button kind="primary" onClick={() => setDialog(<CreateDialog vendor={v.name} onClose={() => setDialog(null)} />)}>建返还批次</Button></li>))}</ul></section>
       <div className="tabs" role="tablist">{[['', '全部批次'], ...Object.entries(STATE).map(([k, [label]]) => [k, label])].map(([k, label]) => <button key={k} type="button" role="tab" aria-selected={status === k} onClick={() => { setQ(k ? { status: k } : {}, { replace: true }); setPage(1); }}>{label}</button>)}</div>
       {!data.rows.length ? <Empty>还没有批次</Empty> : <>
-        <div className="table"><table className="cards"><thead><tr><th>批次</th><th>厂商</th><th>件数</th><th>状态</th><th>寄出</th><th>签收</th></tr></thead>
+        <div className="table-box"><table className="cards"><thead><tr><th>批次</th><th>厂商</th><th>件数</th><th>状态</th><th>寄出</th><th>签收</th></tr></thead>
           <tbody>{data.rows.map((b: any) => <tr key={b.id}><td><Link to={`/parts/returns/${b.id}`} className="mono">{b.number}</Link>{b.note && <div><small>{b.note}</small></div>}</td><td>{b.vendor}</td><td data-l="件数">{b.items}</td><td><State value={b.status} /></td>
             <td data-l="寄出">{b.shippedAt ? <>{fmt(b.shippedAt)}<div><small>{b.trackingNo}</small></div></> : b.plannedOn ? <small>计划 {b.plannedOn}</small> : ''}</td><td data-l="签收">{b.signedAt && <>{fmt(b.signedAt)}<div><small>{b.signedBy}</small></div></>}</td></tr>)}</tbody></table></div>
         <Pager page={data.page} size={data.size} total={data.total} onPage={setPage} /></>}
@@ -61,7 +61,7 @@ function CreateDialog({ vendor, batch, onClose }: { vendor: string; batch?: any;
   return (
     <Dialog title={batch ? `往 ${batch.number} 里加件` : `还给 ${vendor}`} onClose={onClose} wide>
       <Form submit={batch ? `加入 ${picked.length} 件` : `建批次，共 ${picked.length} 件`} busy={a.busy || !picked.length || picked.length > 500} error={a.error} onSubmit={save}>
-        <div className="grid"><Input label="截止日期" type="date" hint="只列出这天以前入库的件" {...bind('until')} />{!batch && <><Input label="计划返还日期" type="date" {...bind('plannedOn')} /><Input label="备注" maxLength={500} {...bind('note')} /></>}</div>
+        <div className="form-grid"><Input label="截止日期" type="date" hint="只列出这天以前入库的件" {...bind('until')} />{!batch && <><Input label="计划返还日期" type="date" {...bind('plannedOn')} /><Input label="备注" maxLength={500} {...bind('note')} /></>}</div>
         {picked.length > 500 && <div className="note warn">一个批次最多 500 件，现在选了 {picked.length} 件，请调整截止日期或去掉一些。</div>}
         {!list.data ? <Loading error={list.error} /> : !rows.length ? <Empty>这个日期以前没有待还的件</Empty> : <>
           <Check label={`全选（${rows.length} 件）`} checked={!off.size || !rows.some((r) => off.has(r.id))} onChange={(e) => setOff(e.target.checked ? new Set() : new Set(rows.map((r) => r.id)))} />
@@ -84,7 +84,7 @@ function Batch({ id }: { id: number }) {
   const missing = b.status === 'signed' ? b.items.filter((x: any) => !x.live) : [];
   return (
     <>
-      <div className="head"><div><h1>{b.vendor}返还 <span className="mono">{b.number}</span></h1></div><Link className="btn" to="/parts/returns">所有批次</Link></div>
+      <div className="head"><div><h1>{b.vendor}返还 <span className="mono">{b.number}</span></h1></div><Link className={btn()} to="/parts/returns">所有批次</Link></div>
       <section className="panel stack">
         <div className="row"><State value={b.status} /><span>{live.length} 条</span>{b.cancelReason && <span className="dim">{b.cancelReason}</span>}</div>
         <dl>{b.plannedOn && <Row k="计划日期">{b.plannedOn}</Row>}{b.shippedAt && <Row k="寄出">{fmt(b.shippedAt)}{b.trackingNo && `，单号 ${b.trackingNo}`}</Row>}{b.signedAt && <Row k="签收">{fmt(b.signedAt)}，{b.signedBy}</Row>}{b.note && <Row k="备注">{b.note}</Row>}<Row k="建立">{b.createdByName} {fmt(b.createdAt)}</Row>
@@ -94,12 +94,12 @@ function Batch({ id }: { id: number }) {
           {draft && <Button kind="primary" disabled={!live.length} onClick={() => setDialog(<ShipDialog b={b} onClose={close} />)}>登记寄出</Button>}
           {open && <Button kind={draft ? 'plain' : 'primary'} disabled={!live.length} onClick={() => setDialog(<SignDialog b={b} onClose={close} />)}>厂商已签收</Button>}
           <Button disabled={!live.length} onClick={() => window.print()}>打印清单</Button>
-          <a className="btn" href={`/api/returns/${id}/export`} download>导出清单</a>
+          <a className={btn()} href={`/api/returns/${id}/export`} download>导出清单</a>
           {b.status !== 'cancelled' && <Receipt id={id} again={b.hasReceipt} />}
         </div>
       </section>
       <section className="panel"><header><h2>清单</h2>{draft && <Button onClick={() => setDialog(<CreateDialog vendor={b.vendor} batch={b} onClose={close} />)}>加件</Button>}</header>
-        {!live.length ? <p className="dim">批次里没有件了。</p> : <div className="table"><table className="cards"><thead><tr><th>备件</th><th>SN</th><th>工单</th><th>RMA</th><th /></tr></thead>
+        {!live.length ? <p className="dim">批次里没有件了。</p> : <div className="table-box"><table className="cards"><thead><tr><th>备件</th><th>SN</th><th>工单</th><th>RMA</th><th /></tr></thead>
           <tbody>{live.map((x: any) => <tr key={x.itemId}><td><b>{x.name}</b>{x.qty > 1 && ` × ${x.qty}`} <span className={`tag ${x.kind === 'good' ? 'ok' : ''}`}>{x.kind === 'good' ? '好件' : '坏件'}</span><div><small className="mono">{x.pn}</small></div></td>
             <td data-l="SN" className="mono">{inline(x.kind === 'good' ? x.sn : x.badSn)}</td><td><Link to={`/tickets/${x.ticketId}`}>{x.number}</Link><div><small className="mono">{x.sr}</small></div></td><td data-l="RMA">{x.rmaNo}</td>
             <td>{draft && <Button busy={a.busy} onClick={() => a.run('DELETE', `/returns/${id}/items/${x.itemId}`)}>拿出来</Button>}</td></tr>)}</tbody></table></div>}
@@ -130,7 +130,7 @@ function SignDialog({ b, onClose }: { b: any; onClose: () => void }) {
   return (
     <Dialog title="厂商已签收" onClose={onClose}>
       <Form submit={`确认收到 ${items.length - n} 件`} busy={a.busy} error={a.error} onSubmit={async () => { if (await a.run('POST', `/returns/${b.id}/sign`, { signedBy: v.signedBy, signedAt: timeOr(v.at), missing: Object.entries(missing).map(([itemId, reason]) => ({ itemId: Number(itemId), reason })) })) onClose(); }}>
-        <div className="grid"><Input label="签收人" required maxLength={80} autoFocus {...bind('signedBy')} /><Input label="签收时间" type="datetime-local" required {...bind('at')} /></div>
+        <div className="form-grid"><Input label="签收人" required maxLength={80} autoFocus {...bind('signedBy')} /><Input label="签收时间" type="datetime-local" required {...bind('at')} /></div>
         <details><summary>有件没收到{n > 0 && `（${n} 件）`}</summary>
           <ul className="lines">{items.map((x: any) => <li key={x.itemId}><div><Check label={<>{x.name} <span className="mono">{inline(x.kind === 'good' ? x.sn : x.badSn)}</span></>} checked={x.itemId in missing} onChange={(e) => setMissing((m) => { const c = { ...m }; if (e.target.checked) c[x.itemId] = ''; else delete c[x.itemId]; return c; })} />
             {x.itemId in missing && <Input label="没收的原因" required maxLength={500} value={missing[x.itemId]} onChange={(e) => setMissing((m) => ({ ...m, [x.itemId]: e.target.value }))} />}</div></li>)}</ul></details>

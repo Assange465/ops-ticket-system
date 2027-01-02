@@ -9,7 +9,7 @@ import { PartRows, partRow, partsBody, type PartRow } from '../PartRows.tsx';
 import { fillBlank, isBlank, names, toForm, type Flat } from '../prefill.ts';
 import { useSession } from '../session.tsx';
 import { sendSops, SopPicker, SopUpload } from '../Sop.tsx';
-import { Area, Button, Check, Empty, Input, Loading, Select } from '../ui.tsx';
+import { Area, btn, Button, Check, Empty, Input, Loading, Select } from '../ui.tsx';
 
 const TEXT = ['customerNo', 'deviceSn', 'deviceModel', 'room', 'rack', 'uPosition', 'faultPosition', 'contact'];
 /** 放在“更多信息”里的 */
@@ -157,14 +157,14 @@ export function NewTicket() {
       <Form submit="建单" busy={busy} error={a.error} onSubmit={() => save('open')} extra={<>
         <Button disabled={busy} onClick={also('next')}>建单并继续下一张</Button>
         {s.can.schedule && <Button disabled={busy} onClick={also('dispatch')}>建单并派人</Button>}</>}>
-        <section className="panel grid">
+        <section className="panel form-grid">
           <Input label={`厂商工单号（${srLabel}）`} required maxLength={80} autoFocus {...bind('sr')} />
           <Select label="项目" required {...bind('projectId')}><option value="">请选择</option>{cat?.projects.filter((p: any) => p.active).map((p: any) => <option key={p.id} value={p.id}>{p.name}（{p.vendor}）</option>)}</Select>
           <Input label="报修时间" type="datetime-local" required max={toInput(new Date(Date.now() + 300_000))} hint={`按 ${s.settings.timezone} 时区填写`} {...bind('reportedAt')} />
           <Input label="SLA 截止时间" type="datetime-local" min={v.reportedAt || undefined} hint={dueHint} {...bind('slaDueAt')} value={v.slaDueAt || autoDue} />
-          {dup && <div className="note warn wide" role="alert"><span>这个 {srLabel} 已经有工单 {dup.number}：{dup.summary}（{STATUS[dup.status]}）。再次上门请在原工单里预约，不用重新建单。</span><Link className="btn" to={`/tickets/${dup.id}`}>打开原工单</Link></div>}
+          {dup && <div className="note warn wide" role="alert"><span>这个 {srLabel} 已经有工单 {dup.number}：{dup.summary}（{STATUS[dup.status]}）。再次上门请在原工单里预约，不用重新建单。</span><Link className={btn()} to={`/tickets/${dup.id}`}>打开原工单</Link></div>}
         </section>
-        <section className="panel grid">
+        <section className="panel form-grid">
           <div className="wide"><h2>设备信息</h2></div>
           <Input label="设备 SN" maxLength={100} hint="以前报修过的设备会带出型号和位置" {...bind('deviceSn')} />
           <Input label="设备型号" maxLength={100} {...bind('deviceModel')} />
@@ -180,14 +180,14 @@ export function NewTicket() {
                 <ul className="plain">{history.map((t) => <li key={t.id}>{fmt(t.reportedAt).split(' ')[0]} <Link to={`/tickets/${t.id}`} target="_blank">{t.sr} {t.summary}</Link>（{STATUS[t.status]}）</li>)}</ul></>}
             </div></div>)}
         </section>
-        <section className="panel grid">
+        <section className="panel form-grid">
           <div className="wide"><h2>故障</h2></div>
           <Input label="故障类型" list="faults" hint="多个用逗号分开。类型和描述至少填一个" {...bind('faultTypes')} /><datalist id="faults">{cat?.faultTypes.map((f: string) => <option key={f} value={f} />)}</datalist>
           <Area label="故障描述" rows={5} maxLength={10000} required={!v.faultTypes.trim()} {...bind('description')} />
           <SopPicker files={sops} onChange={setSops} />
         </section>
         {createFields.length > 0 && (
-          <section className="panel grid">
+          <section className="panel form-grid">
             <div className="wide"><h2>{project?.vendor} 自定义字段</h2></div>
             <ExtraFieldsInputs
               defs={createFields}
@@ -197,7 +197,7 @@ export function NewTicket() {
           </section>
         )}
         <More open={open} count={inMore} onToggle={() => setMore(!open)} onBad={() => setMore(true)}>
-          <div className="grid">
+          <div className="form-grid">
             <Input label="客户工单号" maxLength={80} {...bind('customerNo')} />
             <Input label="联系人" maxLength={200} {...bind('contact')} />
             <PersonSelect label="二线支持" role="l2" people={people} {...bind('l2Id')} />

@@ -1,13 +1,16 @@
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { ApiError, useAction, useApi } from './api.ts';
+import { CardGroup } from './Cards.tsx';
 import { findTicket } from './findTicket.ts';
 import { Form, useFields } from './form.tsx';
-import { addDays, fmt, fromInput, span, today, toInput, urgency } from './format.ts';
+import { addDays, fmt, fromInput, today, toInput } from './format.ts';
+import { cn } from './lib/utils.ts';
 import { PersonPicker } from './PersonPicker.tsx';
 import { useSession } from './session.tsx';
 import { More } from './ticket/More.tsx';
 import { Area, Button, Check, Dialog, ErrorNote, Input, toast } from './ui.tsx';
+import { Left } from './visual.tsx';
 
 export interface ManualTodo {
   id: number; title: string; note: string | null; ownerId: number; ownerName: string; dueAt: string | null; doneAt: string | null; doneByName: string | null; version: number;
@@ -28,14 +31,12 @@ export function ManualTodos({ view = 'open', scope = 'mine' }: { view?: 'open' |
   const rows = all ? data.rows : data.rows.slice(0, SHOW);
   const total = done ? data.total.done : data.total[view];
   return (
-    <section className="manual">
-      <div className="bar-note head keep"><h2>{view === 'assigned' ? '交给别人的待办' : '手工待办'} <span className="dim num">{data.total[view]}</span></h2>
-        {view === 'open' && <div className="row"><Check label="看已完成的" checked={done} onChange={(e) => { setDone(e.target.checked); setAll(false); }} /><Button onClick={() => setDialog(<TodoForm canAssign={data.canAssign} onClose={close} />)}>记一件</Button></div>}</div>
-      {rows.length > 0 ? <ul className="todo-list">{rows.map((m) => <Row key={m.id} m={m} canAssign={data.canAssign} open={setDialog} />)}</ul> : <p className="dim bar-note">{done ? '最近 30 天没有完成的待办' : '没有要做的'}</p>}
-      {data.rows.length > SHOW && <div className="bar-note"><Button kind="quiet" onClick={() => setAll(!all)}>{all ? '收起' : `全部显示，还有 ${data.rows.length - SHOW} 件`}</Button></div>}
-      {all && total > data.rows.length && <p className="dim bar-note">还有 {total - data.rows.length} 件没有列出来</p>}
+    <CardGroup title={view === 'assigned' ? '交给别人的待办' : '手工待办'} n={data.total[view]} end={view === 'open' && <div className="flex items-center gap-item md:text-xs md:[&_.check]:min-h-7"><Check label="看已完成的" checked={done} onChange={(e) => { setDone(e.target.checked); setAll(false); }} /><Button size="sm" onClick={() => setDialog(<TodoForm canAssign={data.canAssign} onClose={close} />)}>记一件</Button></div>}>
+      {rows.length > 0 ? <ul className="flex flex-col gap-item">{rows.map((m) => <Row key={m.id} m={m} canAssign={data.canAssign} open={setDialog} />)}</ul> : <p className="px-tie pb-tie text-muted-foreground">{done ? '最近 30 天没有完成的待办' : '没有要做的'}</p>}
+      {data.rows.length > SHOW && <Button kind="quiet" size="sm" className="mt-item" onClick={() => setAll(!all)}>{all ? '收起' : `全部显示，还有 ${data.rows.length - SHOW} 件`}</Button>}
+      {all && total > data.rows.length && <p className="px-tie pt-item text-muted-foreground">还有 {total - data.rows.length} 件没有列出来</p>}
       {dialog}
-    </section>
+    </CardGroup>
   );
 }
 
@@ -45,8 +46,8 @@ export function TicketTodos({ t }: { t: { id: number; number: string } }) {
   const { data, error } = useApi<Pick<ManualList, 'rows' | 'canAssign'>>(`/tickets/${t.id}/manual-todos`);
   if (!data) return error ? <section className="panel"><h2>手工待办</h2><ErrorNote error={error} /></section> : null;
   return (
-    <section className="panel ticket-todos"><header><h2>手工待办</h2><Button kind="quiet" onClick={() => setDialog(<TodoForm ticket={t} canAssign={data.canAssign} onClose={() => setDialog(null)} />)}>记一件</Button></header>
-      {data.rows.length ? <ul className="todo-list">{data.rows.map((m) => <Row key={m.id} m={m} canAssign={data.canAssign} open={setDialog} onTicket />)}</ul> : <p className="dim">可以给自己或同事记一件和这张工单有关的事，到期会提醒</p>}
+    <section className="panel"><header><h2>手工待办</h2><Button kind="quiet" onClick={() => setDialog(<TodoForm ticket={t} canAssign={data.canAssign} onClose={() => setDialog(null)} />)}>记一件</Button></header>
+      {data.rows.length ? <ul>{data.rows.map((m) => <Row key={m.id} m={m} canAssign={data.canAssign} open={setDialog} onTicket />)}</ul> : <p className="dim">可以给自己或同事记一件和这张工单有关的事，到期会提醒</p>}
       {dialog}
     </section>
   );
@@ -58,27 +59,21 @@ function Row({ m, canAssign, open, onTicket }: { m: ManualTodo; canAssign: boole
   const close = () => open(null);
   const finish = async (done: boolean) => { if (await a.run('POST', `/manual-todos/${m.id}/done`, { done })) toast(done ? '已完成，勾选“看已完成的”可以恢复' : '已恢复'); };
   const others = m.ownerId !== s.user.id;
+  const from = m.createdBy !== m.ownerId && `${m.createdBy === s.user.id ? '我' : m.createdByName}交办`;
   return (
-    <li className={m.doneAt ? '' : urgency(m.dueAt)}>
-      <div className="what"><b>{m.title}</b>
-        <div className="info">{others && <small>{m.ownerName}负责</small>}
-          {!onTicket && m.ticketId && <small><Link to={`/tickets/${m.ticketId}`}>{m.ticketNumber}</Link> {m.ticketSummary}</small>}
-          {m.createdBy !== m.ownerId && <small>{m.createdBy === s.user.id ? '我' : m.createdByName}交办</small>}</div>
-        {m.note && <small className="pre">{m.note}</small>}</div>
-      {m.doneAt ? <div className="due"><span>已完成</span><small>{m.doneByName} {fmt(m.doneAt)}</small></div> : <Due at={m.dueAt} />}
-      <div className="acts">
-        {m.canFinish && <Button kind={!m.doneAt && !others ? 'primary' : 'plain'} busy={a.busy} onClick={() => void finish(!m.doneAt)}>{m.doneAt ? '恢复' : '完成'}</Button>}
-        {m.canEdit && <More>{!m.doneAt && <Button onClick={() => open(<TodoForm old={m} canAssign={canAssign} onClose={close} />)}>修改</Button>}<Button kind="danger" onClick={() => open(<Remove m={m} onClose={close} />)}>删除</Button></More>}
-      </div>
+    <li className={cn('flex flex-col gap-tie', onTicket ? 'border-t py-cell first:border-0 first:pt-0 last:pb-0' : 'rounded-item border bg-card px-box py-cell')}>
+      <div className="flex items-start justify-between gap-field"><b className="flex-1 leading-6">{m.title}</b>{!m.doneAt && m.dueAt && <span className="shrink-0 leading-6" title={fmt(m.dueAt)}><Left at={m.dueAt} over="过了" /></span>}</div>
+      {m.note && <p className="pre text-muted-foreground">{m.note}</p>}
+      <div className="flex flex-wrap items-center justify-between gap-x-field gap-y-tie">
+        <p className="flex-1 basis-40 text-xs leading-5 text-muted-foreground">{[others && `${m.ownerName}负责`, from, m.doneAt ? `${m.doneByName} ${fmt(m.doneAt)} 完成` : m.dueAt ? `截止 ${fmt(m.dueAt)}` : '没有截止时间'].filter(Boolean).join('，')}
+          {!onTicket && m.ticketId && <span className="block"><Link to={`/tickets/${m.ticketId}`}>{m.ticketNumber}</Link> {m.ticketSummary}</span>}</p>
+        <div className="flex gap-tie">
+          {m.canFinish && <Button size="sm" busy={a.busy} onClick={() => void finish(!m.doneAt)}>{m.doneAt ? '恢复' : '完成'}</Button>}
+          {m.canEdit && <More dots>{!m.doneAt && <Button onClick={() => open(<TodoForm old={m} canAssign={canAssign} onClose={close} />)}>修改</Button>}<Button kind="danger" onClick={() => open(<Remove m={m} onClose={close} />)}>删除</Button></More>}
+        </div></div>
       <ErrorNote error={a.error} />
     </li>
   );
-}
-
-function Due({ at }: { at: string | null }) {
-  if (!at) return <div className="due"><small>没有截止时间</small></div>;
-  const left = Date.parse(at) - Date.now();
-  return <div className="due num"><span className={urgency(at)}>{left < 0 ? '过了' : '剩'} {span(left)}</span><small>{fmt(at)}</small></div>;
 }
 
 function Remove({ m, onClose }: { m: ManualTodo; onClose: () => void }) {

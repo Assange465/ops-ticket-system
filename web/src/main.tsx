@@ -5,7 +5,6 @@ import { createBrowserRouter } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { App } from './App.tsx';
 import './styles.css';
-import './sheet.css';
 
 const client = new QueryClient({
   defaultOptions: { queries: { staleTime: 10_000, retry: (n, err: any) => n < 2 && (err?.status === 0 || err?.status >= 500) } },

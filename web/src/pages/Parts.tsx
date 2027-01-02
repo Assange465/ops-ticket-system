@@ -5,7 +5,7 @@ import { CopyButton, HandleDialog, PickDialog, pickupText, ReturnDialog } from '
 import { Form, useFields } from '../form.tsx';
 import { BAD, fmt, goodState, inline, PART, since } from '../format.ts';
 import { useBatchLinks } from '../ticket/batch.ts';
-import { Button, Dialog, Empty, ErrorNote, Input, Loading, Pager } from '../ui.tsx';
+import { btn, Button, Dialog, Empty, ErrorNote, Input, Loading, Pager } from '../ui.tsx';
 
 const TABS: [string, string][] = [['todo', '待处理'], ['transit', '在途'], ['arrived', '待取件'], ['picked', '已取走'], ['return', '坏件在工程师手里'], ['warehouse', '等着还厂商'], ['done', '已完成'], ['stock', '库存']];
 const STOCK: Record<string, string> = { in_stock: '在库', reserved: '已分配', out: '已出库', unavailable: '不可用' };
@@ -25,7 +25,7 @@ export function Parts() {
   const { data, error, refetch } = stock ? items : list;
   return (
     <>
-      <div className="head"><h1>备件</h1><div className="row"><Link className="btn" to="/parts/returns">返还厂商</Link>{stock && inv && (inv.enabled ? <InventoryActions inv={inv} /> : <Button kind="primary" onClick={() => setDialog(<StockDialog onClose={close} />)}>入库</Button>)}</div></div>
+      <div className="head"><h1>备件</h1><div className="row"><Link className={btn()} to="/parts/returns">返还厂商</Link>{stock && inv && (inv.enabled ? <InventoryActions inv={inv} /> : <Button kind="primary" onClick={() => setDialog(<StockDialog onClose={close} />)}>入库</Button>)}</div></div>
       <div className="tabs" role="tablist">{TABS.map(([k, label]) => <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => { setQ(k === 'todo' ? {} : { tab: k }, { replace: true }); setPage(1); }}>{label}{list.data?.counts[k] > 0 && k !== 'done' && ` ${list.data.counts[k]}`}</button>)}</div>
       {stock && inv?.enabled && <InventoryNotes inv={inv} />}
       {(tab === 'return' || tab === 'warehouse') && <ScanIn open={setDialog} close={close} />}
@@ -42,7 +42,7 @@ type P = { rows: any[]; open: (d: ReactNode) => void; close: () => void };
 function Requests({ rows, open, close }: P) {
   const link = useBatchLinks('备件', rows.map((p) => p.ticketId));
   return (
-    <div className="table"><table className="cards"><thead><tr><th>备件</th><th>工单</th><th>状态</th><th>上门</th><th>说明</th><th /></tr></thead>
+    <div className="table-box"><table className="cards"><thead><tr><th>备件</th><th>工单</th><th>状态</th><th>上门</th><th>说明</th><th /></tr></thead>
       <tbody>{rows.map((p) => {
         const live = !['closed', 'cancelled'].includes(p.ticketStatus);
         const good = goodState(p);
@@ -109,7 +109,7 @@ function InventoryActions({ inv }: { inv: any }) {
   return (
     <div className="row"><small>{inv.syncedAt ? `${fmt(inv.syncedAt)} 同步过` : '还没有同步过'}</small>
       <Button busy={sync.busy} onClick={() => sync.run('POST', '/inventory/sync')}>立即同步</Button>
-      {inv.url && <a className="btn primary" href={inv.url} target="_blank" rel="noreferrer noopener">打开库管系统</a>}</div>
+      {inv.url && <a className={btn('primary')} href={inv.url} target="_blank" rel="noreferrer noopener">打开库管系统</a>}</div>
   );
 }
 function InventoryNotes({ inv }: { inv: any }) {
@@ -126,7 +126,7 @@ function InventoryNotes({ inv }: { inv: any }) {
 
 function Stock({ rows, open, close, inv }: P & { inv: any }) {
   return (
-    <div className="table"><table className="cards"><thead><tr><th>名称</th><th>PN</th><th>SN</th><th>仓库</th><th>状态</th><th>备注</th><th /></tr></thead>
+    <div className="table-box"><table className="cards"><thead><tr><th>名称</th><th>PN</th><th>SN</th><th>仓库</th><th>状态</th><th>备注</th><th /></tr></thead>
       <tbody>{rows.map((x) => <tr key={x.id}><td><b>{x.name}</b><div><small>{[x.vendor, x.category].filter(Boolean).join('，')}</small></div></td><td data-l="PN" className="mono">{x.pn}</td><td data-l="SN" className="mono">{x.sn}</td><td>{x.warehouse}</td>
         <td><span className={`tag ${x.status === 'in_stock' ? 'ok' : ''}`}>{STOCK[x.status]}</span></td><td><small>{x.note}{x.syncError && <span className="err"> {x.syncError}</span>}</small></td>
         <td>{!inv?.enabled ? <Button onClick={() => open(<StockDialog item={x} onClose={close} />)}>修改</Button> : inv.url && x.inventreeId && <a href={`${inv.url}/web/stock/item/${x.inventreeId}`} target="_blank" rel="noreferrer noopener">在库管系统查看</a>}</td></tr>)}</tbody></table></div>
@@ -144,7 +144,7 @@ function StockDialog({ item, onClose }: { item?: any; onClose: () => void }) {
   return (
     <Dialog title={item ? '修改库存' : '备件入库'} onClose={onClose}>
       <Form submit={item ? '保存' : '入库'} busy={a.busy} error={a.error} onSubmit={() => save(false)} extra={!item && <Button disabled={a.busy} onClick={(e) => { if (e.currentTarget.form?.reportValidity()) void save(true); }}>入库并继续录入同款</Button>}>
-        <div className="grid"><Input label="名称" required maxLength={100} {...bind('name')} /><Input label="PN" required maxLength={100} {...bind('pn')} /><Input label="SN" required maxLength={100} hint="每件单独录入一条" {...bind('sn')} />
+        <div className="form-grid"><Input label="名称" required maxLength={100} {...bind('name')} /><Input label="PN" required maxLength={100} {...bind('pn')} /><Input label="SN" required maxLength={100} hint="每件单独录入一条" {...bind('sn')} />
           <Input label="仓库" required maxLength={100} {...bind('warehouse')} /><Input label="厂商" maxLength={50} {...bind('vendor')} /><Input label="分类" maxLength={50} {...bind('category')} /><Input label="备注" maxLength={500} wide {...bind('note')} /></div>
       </Form>
     </Dialog>

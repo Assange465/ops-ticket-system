@@ -149,7 +149,7 @@ export function Contacts() {
       </div>
 
       <section className="panel">
-        <div className="grid filters">
+        <div className="form-grid filters">
           <Select
             label="国家"
             value={country}
@@ -203,7 +203,7 @@ export function Contacts() {
         <Empty>没有符合条件的负责人记录。</Empty>
       ) : (
         <>
-          <div className="table">
+          <div className="table-box">
             <table className="cards">
               <thead>
                 <tr>
@@ -336,7 +336,7 @@ function ContactDialog({ item, opts, onClose }: { item?: ContactItem; opts: Cont
   return (
     <Dialog title={item ? `修改负责人：${item.name}` : '新增负责人'} wide onClose={onClose}>
       <Form submit="保存" busy={a.busy} error={a.error} onSubmit={save}>
-        <div className="grid">
+        <div className="form-grid">
           <Select label="职责" required {...bind('duty')}>
             {opts.duties.map((d) => <option key={d} value={d}>{d}</option>)}
           </Select>
@@ -360,7 +360,7 @@ function ContactDialog({ item, opts, onClose }: { item?: ContactItem; opts: Cont
 
         <fieldset>
           <legend>适用范围（不填表示全部适用）</legend>
-          <div className="grid">
+          <div className="form-grid">
             <Input
               label="厂商名称"
               maxLength={100}
@@ -525,7 +525,7 @@ function ImportContactsDialog({ onClose }: { onClose: () => void }) {
 
         {preview && !done && (
           <>
-            <div className="grid">
+            <div className="form-grid">
               <div className="panel"><div className="dim">总数据行</div><b className="num">{preview.totalRows}</b></div>
               <div className="panel"><div className="dim">将新建</div><b className="num">{preview.toCreate ?? 0}</b></div>
               <div className="panel"><div className="dim">将更新</div><b className="num">{preview.toUpdate ?? 0}</b></div>
@@ -544,7 +544,7 @@ function ImportContactsDialog({ onClose }: { onClose: () => void }) {
                 <div className="note warn" role="alert">
                   <span>发现 {preview.errors.length} 处错误（涉及 {preview.errorRows} 行），认不出的职责、国家或机房不会自动新建。</span>
                 </div>
-                <div className="table">
+                <div className="table-box">
                   <table className="cards">
                     <thead>
                       <tr><th>行号</th><th>列名</th><th>原值</th><th>说明</th></tr>

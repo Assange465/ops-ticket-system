@@ -1,9 +1,16 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type Ref, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
+import { XIcon } from 'lucide-react';
 import type { ApiError } from './api.ts';
+import { buttonVariants } from './components/ui/button.tsx';
 import { fmt, SLA, span, STATUS, urgency } from './format.ts';
+import { cn } from './lib/utils.ts';
 
-export function Button({ kind = 'plain', busy, children, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { kind?: 'primary' | 'plain' | 'quiet' | 'danger'; busy?: boolean; ref?: Ref<HTMLButtonElement> }) {
-  return <button type="button" {...rest} className={`btn ${kind} ${rest.className ?? ''}`} disabled={rest.disabled || busy} aria-busy={busy}>{children}</button>;
+type Kind = 'primary' | 'plain' | 'quiet' | 'danger';
+const VARIANT = { primary: 'default', plain: 'outline', quiet: 'ghost', danger: 'destructive' } as const;
+/** 按钮的样子都来自 components/ui/button.tsx。链接要做成按钮时，把它写进 className。btn 和 primary 留给键盘操作的代码找按钮用 */
+export const btn = (kind: Kind = 'plain', className?: string, size: 'default' | 'sm' | 'icon' = 'default') => cn('btn', kind, buttonVariants({ variant: VARIANT[kind], size }), className);
+export function Button({ kind = 'plain', size, busy, children, className, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { kind?: Kind; size?: 'default' | 'sm' | 'icon'; busy?: boolean; ref?: Ref<HTMLButtonElement> }) {
+  return <button type="button" {...rest} className={btn(kind, className, size)} disabled={rest.disabled || busy} aria-busy={busy}>{children}</button>;
 }
 
 type Labeled = { label: string; hint?: ReactNode; error?: string; wide?: boolean };
@@ -39,7 +46,7 @@ export function Dialog({ title, onClose, children, dirty, wide }: { title: strin
   const close = () => { if (dirty ?? typed.current) setAsking(true); else onClose(); };
   return (
     <dialog ref={ref} className={wide ? 'wide' : ''} aria-labelledby={id} onCancel={(e) => { e.preventDefault(); close(); }} onInput={() => { typed.current = true; }} onSubmit={() => setAsking(false)}>
-      <header><h2 id={id}>{title}</h2><Button kind="quiet" onClick={close} aria-label="关闭">✕</Button></header>
+      <header><h2 id={id}>{title}</h2><Button kind="quiet" size="icon" onClick={close} aria-label="关闭"><XIcon /></Button></header>
       {asking && (
         <div className="note warn" role="alert">
           <span>填写的内容还没有保存。</span>

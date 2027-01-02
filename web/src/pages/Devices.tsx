@@ -25,7 +25,7 @@ export function Devices() {
       <div className="row device-filters"><input type="search" aria-label="搜索设备" placeholder="搜索 SN、型号、机柜、项目" value={text} onChange={(e) => setText(e.target.value)} />
         <select aria-label="机房" value={get('site')} onChange={(e) => put('site', e.target.value)}><option value="">全部机房</option>{sites.map((x: any) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></div>
       {!data ? <Loading error={error} retry={refetch} /> : !data.rows.length ? <Empty>{get('q') || get('site') ? '没有找到设备，换个条件试试。' : '还没有设备。建单时填了设备 SN，就会自动存到这里。'}</Empty> : <>
-        <div className="table"><table className="cards"><thead><tr><th>设备 SN</th><th>型号</th><th>机房和位置</th><th>项目</th><th>工单</th><th>最近报修</th></tr></thead>
+        <div className="table-box"><table className="cards"><thead><tr><th>设备 SN</th><th>型号</th><th>机房和位置</th><th>项目</th><th>工单</th><th>最近报修</th></tr></thead>
           <tbody>{data.rows.map((d: any) => <tr key={d.id}><td><button type="button" className="link mono" onClick={() => setId(d.id)}>{d.sn}</button></td><td data-l="型号">{d.model}</td><td>{d.siteName}<div><small>{place(d)}</small></div></td><td>{d.projectName}</td>
             <td data-l="工单" className="num">{d.tickets}</td><td data-l="最近报修" className="num">{fmt(d.lastReportedAt).split(' ')[0]}</td></tr>)}</tbody></table></div>
         <Pager page={data.page} size={data.size} total={data.total} onPage={(p) => put('page', String(p))} /></>}
@@ -66,7 +66,7 @@ function DeviceForm({ d, sites }: { d: any; sites: any[] }) {
   };
   return (
     <Form submit="保存" busy={a.busy} error={a.error} onSubmit={save}>
-      <div className="grid">
+      <div className="form-grid">
         <Input label="设备型号" maxLength={100} {...bind('deviceModel')} />
         <Select label="机房" required {...bind('siteId')}>{!d.siteId && <option value="">请选择</option>}{sites.filter((x) => x.active || x.id === d.siteId).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</Select>
         <Input label="包间" maxLength={50} {...bind('room')} /><Input label="机柜" maxLength={50} {...bind('rack')} /><Input label="U 位" maxLength={50} {...bind('uPosition')} />

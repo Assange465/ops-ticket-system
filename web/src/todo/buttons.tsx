@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { api } from '../api.ts';
 import { CloseDialog, HandleDialog, ReturnDialog, StuckDialog, VisitDialog } from '../dialogs.tsx';
 import { ReasonDialog } from '../form.tsx';
+import { btn } from '../ui.tsx';
 import type { Item } from './steady.ts';
 
 export type Send = [string, string, unknown?];
@@ -35,7 +36,7 @@ export function itemButtons(i: Item, k: Kit): ReactNode[] | null {
   const part = (x: any) => x.parts.find((p: any) => p.id === i.partId);
   const move = (primary = false, label = '改约') => B(`${i.key}:visit`, label, () => show(`${i.key}:visit`, i, (x, close) => <VisitDialog t={x} visit={x.visits.find((v: any) => v.id === i.visitId)} onClose={close} />), primary);
   const confirm = (field: string, label: string, text: string) => B(i.key, label, () => act(i.key, i.key, text, ['PATCH', `${base}/visits/${i.visitId}`, { [field]: true }], () => ['PATCH', `${base}/visits/${i.visitId}`, { [field]: false }]), true);
-  const phone = k.phone && <a key="tel" className="btn" href={`tel:${k.phone}`}>打电话</a>;
+  const phone = k.phone && <a key="tel" className={btn()} href={`tel:${k.phone}`}>打电话</a>;
   switch (i.kind) {
     case 'dispatch': return [
       i.unowned && i.mine && B(`own:${i.key}`, '我来跟', () => act(`own:${i.key}`, undefined, '由我来跟', ['PATCH', base, { version: t.version, patch: { tamId: k.userId } }],

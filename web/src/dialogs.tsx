@@ -98,7 +98,7 @@ export function EditDialog({ t, onClose }: Props) {
   return (
     <Dialog title="编辑工单" onClose={onClose} wide>
       <Form submit="保存" busy={a.busy} error={clash.length ? null : a.error} onSubmit={save}>
-        <div className="grid">
+        <div className="form-grid">
           <Input label={`厂商工单号（${srLabel}）`} required maxLength={80} {...bind('sr')} /><Input label="客户工单号" maxLength={80} {...bind('customerNo')} />
           <Select label="项目" required {...bind('projectId')}>{cat?.projects.filter((p: any) => p.active || p.id === t.projectId).map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}</Select>
           <Select label="机房" required {...bind('siteId')}>{cat?.sites.filter((p: any) => p.active || p.id === t.siteId).map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}</Select>
@@ -111,7 +111,7 @@ export function EditDialog({ t, onClose }: Props) {
         {(createDefs.length > 0 || Object.keys(baseExtra).some((k) => !createDefs.some((f) => f.key === k) && baseExtra[k])) && (
           <fieldset>
             <legend>自定义字段</legend>
-            <div className="grid">
+            <div className="form-grid">
               <ExtraFieldsInputs defs={shownDefs} values={extraVals} onChange={(key, val) => setExtraVals((prev) => ({ ...prev, [key]: val }))} />
               <LegacyExtraRows defs={vendorCfg.extraFields} data={t.extra} stage="create" />
             </div>
@@ -189,13 +189,13 @@ export function VisitDialog({ t, visit, onClose }: Props & { visit?: any }) {
     <Dialog title={visit ? `修改第 ${visit.seq} 次上门` : '预约上门'} onClose={onClose}>
       <Form submit={visit ? '保存' : '派单'} busy={a.busy} error={a.error} onSubmit={save}>
         {waiting.length > 0 && <div className="note warn">备件还没到：{waiting.map((p: any) => `${p.name}（${PART[p.status]}${p.eta ? `，预计 ${fmt(p.eta)}` : ''}）`).join('、')}</div>}
-        <div className="grid">
+        <div className="form-grid">
           <Input label="上门时间" type="datetime-local" {...bind('scheduledAt')} hint={hint} />
           <PlanFields value={v.plan} onChange={(plan) => set({ plan })} at={at} />
         </div>
         <CrewFields value={v.crew} onChange={(x) => set({ crew: x })} at={at} />
         <Clashes userIds={crew.filter((c) => c.role !== 'support').map((c) => c.userId)} at={at} minutes={planMinutes(v.plan)} visitId={visit?.id} />
-        <div className="grid">
+        <div className="form-grid">
           <Input label="外部人员" maxLength={200} placeholder="没有账号的同行人员" {...bind('externalPeople')} />
           <Input label="需要工人" type="number" min={0} max={99} {...bind('workerCount')} hint={t.workerContact ? `${t.workerChannel ?? '联系'}：${t.workerContact}` : undefined} />
           {Number(v.workerCount) > 0 && <Input label="工人备注" maxLength={500} {...bind('workerNote')} />}
@@ -263,7 +263,7 @@ function BadToFields({ t, part, visitId, x, set, options = BAD_TO, needReason }:
         <div className="choice">{options.map(([k, label]) => <label key={k}><input type="radio" name={`bad${part.id}`} value={k} required checked={x.badTo === k} onChange={() => set({ badTo: k })} />{label}</label>)}</div></div>
       {(against || needReason) && <Input label="原因" required maxLength={500} hint={against ? '按项目要求，坏硬盘应该留在客户现场' : undefined} value={x.reason ?? ''} onChange={(e) => set({ reason: e.target.value })} />}
       {x.badTo === 'left_onsite' && <>
-        <div className="grid"><Input label="交给了谁" required maxLength={100} placeholder="例如驻场人员姓名" value={x.handoverTo ?? ''} onChange={(e) => set({ handoverTo: e.target.value })} />
+        <div className="form-grid"><Input label="交给了谁" required maxLength={100} placeholder="例如驻场人员姓名" value={x.handoverTo ?? ''} onChange={(e) => set({ handoverTo: e.target.value })} />
           <Input label="交接时间" type="datetime-local" required max={soon()} value={x.handoverAt ?? ''} onChange={(e) => set({ handoverAt: e.target.value })} />
           <Input label="签收说明" wide required={!photo} maxLength={500} hint={photo ? '已有签收照片，可以不填' : '没有签收照片时必须填写'} value={x.handoverNote ?? ''} onChange={(e) => set({ handoverNote: e.target.value })} /></div>
         <div><Upload ticketId={t.id} visitId={visitId} kind="handover" label={photo ? '再传一张签收照片' : '上传签收照片'} /></div></>}
@@ -409,7 +409,7 @@ export function FinishDialog({ t: opened, visit, onClose }: Props & { visit: any
           : <><div className="note warn" role="status">检查清单还有 {undone.length} 项没做，做完才能提交“已修好”。</div><VisitChecklist ticketId={t.id} visitId={visit.id} status="in_progress" /></>)}
         {(finishDefs.length > 0 || (visit.extra && Object.keys(visit.extra).some((k) => !finishDefs.some((f) => f.key === k)))) && (
           <fieldset><legend>离场补充信息</legend>
-            <div className="grid">
+            <div className="form-grid">
               <ExtraFieldsInputs defs={finishDefs} values={v.extra ?? {}} onChange={setExtra} prefix="finish_extra" />
               <LegacyExtraRows defs={vendor.extraFields} data={visit.extra} stage="finish" />
             </div>
@@ -418,14 +418,14 @@ export function FinishDialog({ t: opened, visit, onClose }: Props & { visit: any
         {usable.map((p: any) => { const x = v.parts[p.id] ?? {}; return (
           <fieldset key={p.id}><legend>{p.name}{p.pn && ` ${p.pn}`}{p.qty > 1 && ` × ${p.qty}`}</legend>
             <div className="choice">{[['yes', '用了'], ['no', '没用']].map(([k, label]) => <label key={k}><input type="radio" name={`p${p.id}`} value={k} required={v.result === 'fixed' && p.status === 'picked'} checked={x.used === k} onChange={() => setPart(p.id, { used: k })} />{label}</label>)}</div>
-            {x.used === 'yes' && <><div className="grid">
+            {x.used === 'yes' && <><div className="form-grid">
               <SnInput label="新件 SN" qty={p.qty} required={!vendor.reviewRequired && vendor.requireNewSn} value={x.sn ?? ''} onChange={(sn) => setPart(p.id, { sn })} />
               <SnInput label="坏件 SN" qty={p.qty} required={!vendor.reviewRequired && vendor.requireBadSn && x.badTo !== 'not_required'} value={x.badSn ?? ''} onChange={(badSn) => setPart(p.id, { badSn })} />
               <Input label="坏件 PN" maxLength={100} value={x.badPn ?? ''} onChange={(e) => setPart(p.id, { badPn: e.target.value })} /></div>
               <BadToFields t={t} part={p} visitId={visit.id} x={x} set={(patch) => setPart(p.id, patch)} /></>}
           </fieldset>); })}
         {visit.crew.length > 0 && <details open={visit.crew.filter((c: any) => c.role !== 'support').length > 1 || undefined}><summary>每个人的工时</summary><HoursFields visit={visit} value={v.hours} onChange={(hours) => set({ hours })} leftAt={timeOr(v.at)} /></details>}
-        {!redo && <details><summary>离场时间不是现在</summary><div className="grid"><Input label="实际离场时间" type="datetime-local" max={soon()} {...bind('at')} /><Input label="补登原因" required={!!v.at} maxLength={500} {...bind('note')} /></div></details>}
+        {!redo && <details><summary>离场时间不是现在</summary><div className="form-grid"><Input label="实际离场时间" type="datetime-local" max={soon()} {...bind('at')} /><Input label="补登原因" required={!!v.at} maxLength={500} {...bind('note')} /></div></details>}
       </Form>
     </Dialog>
   );
@@ -499,7 +499,7 @@ export function PartDialog({ t, onClose }: Props) {
   return (
     <Dialog title="申请备件" onClose={onClose}>
       <Form submit="申请" busy={a.busy} error={a.error} onSubmit={async () => { if (await a.run('POST', `/tickets/${t.id}/parts`, { ...v, qty: Number(v.qty), isDisk: v.isDisk ?? undefined })) onClose(); }}>
-        <div className="grid"><Input label="备件名称" required maxLength={100} autoFocus {...bind('name')} /><Input label="PN" maxLength={100} {...bind('pn')} />
+        <div className="form-grid"><Input label="备件名称" required maxLength={100} autoFocus {...bind('name')} /><Input label="PN" maxLength={100} {...bind('pn')} />
           <Input label="数量" type="number" min={1} max={999} required {...bind('qty')} /><Select label="送到" {...bind('deliverTo')}><option value="warehouse">备件仓</option><option value="site">直接送机房</option></Select>
           <Input label="RMA" maxLength={80} {...bind('rmaNo')} /><Input label="备注" maxLength={500} {...bind('note')} /></div>
         <Check label="是硬盘" checked={v.isDisk ?? isDiskName(v.name)} onChange={(e) => set({ isDisk: e.target.checked })} />
@@ -525,12 +525,12 @@ export function HandleDialog({ ticketId, part, onClose }: { ticketId: number; pa
         {wait && part.qty === 1 && <fieldset><legend>从库存分配</legend>
           <Input label="查找库存" type="search" {...bind('q')} />
           <Select label="库存" {...bind('stock')}><option value="">{stock?.total ? `不分配（有 ${stock.total} 件可用）` : '没有找到可用的库存'}</option>{stock?.rows.map((x: any) => <option key={x.id} value={x.id}>{x.name} {x.pn}，SN {x.sn}，{x.warehouse}</option>)}</Select></fieldset>}
-        {!v.stock && <div className="grid">
+        {!v.stock && <div className="form-grid">
           <Select label="状态" {...bind('status')}><option value={part.status === 'requested' ? '' : part.status}>{PART[part.status]}（当前）</option>{(NEXT[part.status] ?? []).map((k) => <option key={k} value={k}>{k === 'requested' ? '重新确认' : PART[k]}</option>)}</Select>
           <Input label="预计到货" type="datetime-local" {...bind('eta')} />
           <Select label="送到" {...bind('deliverTo')}><option value="warehouse">备件仓</option><option value="site">直接送机房</option></Select>
           <Input label="PN" maxLength={100} {...bind('pn')} /><SnInput label="SN" qty={part.qty} value={v.sn} onChange={(sn) => set({ sn })} /></div>}
-        <div className="grid"><Input label="RMA" maxLength={80} {...bind('rmaNo')} /><Input label="备注" maxLength={500} {...bind('note')} /></div>
+        <div className="form-grid"><Input label="RMA" maxLength={80} {...bind('rmaNo')} /><Input label="备注" maxLength={500} {...bind('note')} /></div>
         <Check label="是硬盘" {...check('isDisk')} />
       </Form>
     </Dialog>
@@ -551,7 +551,7 @@ export function ReturnDialog({ ticketId, part, onClose }: { ticketId: number; pa
         {!stored && <div className="choice">{options.map(([k, label]) => <label key={k}><input type="radio" name="to" value={k} required checked={v.to === k} onChange={() => set({ to: k! })} />{label}</label>)}</div>}
         {!bad && v.to === 'warehouse' && !part.stockItemId && <div className="note">这件不是从库存里分配的，放回后需要另外登记入库。</div>}
         {bad && <SnInput label="坏件 SN" qty={part.qty} required value={v.badSn} onChange={(badSn) => set({ badSn })} />}
-        <div className="grid"><Input label="RMA" maxLength={80} {...bind('rmaNo')} /><Input label="说明" maxLength={500} placeholder={v.to === 'vendor' && bad ? '例如快递单号、签收人' : undefined} {...bind('note')} /></div>
+        <div className="form-grid"><Input label="RMA" maxLength={80} {...bind('rmaNo')} /><Input label="说明" maxLength={500} placeholder={v.to === 'vendor' && bad ? '例如快递单号、签收人' : undefined} {...bind('note')} /></div>
       </Form>
     </Dialog>
   );

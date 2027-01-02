@@ -35,9 +35,9 @@ export const Missing = ({ t, items }: { t: any; items: string[] }) => items.leng
     <ul className="checks">{items.map((m) => <li key={m} className="bad">✕ {m}：缺</li>)}</ul></div>
 );
 /** 按厂商要求的种类上传照片 */
-export const Uploads = ({ t, v }: { t: any; v: any }) => {
+export const Uploads = ({ t, v, size }: { t: any; v: any; size?: 'sm' }) => {
   const kinds: RequiredPhotoKind[] = vendorOf(t).requiredPhotos;
-  return kinds.length ? kinds.map((k) => <Upload key={k} ticketId={t.id} visitId={v.id} kind={k} label={`上传${PHOTO_KIND_LABEL[k]}`} />) : <Upload ticketId={t.id} visitId={v.id} kind="onsite" label="上传照片" />;
+  return kinds.length ? kinds.map((k) => <Upload key={k} ticketId={t.id} visitId={v.id} kind={k} size={size} label={`上传${PHOTO_KIND_LABEL[k]}`} />) : <Upload ticketId={t.id} visitId={v.id} kind="onsite" size={size} label="上传照片" />;
 };
 
 const names = (l: any[]) => l.slice(0, 3).map((p) => p.name).join('、') + (l.length > 3 ? ` 等 ${l.length} 项` : '');

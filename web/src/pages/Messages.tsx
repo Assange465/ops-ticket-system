@@ -133,7 +133,7 @@ function TemplatesTab({ canEdit }: { canEdit: boolean }) {
   return (
     <div className="stack">
       <div className="row spread">
-        <div className="grid filters" style={{ flex: 1 }}>
+        <div className="form-grid filters" style={{ flex: 1 }}>
           <Select label="用途" value={purpose} onChange={(e) => setPurpose(e.target.value)}>
             <option value="">全部用途</option>
             {(data?.purposes ?? []).map((p) => <option key={p} value={p}>{p}</option>)}
@@ -152,7 +152,7 @@ function TemplatesTab({ canEdit }: { canEdit: boolean }) {
       ) : !data.rows.length ? (
         <Empty>还没有符合条件的消息模板。</Empty>
       ) : (
-        <div className="table">
+        <div className="table-box">
           <table className="cards">
             <thead>
               <tr>
@@ -214,7 +214,7 @@ function TemplatesTab({ canEdit }: { canEdit: boolean }) {
               用 <code className="mono">{'{{名称}}'}</code> 插入变量；用 <code className="mono">{'{{#名称}}……{{/名称}}'}</code> 包住一段，当该变量为空时整段隐藏；
               自定义扩展字段写成 <code className="mono">{'{{自定义.字段名}}'}</code>。模板不做代码执行，变量值里出现花括号也会原样输出。
             </p>
-            <div className="table">
+            <div className="table-box">
               <table className="cards">
                 <thead>
                   <tr><th>变量</th><th>敏感</th><th>说明</th></tr>
@@ -329,7 +329,7 @@ function TemplateDialog({
   return (
     <Dialog title={item ? `修改模板：${item.name}` : '新增消息模板'} wide onClose={onClose}>
       <Form submit="保存模板" busy={a.busy} error={a.error} onSubmit={save}>
-        <div className="grid">
+        <div className="form-grid">
           <Input label="模板名称" required maxLength={100} placeholder="例如：新加坡现场日报标准格式" {...bind('name')} />
           <Select label="用途" required {...bind('purpose')}>
             {purposes.map((p) => <option key={p} value={p}>{p}</option>)}
@@ -338,7 +338,7 @@ function TemplateDialog({
 
         <fieldset>
           <legend>适用范围（不填表示全部适用）</legend>
-          <div className="grid">
+          <div className="form-grid">
             <Input
               label="厂商名称"
               maxLength={100}
@@ -463,7 +463,7 @@ function DailyTab() {
         <div className="note">
           <span>按各机房所在时区筛选当天到过场的上门记录，并按机房分组生成汇总文字。只生成可复制内容，不会自动发送。</span>
         </div>
-        <div className="grid">
+        <div className="form-grid">
           <Input label="日报日期" type="date" value={day} onChange={(e) => setDay(e.target.value)} />
           <Select
             label="使用模板"

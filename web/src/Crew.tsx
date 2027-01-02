@@ -38,7 +38,7 @@ function People({ label, role, value, onChange, at, taken, lead, hint }: { label
 
 export function CrewFields({ value: d, onChange, at }: { value: CrewDraft; onChange: (d: CrewDraft) => void; at?: string }) {
   return (
-    <div className="grid">
+    <div className="form-grid">
       <People label="一线工程师" role="l1" at={at} lead value={d.engineers} taken={d.supports} onChange={(engineers) => onChange({ ...d, engineers })} hint={d.engineers.length > 1 ? undefined : '可以选几个人，第一位是主负责人'} />
       <People label="现场支持" at={at} value={d.supports} taken={d.engineers} onChange={(supports) => onChange({ ...d, supports })} />
     </div>
@@ -90,7 +90,7 @@ export function HoursFields({ visit, value, onChange, leftAt }: { visit: any; va
   const crew = visit.crew as CrewMember[];
   const all = visit.arrivedAt ? Math.min(72 * 60, Math.max(0, (Date.parse(leftAt || visit.leftAt || new Date().toISOString()) - Date.parse(visit.arrivedAt)) / 60_000)) : 0;
   return (
-    <div className="grid">{crew.map((c) => {
+    <div className="form-grid">{crew.map((c) => {
       const auto = c.minutes ?? (c.role === 'support' ? null : all);
       return <Input key={c.userId} label={`${c.name}（小时）`} type="number" min={0} max={72} step="any" value={value[c.userId] ?? ''} placeholder={auto === null ? '' : num(auto / 60)}
         hint={auto === null ? '现场支持，没有到现场就不填' : c.minutes !== null ? `不填保持 ${hours(c.minutes)}` : '不填按到场到离场的时间算'} onChange={(e) => onChange({ ...value, [c.userId]: e.target.value })} />;

@@ -21,7 +21,7 @@ export function Progress({ t, folded }: { t: any; folded: boolean }) {
       <div className="stack">
         <CommentForm t={t} />
         {t.comments.length > 0 && <Check label="只看处理记录" checked={only} onChange={(e) => setOnly(e.target.checked)} />}
-        <ul className="lines progress">{shown.map(({ key, c, e }) => (c ? <Comment key={key} ticketId={t.id} c={c} /> : <li key={key} className="event"><div><small>{e!.who} {fmt(e!.at)}</small> {e!.text}</div></li>))}</ul>
+        <ul className="lines">{shown.map(({ key, c, e }) => (c ? <Comment key={key} ticketId={t.id} c={c} /> : <li key={key} className="event"><div><small>{e!.who} {fmt(e!.at)}</small> {e!.text}</div></li>))}</ul>
         {rows.length > shown.length && <div><Button onClick={() => setAll(true)}>显示全部 {rows.length} 条</Button></div>}
       </div>
     </details>

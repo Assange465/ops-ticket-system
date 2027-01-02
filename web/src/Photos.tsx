@@ -6,11 +6,11 @@ import { Button, ErrorNote, toast } from './ui.tsx';
 
 export const KIND: Record<string, string> = { fault: '故障现场', pickup: '取件', onsite: '维修过程', part: '备件标签', closure: '关单凭证', handover: '坏件签收', sop: 'SOP', other: '其他' };
 
-export const Upload = ({ ticketId, visitId, kind, label = '上传照片', onDone }: { ticketId: number; visitId?: number; kind: string; label?: string; onDone?: (ids: number[]) => void }) => (
-  <UploadFiles url={`/tickets/${ticketId}/attachments?kind=${kind}${visitId ? `&visitId=${visitId}` : ''}`} accept="image/jpeg,image/png,image/webp,image/heic,application/pdf" label={label} onDone={onDone} />
+export const Upload = ({ ticketId, visitId, kind, label = '上传照片', size, onDone }: { ticketId: number; visitId?: number; kind: string; label?: string; size?: 'sm'; onDone?: (ids: number[]) => void }) => (
+  <UploadFiles url={`/tickets/${ticketId}/attachments?kind=${kind}${visitId ? `&visitId=${visitId}` : ''}`} accept="image/jpeg,image/png,image/webp,image/heic,application/pdf" label={label} size={size} onDone={onDone} />
 );
 
-export function UploadFiles({ url, accept, label, onDone }: { url: string; accept: string; label: string; onDone?: (ids: number[]) => void }) {
+export function UploadFiles({ url, accept, label, size, onDone }: { url: string; accept: string; label: string; size?: 'sm'; onDone?: (ids: number[]) => void }) {
   const qc = useQueryClient();
   const ref = useRef<HTMLInputElement>(null);
   const [left, setLeft] = useState(0);
@@ -33,7 +33,7 @@ export function UploadFiles({ url, accept, label, onDone }: { url: string; accep
   return (
     <div className="stack tight">
       <input ref={ref} type="file" hidden multiple accept={accept} onChange={(e) => { const fs = [...(e.target.files ?? [])]; e.target.value = ''; if (fs.length) void send(fs); }} />
-      <Button busy={left > 0} onClick={() => ref.current!.click()}>{left ? `正在上传，还剩 ${left} 个` : label}</Button>
+      <Button size={size} busy={left > 0} onClick={() => ref.current!.click()}>{left ? `正在上传，还剩 ${left} 个` : label}</Button>
       {failed && <><ErrorNote error={failed.error} /><Button onClick={() => send(failed.files)}>重传没成功的 {failed.files.length} 个</Button></>}
     </div>
   );

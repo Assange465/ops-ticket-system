@@ -824,7 +824,7 @@ function ShiftTypesDialog({ onClose }: { onClose: () => void }) {
         {!q.data ? (
           <Loading error={q.error} retry={() => q.refetch()} />
         ) : (
-          <div className="table">
+          <div className="table-box">
             <table className="cards">
               <thead>
                 <tr><th>名称</th><th>简称</th><th>时间</th><th>在岗</th><th>状态</th><th /></tr>
@@ -907,7 +907,7 @@ function ShiftTypeEditDialog({ shift, onClose }: { shift?: ShiftType; onClose: (
   return (
     <Dialog title={shift ? `修改班次：${shift.name}` : '新增班次'} onClose={onClose}>
       <Form submit="保存" busy={a.busy} error={a.error} onSubmit={save}>
-        <div className="grid">
+        <div className="form-grid">
           <Input label="班次名称" required maxLength={30} {...bind('name')} />
           <Input label="简称（表格显示）" required maxLength={4} hint="最多 4 个字" {...bind('shortName')} />
           <Input label="上班时间" type="time" required={!!v.onDuty} {...bind('startTime')} />

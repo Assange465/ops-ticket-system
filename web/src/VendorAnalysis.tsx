@@ -71,7 +71,7 @@ function AnswerDialog({ t, a: row, onClose }: { t: any; a: any; onClose: () => v
       }}>
         <Area label="厂商的结论" required maxLength={5000} autoFocus {...bind('conclusion')} />
         <fieldset><legend>下一步</legend><div className="choice">{Object.entries(NEXT).map(([k, label]) => <label key={k}><input type="radio" name="next" required value={k} checked={v.nextStep === k} onChange={() => set({ nextStep: k })} />{label}</label>)}</div></fieldset>
-        {part && <div className="grid"><Input label="备件名称" required maxLength={100} {...bind('name')} /><Input label="PN" maxLength={100} {...bind('pn')} /><Input label="数量" type="number" min={1} max={999} required {...bind('qty')} />
+        {part && <div className="form-grid"><Input label="备件名称" required maxLength={100} {...bind('name')} /><Input label="PN" maxLength={100} {...bind('pn')} /><Input label="数量" type="number" min={1} max={999} required {...bind('qty')} />
           <Select label="送到" {...bind('deliverTo')}><option value="warehouse">备件仓</option><option value="site">直接送机房</option></Select></div>}
         {v.nextStep === 'more_logs' && <Area label="还要哪些日志" maxLength={5000} hint="保存后自动开始下一次分析，案例号不变" {...bind('nextProblem')} />}
         <details><summary>回复时间不是现在</summary><Input label="回复时间" type="datetime-local" {...bind('at')} /></details>

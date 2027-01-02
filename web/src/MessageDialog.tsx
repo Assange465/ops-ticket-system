@@ -118,7 +118,7 @@ export function MessageDialog({
         {!data && <Loading error={msgQuery.error} retry={msgQuery.refetch} />}
         {data && (
           <>
-            <div className="grid">
+            <div className="form-grid">
               <Select
                 label="选择模板"
                 value={effectiveTemplateId}
